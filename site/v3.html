@@ -1735,6 +1735,13 @@
     .picker-demo .picker-item { padding: 5px 8px; border-radius: 5px; }
     .picker-demo .picker-item.is-selected { background: rgba(127, 178, 255, 0.25); }
     .picker-demo .picker-detail { font-size: 11px; opacity: 0.55; }
+    .action-btns { display: inline-flex; gap: 0; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; overflow: hidden; }
+    .act-icon { width: 28px; height: 28px; display: grid; place-items: center; }
+    .act-icon + .act-icon { border-left: 1px solid rgba(255, 255, 255, 0.12); }
+    .act-icon.edit { color: rgba(238, 236, 230, 0.56); }
+    .act-icon.approve { color: #34d399; }
+    .act-icon.done { color: #38bdf8; }
+    .act-icon.deny { color: #e5674e; }
   </style>
 </head>
 <body>
@@ -1974,12 +1981,7 @@
                     <div class="suggested-main">Ask Sam to scope the nightly load test</div>
                     <div class="suggested-foot">
                       <span class="suggested-src">Eng planning · Friday</span>
-                      <div class="action-btns">
-                        <button type="button" class="act-btn">Edit</button>
-                        <button type="button" class="act-btn is-primary">Add</button>
-                        <button type="button" class="act-btn">Done</button>
-                        <button type="button" class="act-btn">Dismiss</button>
-                      </div>
+                      <div class="action-btns"><span class="act-icon edit" title="Edit before adding" aria-label="Edit before adding"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></span><span class="act-icon approve" title="Add to Todoist" aria-label="Add to Todoist"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg></span><span class="act-icon done" title="Already done" aria-label="Already done"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span><span class="act-icon deny" title="Dismiss" aria-label="Dismiss"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span></div>
                     </div>
                   </div>
 
@@ -1987,12 +1989,7 @@
                     <div class="suggested-main">Send Jordan the events schema proposal</div>
                     <div class="suggested-foot">
                       <span class="suggested-src">Ranking v2 review</span>
-                      <div class="action-btns">
-                        <button type="button" class="act-btn">Edit</button>
-                        <button type="button" class="act-btn is-primary">Add</button>
-                        <button type="button" class="act-btn">Done</button>
-                        <button type="button" class="act-btn">Dismiss</button>
-                      </div>
+                      <div class="action-btns"><span class="act-icon edit" title="Edit before adding" aria-label="Edit before adding"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></span><span class="act-icon approve" title="Add to Todoist" aria-label="Add to Todoist"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg></span><span class="act-icon done" title="Already done" aria-label="Already done"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span><span class="act-icon deny" title="Dismiss" aria-label="Dismiss"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span></div>
                     </div>
                   </div>
                 </div>
