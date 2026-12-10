@@ -72,7 +72,7 @@ stronger = {
 }
 
 feed = {
-    "version": 1, "date": "2027-02-18", "generatedAt": "2027-02-18T14:31:02Z", "theme": "Fewer, Deeper",
+    "version": 1, "date": "2027-02-18", "generatedAt": "2027-02-18T14:31:02Z", "theme": "One Thing Well",
     "themeMoments": [a for g in (search, lead, stronger) for a in g["activity"] if a["theme"]] + [
         act("2027-02-08", "meeting", None, "Said no to joining the billing rewrite. It was a good idea; it wasn't this quarter's.", title="1:1 with Sam", who="Alex", theme=True),
     ],

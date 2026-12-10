@@ -15,7 +15,7 @@ becomes part of the widget's summary.
 
 # 2027
 
-Theme: Fewer, Deeper
+Theme: One Thing Well
 
 ## What it feels like
 
