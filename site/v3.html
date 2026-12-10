@@ -1767,12 +1767,118 @@
     .simple-what { font-size: 16px; line-height: 24px; color: var(--ink-secondary); max-width: 320px; }
     .simple-steps li:last-child .simple-what { color: var(--ink-heading); }
     @media (max-width: 720px) { .simple-steps { grid-template-columns: 1fr; gap: 20px; } .simple-section { padding-top: 80px; } }
-    .why-section { padding: 0 0 120px; }
-    .why-list { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
-    .why-list li { display: flex; flex-direction: column; gap: 10px; padding-top: 20px; border-top: 1px solid var(--ink-heading); }
-    .why-title { font-family: var(--font-serif); font-size: 28px; line-height: 32px; color: var(--ink-heading); }
-    .why-text { font-size: 16px; line-height: 24px; color: var(--ink-secondary); max-width: 360px; }
-    @media (max-width: 720px) { .why-list { grid-template-columns: 1fr; gap: 28px; } .why-section { padding-bottom: 80px; } }
+    /* ==================== WHY SECTION ==================== */
+    .why-section {
+      padding: 96px 0 112px;
+    }
+
+    .why-head {
+      max-width: 720px;
+    }
+
+    .why-frame {
+      margin-top: 48px;
+      background: var(--bg-panel);
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+      padding: 24px;
+    }
+
+    .why-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .why-card {
+      background: var(--bg-page);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      padding: 26px 26px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      transition: border-color 180ms ease, transform 220ms var(--ease-out-soft);
+    }
+
+    .why-card:hover {
+      border-color: var(--brass-border);
+      transform: translateY(-2px);
+    }
+
+    .why-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .why-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-heading);
+      flex-shrink: 0;
+      transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+    }
+
+    .why-card:hover .why-icon {
+      background: var(--brass-soft);
+      border-color: var(--brass-border);
+      color: var(--ink-heading);
+    }
+
+    .why-icon svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .why-index {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      transition: color 180ms ease;
+    }
+
+    .why-card:hover .why-index {
+      color: var(--brass);
+    }
+
+    .why-card-body {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .why-title {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: 25px;
+      line-height: 30px;
+      letter-spacing: -0.4px;
+      color: var(--ink-heading);
+    }
+
+    .why-desc {
+      font-size: 14px;
+      line-height: 22px;
+      color: var(--ink-body);
+    }
+
+        @media (max-width: 1080px) { .why-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 720px) {
+      .why-section { padding: 68px 0 80px; }
+      .why-frame { margin-top: 32px; padding: 16px; }
+      .why-grid { grid-template-columns: 1fr; gap: 12px; }
+      .why-card { padding: 20px; gap: 14px; }
+    }
   </style>
 </head>
 <body>
@@ -1831,14 +1937,123 @@
     </section>
 
     <!-- 01. HOW INFORMATION FLOWS (DARK BAND) -->
-    <section class="why-section" aria-label="Why use Talos">
-      <div class="container">
+    <section id="why" class="why-section" aria-labelledby="why-heading">
+    <div class="container">
+      <div class="why-head" data-stage="1">
         <span class="eyebrow">Why</span>
-        <h2 class="section-heading">Am I spending my time on what <em>matters</em>?</h2>
+        <h2 id="why-heading" class="section-heading">Am I spending my time on what <em>matters</em>?</h2>
         <p class="chapter-line">Talos answers that every day, without another app to check.</p>
-        <ul class="why-list"><li><span class="why-title">Your goals stay in sight</span><span class="why-text">The year and the quarter live on your desktop, not in a doc you open in January and forget by March.</span></li><li><span class="why-title">Progress you don't have to report</span><span class="why-text">Each morning Claude reads Linear, your meetings and Slack, and moves each goal with dated evidence. Facts, never advice.</span></li><li><span class="why-title">Nothing slips between meetings</span><span class="why-text">Prep before every meeting, follow-ups suggested after. One click adds them to Todoist.</span></li></ul>
       </div>
-    </section>
+
+      <div class="why-frame" data-stage="2">
+        <div class="why-grid">
+          <!-- 01 -->
+          <article class="why-card" data-stage="1">
+            <div class="why-card-top">
+              <span class="why-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
+                </svg>
+              </span>
+              <span class="why-index">01</span>
+            </div>
+            <div class="why-card-body">
+              <h3 class="why-title">Your goals stay in sight.</h3>
+              <p class="why-desc">The year and the quarter live on your desktop, behind your windows, not in a doc you forget by March.</p>
+            </div>
+          </article>
+
+          <!-- 02 -->
+          <article class="why-card" data-stage="2">
+            <div class="why-card-top">
+              <span class="why-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                </svg>
+              </span>
+              <span class="why-index">02</span>
+            </div>
+            <div class="why-card-body">
+              <h3 class="why-title">Progress without status reports.</h3>
+              <p class="why-desc">Each morning Claude reads Linear, your meetings and Slack, and moves each goal with dated evidence.</p>
+            </div>
+          </article>
+
+          <!-- 03 -->
+          <article class="why-card" data-stage="3">
+            <div class="why-card-top">
+              <span class="why-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+                  <line x1="16" y1="2" x2="16" y2="6"></line>
+                  <line x1="8" y1="2" x2="8" y2="6"></line>
+                  <line x1="3" y1="10" x2="21" y2="10"></line>
+                  <line x1="8" y1="15" x2="16" y2="15"></line>
+                </svg>
+              </span>
+              <span class="why-index">03</span>
+            </div>
+            <div class="why-card-body">
+              <h3 class="why-title">Walk into every meeting ready.</h3>
+              <p class="why-desc">What you covered last time, what changed, and what to ask next.</p>
+            </div>
+          </article>
+
+          <!-- 04 -->
+          <article class="why-card" data-stage="4">
+            <div class="why-card-top">
+              <span class="why-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                  <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                </svg>
+              </span>
+              <span class="why-index">04</span>
+            </div>
+            <div class="why-card-body">
+              <h3 class="why-title">Follow-ups don't slip.</h3>
+              <p class="why-desc">Action items from meetings and Slack are suggested as tasks. One click adds them to Todoist.</p>
+            </div>
+          </article>
+
+          <!-- 05 -->
+          <article class="why-card" data-stage="5">
+            <div class="why-card-top">
+              <span class="why-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+              </span>
+              <span class="why-index">05</span>
+            </div>
+            <div class="why-card-body">
+              <h3 class="why-title">Deep work, protected.</h3>
+              <p class="why-desc">A focus session sets your Slack status, pauses notifications and closes distracting apps.</p>
+            </div>
+          </article>
+
+          <!-- 06 -->
+          <article class="why-card" data-stage="6">
+            <div class="why-card-top">
+              <span class="why-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                  <polyline points="2 17 12 22 22 17"></polyline>
+                  <polyline points="2 12 12 17 22 12"></polyline>
+                </svg>
+              </span>
+              <span class="why-index">06</span>
+            </div>
+            <div class="why-card-body">
+              <h3 class="why-title">Calm by default.</h3>
+              <p class="why-desc">Widgets sit behind your windows; a hotkey brings them forward, and only real alerts reach the menu bar.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
 
     <section class="stack-section" aria-label="Tools Talos works best with">
       <div class="container">
