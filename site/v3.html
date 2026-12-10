@@ -1768,12 +1768,14 @@
     .act-icon.done { color: #38bdf8; }
     .act-icon.deny { color: #e5674e; }
     .simple-section { padding: 120px 0 24px; }
-    .simple-steps { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
-    .simple-steps li { display: flex; flex-direction: column; gap: 8px; padding-top: 18px; border-top: 1px solid var(--rule); }
-    .simple-when { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass); }
-    .simple-what { font-size: 16px; line-height: 24px; color: var(--ink-secondary); max-width: 320px; }
-    .simple-steps li:last-child .simple-what { color: var(--ink-heading); }
-    @media (max-width: 720px) { .simple-steps { grid-template-columns: 1fr; gap: 20px; } .simple-section { padding-top: 80px; } }
+    .rh-list { list-style: none; margin: 48px 0 0; padding: 0; border-top: 1px solid var(--ink-heading); }
+    .rh-list li { display: grid; grid-template-columns: 200px 140px 1fr; gap: 24px; align-items: baseline; padding: 20px 0; border-bottom: 1px solid var(--rule); }
+    .rh-when { font-family: var(--font-serif); font-size: 26px; line-height: 30px; color: var(--ink-heading); }
+    .rh-time { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass); }
+    .rh-what { font-size: 16px; line-height: 24px; color: var(--ink-secondary); max-width: 560px; }
+    .rh-list li:first-child .rh-what { color: var(--ink-heading); }
+    .rh-foot { margin: 24px 0 0; font-size: 15px; color: var(--ink-faint); }
+    @media (max-width: 720px) { .rh-list li { grid-template-columns: 1fr; gap: 6px; } .simple-section { padding-top: 80px; } }
     /* ==================== WHY SECTION ==================== */
     .why-section {
       padding: 96px 0 112px;
@@ -2519,69 +2521,16 @@
     </div>
 
     <!-- YOUR RHYTHM -->
-    <section id="rhythm" class="chapter">
+    <section id="rhythm" class="simple-section" aria-label="Your rhythm">
       <div class="container">
-        <div class="chapter-head">
-          <span class="eyebrow">Your rhythm</span>
-          <h2 class="section-heading">A quiet <em>cadence</em></h2>
-        </div>
-
-        <div class="diagram-canvas">
-          <div class="rhythm-diagram">
-            <div class="rhythm-track">
-              <div class="r-node" data-stage="1">
-                <div class="r-dot">D</div>
-                <div class="r-card">
-                  <div class="r-title">Daily</div>
-                  <div class="r-duration">1 minute</div>
-                  <div class="r-bar"><span style="width:14%;"></span></div>
-                </div>
-              </div>
-
-              <div class="r-node" data-stage="2">
-                <div class="r-dot">W</div>
-                <div class="r-card">
-                  <div class="r-title">Mondays</div>
-                  <div class="r-duration">10 minutes</div>
-                  <div class="r-bar"><span style="width:36%;"></span></div>
-                </div>
-              </div>
-
-              <div class="r-node" data-stage="3">
-                <div class="r-dot">M</div>
-                <div class="r-card">
-                  <div class="r-title">Monthly</div>
-                  <div class="r-duration">Refresh</div>
-                  <div class="r-bar"><span style="width:66%;"></span></div>
-                </div>
-              </div>
-
-              <div class="r-node" data-stage="4">
-                <div class="r-dot">Q</div>
-                <div class="r-card">
-                  <div class="r-title">Quarterly</div>
-                  <div class="r-duration">Rollover</div>
-                  <div class="r-bar"><span style="width:100%;"></span></div>
-                </div>
-              </div>
-            </div>
-
-            <p class="aphorism-line" data-stage="5">
-              “The pulse is the mirror. The priorities are the commitment. <code class="inline-code">year.md</code> is the compass.”
-            </p>
-          </div>
-        </div>
+        <span class="eyebrow">Your rhythm</span>
+        <p class="statement-text">It looks like a lot. <span class="muted">It runs on one scheduled task.</span></p>
+        <ol class="rh-list"><li><span class="rh-when">Every morning</span><span class="rh-time">1 minute</span><span class="rh-what">The brief has already run at 7:30. Glance at the Pulse and your Agenda; pick the one big thing.</span></li><li><span class="rh-when">Mondays</span><span class="rh-time">10 minutes</span><span class="rh-what">Review the week and star one to three priorities in Todoist.</span></li><li><span class="rh-when">Once a month</span><span class="rh-time">First Monday</span><span class="rh-what">Reread your quarter plan and fix what drifted.</span></li><li><span class="rh-when">Each quarter</span><span class="rh-time">10 minutes</span><span class="rh-what">Ask Claude to set up the next quarter: up to three goals and their projects.</span></li><li><span class="rh-when">Each year</span><span class="rh-time">One sitting</span><span class="rh-what">Write a new theme and three to five goals.</span></li></ol>
+        <p class="rh-foot">Skip a day and nothing breaks.</p>
       </div>
     </section>
 
     <!-- GET STARTED -->
-    <section class="simple-section" aria-label="How simple it is to run">
-      <div class="container">
-        <p class="statement-text">It looks like a lot. <span class="muted">It runs on one scheduled task.</span></p>
-        <ol class="simple-steps"><li><span class="simple-when">Once a year</span><span class="simple-what">Write your theme and three to five goals.</span></li><li><span class="simple-when">Once a quarter</span><span class="simple-what">Pick up to three goals and the projects that move them.</span></li><li><span class="simple-when">Every morning</span><span class="simple-what">One scheduled task in Claude runs the daily brief. Your desktop does the rest.</span></li></ol>
-      </div>
-    </section>
-
     <section id="get-started" class="start-section">
       <div class="container">
         <div class="start-box" data-stage="1">
