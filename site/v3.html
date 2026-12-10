@@ -1888,6 +1888,7 @@
       .why-grid { grid-template-columns: 1fr; gap: 12px; }
       .why-card { padding: 20px; gap: 14px; }
     }
+    .pipe-note { margin: 10px 0 0; font-size: 12px; line-height: 17px; color: var(--dark-meta); }
   </style>
 </head>
 <body>
@@ -2101,14 +2102,10 @@
 
           <div class="pipe-box is-core">
             <div class="pipe-head">
-              <span class="pipe-title">Claude skills</span>
+              <span class="pipe-title">One scheduled task</span>
               <span class="pipe-meta">7:30 am</span>
             </div>
-            <div class="pipe-chips">
-              <span class="pipe-chip is-mono">/pulse</span>
-              <span class="pipe-chip is-mono">/meeting-prep</span>
-              <span class="pipe-chip is-mono">/action-items</span>
-            </div>
+            <div class="pipe-chips"><span class="pipe-chip is-mono">/daily-brief</span></div><p class="pipe-note">Runs /pulse, /meeting-prep and /action-items for you.</p>
           </div>
 
           <div class="pipe-arrow" aria-hidden="true">
