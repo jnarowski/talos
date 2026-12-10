@@ -1767,6 +1767,12 @@
     .simple-what { font-size: 16px; line-height: 24px; color: var(--ink-secondary); max-width: 320px; }
     .simple-steps li:last-child .simple-what { color: var(--ink-heading); }
     @media (max-width: 720px) { .simple-steps { grid-template-columns: 1fr; gap: 20px; } .simple-section { padding-top: 80px; } }
+    .why-section { padding: 0 0 120px; }
+    .why-list { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
+    .why-list li { display: flex; flex-direction: column; gap: 10px; padding-top: 20px; border-top: 1px solid var(--ink-heading); }
+    .why-title { font-family: var(--font-serif); font-size: 28px; line-height: 32px; color: var(--ink-heading); }
+    .why-text { font-size: 16px; line-height: 24px; color: var(--ink-secondary); max-width: 360px; }
+    @media (max-width: 720px) { .why-list { grid-template-columns: 1fr; gap: 28px; } .why-section { padding-bottom: 80px; } }
   </style>
 </head>
 <body>
@@ -1825,6 +1831,15 @@
     </section>
 
     <!-- 01. HOW INFORMATION FLOWS (DARK BAND) -->
+    <section class="why-section" aria-label="Why use Talos">
+      <div class="container">
+        <span class="eyebrow">Why</span>
+        <h2 class="section-heading">Am I spending my time on what <em>matters</em>?</h2>
+        <p class="chapter-line">Talos answers that every day, without another app to check.</p>
+        <ul class="why-list"><li><span class="why-title">Your goals stay in sight</span><span class="why-text">The year and the quarter live on your desktop, not in a doc you open in January and forget by March.</span></li><li><span class="why-title">Progress you don't have to report</span><span class="why-text">Each morning Claude reads Linear, your meetings and Slack, and moves each goal with dated evidence. Facts, never advice.</span></li><li><span class="why-title">Nothing slips between meetings</span><span class="why-text">Prep before every meeting, follow-ups suggested after. One click adds them to Todoist.</span></li></ul>
+      </div>
+    </section>
+
     <section class="stack-section" aria-label="Tools Talos works best with">
       <div class="container">
         <span class="eyebrow">Talos works best with</span>
