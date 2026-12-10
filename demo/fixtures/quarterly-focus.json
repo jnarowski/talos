@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-10T09:06:16-07:00",
+  "source": "system/docs/quarter.md",
+  "theme": {
+    "title": "Fewer, Deeper",
+    "note": "year.md",
+    "summary": "Most weeks have one thing I'm proud of, and I can name it on Friday without checking my calendar.\n\nI say no to good ideas without agonizing. Evenings are mine; work fits inside the day."
+  },
+  "quarter": {
+    "name": "Q1 2027",
+    "start_date": "2027-01-01",
+    "end_date": "2027-03-31"
+  },
+  "goals": [
+    {
+      "id": "make-search-fast",
+      "title": "Make search fast",
+      "personal": false,
+      "vto_project": null,
+      "summary": "Customers notice slow search more than anything else we ship. This quarter the new index goes live and ranking stops being a black box.",
+      "target_date": "2027-03-31",
+      "projects": [
+        {
+          "id": "indexing-pipeline",
+          "label": "Indexing pipeline",
+          "target": null,
+          "owner": "Priya",
+          "linear": [
+            "indexing-pipeline-abc123"
+          ],
+          "linear_links": [
+            {
+              "label": "Indexing pipeline",
+              "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+            }
+          ],
+          "slack": [
+            "search-indexing"
+          ],
+          "docs": [],
+          "slite": [],
+          "success": "Every tenant served from the new index, with the old one turned off by Mar 15"
+        },
+        {
+          "id": "ranking-v2",
+          "label": "Ranking v2",
+          "target": null,
+          "owner": "Alex",
+          "linear": [
+            "ranking-v2-def456"
+          ],
+          "linear_links": [
+            {
+              "label": "Ranking v2",
+              "url": "https://linear.app/acme/project/ranking-v2-def456"
+            }
+          ],
+          "slack": [],
+          "docs": [
+            {
+              "label": "Ranking metrics",
+              "url": "https://docs.example.com/ranking-metrics"
+            }
+          ],
+          "slite": [],
+          "success": "Ranking changes ship behind an experiment flag, with a dashboard that shows click-through per change"
+        },
+        {
+          "id": "search-load-tests",
+          "label": "Search load tests",
+          "target": null,
+          "owner": null,
+          "linear": [],
+          "linear_links": [],
+          "slack": [],
+          "docs": [],
+          "slite": [],
+          "success": "A nightly load test fails the build when p95 regresses by more than 10%"
+        }
+      ],
+      "docs": [
+        {
+          "label": "Search rewrite RFC",
+          "target": "https://docs.example.com/search-rfc"
+        }
+      ],
+      "todoist": [],
+      "success": [
+        {
+          "text": "p95 search latency under 200 ms for the ten largest customers",
+          "done": false
+        },
+        {
+          "text": "Old index turned off",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "lead-a-project-end-to-end",
+      "title": "Lead a project end to end",
+      "personal": false,
+      "vto_project": null,
+      "summary": "The first quarter of leading something bigger than my own tickets.",
+      "target_date": "2027-03-31",
+      "projects": [
+        {
+          "id": "ranking-v2-proposal",
+          "label": "Ranking v2 proposal",
+          "target": null,
+          "owner": "Alex",
+          "linear": [],
+          "linear_links": [],
+          "slack": [
+            "search-team"
+          ],
+          "docs": [],
+          "slite": [],
+          "success": "Search and data teams sign off on scope, owners and dates by Jan 31"
+        }
+      ],
+      "docs": [],
+      "todoist": [],
+      "success": [
+        {
+          "text": "Ranking v2 proposal approved by both teams",
+          "done": false
+        },
+        {
+          "text": "Weekly written update, every week",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "get-stronger",
+      "title": "Get stronger",
+      "personal": true,
+      "vto_project": null,
+      "summary": "Running is the one thing that makes every other week better.",
+      "target_date": "2027-03-31",
+      "projects": [],
+      "docs": [],
+      "todoist": [],
+      "success": [
+        {
+          "text": "Ran three times a week for 10 of 13 weeks",
+          "done": false
+        },
+        {
+          "text": "Signed up for the fall half marathon",
+          "done": false
+        }
+      ]
+    }
+  ],
+  "not_right_now": [
+    "Rewrite the admin dashboard",
+    "Mobile search",
+    "Conference talk"
+  ]
+}

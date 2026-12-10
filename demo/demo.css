@@ -1,0 +1,7 @@
+@import "../src/index.css";
+@source "../src";
+html, body { margin: 0; background: transparent; }
+#stage { padding: 40px; display: flex; gap: 24px; align-items: flex-start; }
+.popover { position: relative !important; max-height: none !important; }
+#stage.centered { box-sizing: border-box; min-height: 100vh; max-height: 100vh; justify-content: center; align-items: center; overflow: hidden; }
+#stage.centered .popover { max-height: calc(100vh - 80px) !important; overflow: hidden; }

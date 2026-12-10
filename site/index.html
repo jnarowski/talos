@@ -1,0 +1,2041 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Talos — A personal life operating system</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-page: #ffffff;
+      --bg-panel: #fafafa;
+      --bg-desktop: #f6f5f7;
+      --bg-card: #f8f8f8;
+      --bg-cmd: #f7f7f7;
+
+      --ink-heading: #080808;
+      --ink-black: #000000;
+      --ink-cmd: #111111;
+      --ink-body: #555555;
+      --ink-ui: #666666;
+      --ink-secondary: #777777;
+      --ink-meta: #888888;
+      --ink-faint: #999999;
+      --ink-muted: #aaaaaa;
+
+      --rule: #eeeeee;
+      --border: #dddddd;
+      --border-dotted: #e2e2e2;
+
+      --brass: #dcb67e;
+      --brass-soft: rgba(220, 182, 126, 0.14);
+      --brass-border: rgba(220, 182, 126, 0.38);
+
+      /* Dark band tokens */
+      --dark-bg: #0b0b0d;
+      --dark-surface: #121215;
+      --dark-surface-2: #17171b;
+      --dark-border: #242429;
+      --dark-border-strong: #32323a;
+      --dark-ink: #f5f5f7;
+      --dark-body: #a8a8b2;
+      --dark-meta: #72727c;
+
+      /* Status chips */
+      --moving-bg: #e7f4ec;
+      --moving-ink: #3c7858;
+      --slow-bg: #f4f0e8;
+      --slow-ink: #8d7343;
+      --stalled-bg: #f7ebeb;
+      --stalled-ink: #9c4a4a;
+      --quiet-bg: #f0f0f2;
+      --quiet-ink: #66666e;
+
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, monospace;
+
+      --margin-side: 40px;
+      --measure: 1360px;
+      --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg-page);
+      color: var(--ink-body);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      background: var(--bg-page);
+      overflow-x: hidden;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--brass);
+      outline-offset: 3px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: calc(var(--measure) + var(--margin-side) * 2);
+      margin-left: auto;
+      margin-right: auto;
+      padding-left: var(--margin-side);
+      padding-right: var(--margin-side);
+    }
+
+    /* Typography helpers */
+    .wordmark-brass { color: var(--brass); }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-meta);
+      margin-bottom: 12px;
+      display: inline-block;
+    }
+
+    .section-heading {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: 48px;
+      line-height: 54px;
+      letter-spacing: -1.4px;
+      color: var(--ink-heading);
+    }
+
+    .section-heading em { font-style: italic; }
+
+    .chapter-line {
+      margin-top: 12px;
+      font-size: 16px;
+      line-height: 24px;
+      color: var(--ink-body);
+    }
+
+    .statement-text {
+      font-family: var(--font-sans);
+      font-weight: 400;
+      font-size: 42px;
+      line-height: 53px;
+      letter-spacing: -1.2px;
+      color: var(--ink-heading);
+    }
+
+    .statement-text .muted { color: var(--ink-faint); }
+
+    code.inline-code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-cmd);
+      border: 1px solid var(--rule);
+      color: var(--ink-cmd);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 18px;
+      min-height: 40px;
+      background: var(--bg-page);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-family: var(--font-sans);
+      font-weight: 400;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-black);
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color 160ms ease, background-color 160ms ease;
+    }
+
+    .btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      transition: transform 160ms ease;
+    }
+
+    .btn:hover { border-color: var(--ink-faint); }
+    .btn:hover svg { transform: translate(2px, -2px); }
+
+    /* Scroll-stage animation primitives */
+    [data-stage] {
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity 520ms var(--ease-out-soft), transform 520ms var(--ease-out-soft);
+    }
+
+    [data-stage].is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      [data-stage] {
+        opacity: 1;
+        transform: none;
+        transition: none;
+      }
+    }
+
+    /* ==================== HERO ==================== */
+    .hero-wrap {
+      position: relative;
+      width: 100%;
+      height: 920px;
+      border-left: 1px solid var(--rule);
+      border-right: 1px solid var(--rule);
+      overflow: hidden;
+    }
+
+    .hero-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(153, 153, 153, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(153, 153, 153, 0.14) 1px, transparent 1px);
+      background-size: 120px 120px;
+      pointer-events: none;
+      -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, rgba(0,0,0,0.03) 82%, transparent 100%);
+      mask-image: linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, rgba(0,0,0,0.03) 82%, transparent 100%);
+    }
+
+    .hero-inner {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      padding: 40px var(--margin-side);
+      max-width: calc(var(--measure) + var(--margin-side) * 2);
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+    }
+
+    .hero-brand {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: 28px;
+      line-height: 1;
+      letter-spacing: -0.5px;
+      color: var(--ink-heading);
+      text-decoration: none;
+    }
+
+    .hero-nav {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      padding-top: 4px;
+    }
+
+    .hero-nav a {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      transition: color 150ms ease;
+    }
+
+    .hero-nav a:hover { color: var(--ink-heading); }
+
+    .hero-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .hero-desc {
+      width: 248px;
+      font-size: 14px;
+      line-height: 21px;
+      color: var(--ink-body);
+    }
+
+    .hero-cta-wrap { margin-top: 18px; }
+
+    .hero-wordmark-wrap {
+      margin-bottom: 90px;
+      overflow: hidden;
+      padding-bottom: 10px;
+    }
+
+    .hero-wordmark {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: clamp(140px, 26.38vw, 380px);
+      line-height: 0.9;
+      letter-spacing: -0.045em;
+      color: var(--ink-heading);
+      white-space: nowrap;
+      user-select: none;
+      display: block;
+    }
+
+    /* ==================== STATEMENT ==================== */
+    .statement-section {
+      margin-top: 24px;
+      margin-bottom: 120px;
+    }
+
+    .statement-box { max-width: 820px; }
+
+    /* ==================== CHAPTER 01: FLOW (DARK BAND) ==================== */
+    .dark-band {
+      background: var(--dark-bg);
+      color: var(--dark-ink);
+      padding: 120px 0 132px;
+      position: relative;
+      overflow: hidden;
+      border-top: 1px solid #1a1a1e;
+      border-bottom: 1px solid #1a1a1e;
+    }
+
+    .dark-band::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 96px 96px;
+      pointer-events: none;
+      -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, rgba(0,0,0,0.9), transparent 85%);
+      mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, rgba(0,0,0,0.9), transparent 85%);
+    }
+
+    .dark-band-inner {
+      position: relative;
+      z-index: 1;
+    }
+
+    .dark-band .eyebrow { color: var(--brass); }
+    .dark-band .section-heading { color: var(--dark-ink); font-size: 54px; line-height: 60px; }
+    .dark-band .chapter-line { color: var(--dark-body); }
+
+    /* Horizontal 5-stage Flow Diagram */
+    .flow-diagram {
+      margin-top: 64px;
+      display: grid;
+      grid-template-columns: 1fr 28px 1.05fr 28px 1fr 28px 0.95fr 28px 0.95fr;
+      align-items: stretch;
+      gap: 0;
+    }
+
+    .flow-col {
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border);
+      border-radius: 10px;
+      padding: 20px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+    }
+
+    .flow-col.is-core {
+      border-color: var(--brass-border);
+      background: linear-gradient(180deg, rgba(220, 182, 126, 0.06) 0%, var(--dark-surface) 42%);
+    }
+
+    .flow-col-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--dark-border);
+    }
+
+    .flow-col-num {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--brass);
+      letter-spacing: 0.08em;
+    }
+
+    .flow-col-title {
+      font-family: var(--font-serif);
+      font-size: 23px;
+      line-height: 26px;
+      color: var(--dark-ink);
+    }
+
+    .flow-col-meta {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--dark-meta);
+    }
+
+    .flow-connector {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .flow-connector svg {
+      width: 28px;
+      height: 24px;
+      overflow: visible;
+    }
+
+    .flow-node-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+
+    .f-node {
+      background: var(--dark-surface-2);
+      border: 1px solid var(--dark-border);
+      border-radius: 7px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--dark-ink);
+    }
+
+    .f-node-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      background: #1f1f24;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .f-node-mono {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--brass);
+    }
+
+    .f-node-sub {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--dark-meta);
+      margin-left: auto;
+    }
+
+    .f-trigger {
+      background: var(--brass-soft);
+      border: 1px solid var(--brass-border);
+      border-radius: 7px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .f-trigger-time {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--brass);
+      letter-spacing: 0.06em;
+    }
+
+    .f-trigger-cmd {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      color: var(--dark-ink);
+    }
+
+    .f-subskills {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-left: 12px;
+      border-left: 1px dashed var(--brass-border);
+      margin-left: 8px;
+    }
+
+    .f-valid-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #68b88a;
+      flex-shrink: 0;
+    }
+
+    .you-actions-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+      justify-content: center;
+    }
+
+    .you-card {
+      background: var(--dark-surface-2);
+      border: 1px solid var(--dark-border);
+      border-radius: 7px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .you-card-q {
+      font-size: 12.5px;
+      line-height: 18px;
+      color: var(--dark-ink);
+    }
+
+    .you-btn-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .you-btn {
+      flex: 1;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 6px 6px;
+      border-radius: 4px;
+      background: transparent;
+      border: 1px solid var(--dark-border-strong);
+      color: var(--dark-body);
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+
+    .you-btn:hover { border-color: var(--brass); color: var(--dark-ink); }
+    .you-btn.is-active { background: var(--brass-soft); border-color: var(--brass); color: var(--brass); }
+
+    /* ==================== LIGHT CHAPTERS SHARED ==================== */
+    .chapter {
+      padding: 136px 0 0;
+    }
+
+    .chapter-head {
+      max-width: 720px;
+    }
+
+    .diagram-canvas {
+      margin-top: 52px;
+      background: var(--bg-panel);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      padding: 44px;
+      position: relative;
+    }
+
+    /* ==================== CHAPTER 02: THE CASCADE ==================== */
+    .cascade-diagram {
+      display: grid;
+      grid-template-columns: 1.5fr 0.72fr;
+      gap: 40px;
+      align-items: start;
+    }
+
+    .cascade-spine {
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .cascade-node-wrap {
+      display: grid;
+      grid-template-columns: 112px 28px 1fr;
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .c-level-tag {
+      padding-top: 18px;
+      text-align: right;
+    }
+
+    .c-level-name {
+      font-family: var(--font-serif);
+      font-size: 24px;
+      line-height: 26px;
+      color: var(--ink-heading);
+    }
+
+    .c-level-sub {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-meta);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-top: 3px;
+    }
+
+    .c-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .c-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid var(--brass);
+      margin-top: 24px;
+      flex-shrink: 0;
+      z-index: 2;
+    }
+
+    .c-dot.is-solid {
+      background: var(--brass);
+    }
+
+    .c-line {
+      width: 2px;
+      flex: 1;
+      background: linear-gradient(to bottom, var(--brass), var(--border));
+      min-height: 28px;
+    }
+
+    .cascade-node-wrap:last-child .c-line { display: none; }
+
+    .c-card {
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 20px;
+    }
+
+    .cascade-node-wrap:last-child .c-card { margin-bottom: 0; border-color: var(--brass-border); }
+
+    .c-card-kicker {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--ink-meta);
+    }
+
+    .c-card-title {
+      font-family: var(--font-serif);
+      font-size: 26px;
+      line-height: 31px;
+      color: var(--ink-heading);
+      margin-top: 4px;
+    }
+
+    .c-projects {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .c-proj {
+      background: var(--bg-panel);
+      border: 1px solid var(--rule);
+      border-radius: 5px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .c-proj.is-highlight {
+      border-color: var(--brass-border);
+      background: rgba(220, 182, 126, 0.07);
+    }
+
+    .c-proj-name {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-heading);
+    }
+
+    .c-proj-owner {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-secondary);
+    }
+
+    .c-proj-owner.tbd { color: var(--stalled-ink); font-weight: 500; }
+
+    .c-success {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: var(--bg-panel);
+      border: 1px dashed var(--border);
+      border-radius: 5px;
+      font-size: 12.5px;
+      color: var(--ink-heading);
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .c-success span {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      color: var(--ink-meta);
+      flex-shrink: 0;
+    }
+
+    .c-task-pill {
+      margin-top: 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      color: var(--ink-heading);
+      font-weight: 500;
+    }
+
+    .c-task-badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--brass);
+      background: var(--brass-soft);
+      border: 1px solid var(--brass-border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    /* Side branch: Not Right Now */
+    .nrn-branch {
+      margin-top: 118px;
+      position: relative;
+      padding-left: 26px;
+    }
+
+    .nrn-branch::before {
+      content: "";
+      position: absolute;
+      left: -14px;
+      top: 28px;
+      width: 40px;
+      border-top: 1.5px dashed var(--border);
+    }
+
+    .nrn-card {
+      background: #ffffff;
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      padding: 20px;
+    }
+
+    .nrn-title {
+      font-family: var(--font-serif);
+      font-size: 22px;
+      color: var(--ink-heading);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .nrn-title span {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-meta);
+      text-transform: uppercase;
+    }
+
+    .nrn-items {
+      margin-top: 14px;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .nrn-items li {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      padding: 8px 11px;
+      background: var(--bg-panel);
+      border: 1px solid var(--rule);
+      border-radius: 5px;
+      text-decoration: line-through;
+      text-decoration-color: var(--border);
+    }
+
+    .nrn-note {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      font-style: italic;
+    }
+
+    /* ==================== CHAPTER 03: THE PULSE ==================== */
+    .pulse-diagram {
+      display: grid;
+      grid-template-columns: 0.95fr 36px 0.9fr 36px 1.15fr;
+      align-items: center;
+      gap: 0;
+    }
+
+    .evidence-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ev-card {
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      border-radius: 7px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .ev-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-meta);
+    }
+
+    .ev-src { color: var(--ink-heading); font-weight: 500; }
+
+    .ev-fact {
+      font-size: 13px;
+      line-height: 19px;
+      color: var(--ink-body);
+    }
+
+    .pulse-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .pulse-center {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 26px 22px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 14px;
+    }
+
+    .pulse-ring {
+      width: 112px;
+      height: 112px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .pulse-ring svg {
+      width: 112px;
+      height: 112px;
+      transform: rotate(-90deg);
+    }
+
+    .pulse-ring-val {
+      position: absolute;
+      font-family: var(--font-mono);
+      font-size: 24px;
+      font-weight: 500;
+      color: var(--ink-heading);
+    }
+
+    .pulse-goal-name {
+      font-family: var(--font-serif);
+      font-size: 26px;
+      line-height: 28px;
+      color: var(--ink-heading);
+    }
+
+    .status-chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      padding-top: 12px;
+      border-top: 1px solid var(--rule);
+      width: 100%;
+    }
+
+    .status-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      opacity: 0.48;
+    }
+
+    .status-pill.is-active { opacity: 1; }
+    .status-moving { background: var(--moving-bg); color: var(--moving-ink); }
+    .status-slow { background: var(--slow-bg); color: var(--slow-ink); }
+    .status-stalled { background: var(--stalled-bg); color: var(--stalled-ink); }
+    .status-quiet { background: var(--quiet-bg); color: var(--quiet-ink); }
+
+    /* Progress ladder */
+    .ladder-diagram {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      position: relative;
+    }
+
+    .ladder-step {
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      font-size: 12.5px;
+    }
+
+    .ladder-step.is-passed {
+      border-color: var(--brass-border);
+      background: rgba(220, 182, 126, 0.06);
+    }
+
+    .ladder-pct {
+      font-family: var(--font-mono);
+      font-weight: 500;
+      color: var(--ink-heading);
+    }
+
+    .ladder-txt { color: var(--ink-body); }
+
+    .ladder-marker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 2px;
+    }
+
+    .ladder-marker-line {
+      height: 2px;
+      flex: 1;
+      background: var(--brass);
+    }
+
+    .ladder-marker-tag {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-heading);
+      background: var(--brass-soft);
+      border: 1px solid var(--brass-border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    /* ==================== CHAPTER 04: MEETING PREP ==================== */
+    .meeting-diagram {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .cal-source-node {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 24px;
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .cal-source-title {
+      font-family: var(--font-serif);
+      font-size: 22px;
+      color: var(--ink-heading);
+    }
+
+    .cal-source-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-meta);
+    }
+
+    .meeting-branches-svg {
+      width: 100%;
+      height: 44px;
+      display: block;
+    }
+
+    .meeting-templates-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .m-node {
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 22px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .m-node-event {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-meta);
+      padding: 5px 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+    }
+
+    .m-node-type {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--brass);
+    }
+
+    .m-node-q {
+      font-family: var(--font-serif);
+      font-size: 25px;
+      line-height: 30px;
+      letter-spacing: -0.4px;
+      color: var(--ink-heading);
+    }
+
+    /* ==================== CHAPTER 05: YOUR RHYTHM ==================== */
+    .rhythm-diagram {
+      position: relative;
+      padding-top: 12px;
+    }
+
+    .rhythm-track {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 20px;
+    }
+
+    .rhythm-track::before {
+      content: "";
+      position: absolute;
+      top: 15px;
+      left: 12px;
+      right: 12px;
+      height: 2px;
+      background: linear-gradient(to right, var(--brass), var(--border));
+      z-index: 0;
+    }
+
+    .r-node {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .r-dot {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid var(--brass);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-heading);
+    }
+
+    .r-card {
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .r-title {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      line-height: 32px;
+      color: var(--ink-heading);
+    }
+
+    .r-duration {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--brass);
+    }
+
+    .r-bar {
+      margin-top: 10px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--rule);
+      overflow: hidden;
+    }
+
+    .r-bar span {
+      display: block;
+      height: 100%;
+      background: var(--ink-heading);
+      border-radius: 999px;
+    }
+
+    .aphorism-line {
+      margin-top: 36px;
+      padding-top: 28px;
+      border-top: 1px solid var(--rule);
+      text-align: center;
+      font-family: var(--font-serif);
+      font-size: 32px;
+      line-height: 40px;
+      letter-spacing: -0.5px;
+      color: var(--ink-heading);
+    }
+
+    /* ==================== CHAPTER 06: DARK SHOWCASE BAND ==================== */
+    .showcase-band {
+      margin-top: 140px;
+    }
+
+    .desktop-stage {
+      margin-top: 52px;
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .desktop-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--dark-border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--dark-meta);
+    }
+
+    .traffic-lights {
+      display: flex;
+      gap: 7px;
+    }
+
+    .traffic-lights span {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #2b2b32;
+    }
+
+    .desktop-wide-slot {
+      margin-top: 16px;
+      aspect-ratio: 16 / 9;
+      border-radius: 8px;
+      border: 1px dashed var(--dark-border-strong);
+      background: radial-gradient(ellipse 70% 60% at 50% 40%, #191920 0%, #101014 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+      padding: 24px;
+    }
+
+    .slot-label {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--brass);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .slot-sub {
+      font-size: 13px;
+      color: var(--dark-meta);
+    }
+
+    .widgets-row-4 {
+      margin-top: 20px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .widget-slot {
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .widget-slot-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--dark-ink);
+    }
+
+    .widget-slot-file {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--brass);
+    }
+
+    .widget-slot-box {
+      aspect-ratio: 4 / 3;
+      border-radius: 6px;
+      border: 1px dashed var(--dark-border-strong);
+      background: var(--dark-surface-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--dark-meta);
+    }
+
+    /* ==================== CHAPTER 07: GET STARTED ==================== */
+    .start-section {
+      padding: 136px 0 0;
+    }
+
+    .start-box {
+      max-width: 680px;
+    }
+
+    .command-bar {
+      margin-top: 28px;
+      background: var(--bg-cmd);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .command-text {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      color: var(--ink-cmd);
+      padding-left: 6px;
+    }
+
+    .copy-btn {
+      width: 36px;
+      height: 36px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--ink-ui);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color 150ms ease;
+    }
+
+    .copy-btn:hover { border-color: var(--ink-faint); }
+    .copy-btn svg { width: 16px; height: 16px; }
+
+    .start-actions {
+      margin-top: 22px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .start-note {
+      font-size: 13px;
+      color: var(--ink-meta);
+    }
+
+    /* ==================== FOOTER ==================== */
+    .site-footer {
+      margin-top: 150px;
+      border-top: 1px solid var(--rule);
+      padding-top: 36px;
+      overflow: hidden;
+    }
+
+    .footer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .footer-mark { width: 24px; height: 24px; flex-shrink: 0; }
+    .footer-note { font-size: 13px; color: var(--ink-secondary); }
+
+    .footer-link {
+      font-size: 13px;
+      color: var(--ink-heading);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1px;
+    }
+
+    .footer-link:hover { border-color: var(--ink-heading); }
+
+    .footer-wordmark-wrap {
+      margin-top: 18px;
+      overflow: hidden;
+      line-height: 0.85;
+    }
+
+    .footer-wordmark {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: clamp(120px, 18.05vw, 260px);
+      line-height: 0.88;
+      letter-spacing: -0.04em;
+      color: var(--ink-heading);
+      display: block;
+      user-select: none;
+    }
+
+    /* ==================== RESPONSIVE ==================== */
+    @media (max-width: 1180px) {
+      .flow-diagram {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+      .flow-connector {
+        transform: rotate(90deg);
+        height: 24px;
+      }
+      .pulse-diagram {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+      .pulse-arrow {
+        transform: rotate(90deg);
+        height: 24px;
+      }
+      .meeting-templates-row,
+      .widgets-row-4 {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .meeting-branches-svg { display: none; }
+      .cal-source-node { margin-bottom: 20px; }
+    }
+
+    @media (max-width: 960px) {
+      .hero-nav { display: none; }
+      .cascade-diagram { grid-template-columns: 1fr; gap: 24px; }
+      .nrn-branch { margin-top: 0; padding-left: 0; }
+      .nrn-branch::before { display: none; }
+      .rhythm-track { grid-template-columns: repeat(2, 1fr); }
+      .rhythm-track::before { display: none; }
+    }
+
+    @media (max-width: 720px) {
+      :root { --margin-side: 20px; }
+      .hero-wrap { height: 660px; }
+      .hero-wordmark-wrap { margin-bottom: 40px; }
+      .hero-wordmark { font-size: clamp(104px, 28vw, 200px); }
+      .section-heading,
+      .dark-band .section-heading { font-size: 36px; line-height: 42px; }
+      .statement-text { font-size: 30px; line-height: 38px; }
+      .diagram-canvas { padding: 24px 18px; }
+      .cascade-node-wrap { grid-template-columns: 1fr; gap: 8px; }
+      .c-level-tag { text-align: left; padding-top: 0; }
+      .c-rail { display: none; }
+      .c-projects,
+      .meeting-templates-row,
+      .rhythm-track,
+      .widgets-row-4 { grid-template-columns: 1fr; }
+      .aphorism-line { font-size: 24px; line-height: 32px; }
+    }
+    .desktop-wide-slot.has-shot, .widget-slot-box.has-shot { padding: 0; border-style: solid; overflow: hidden; }
+    .has-shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  </style>
+</head>
+<body>
+
+  <!-- HERO -->
+  <header class="hero-wrap">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <div class="hero-top">
+        <a href="#" class="hero-brand">Ta<span class="wordmark-brass">los</span></a>
+        <nav class="hero-nav" aria-label="Primary">
+          <a href="#flow">Flow</a>
+          <a href="#cascade">Cascade</a>
+          <a href="#pulse">Pulse</a>
+          <a href="#meetings">Meetings</a>
+          <a href="#rhythm">Rhythm</a>
+          <a href="features.html">Features</a>
+        </nav>
+        <div class="hero-right">
+          <p class="hero-desc">A personal life operating system for macOS and Claude Code.</p>
+          <div class="hero-cta-wrap">
+            <a href="#flow" class="btn">
+              See how it works
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="8 7 17 7 17 16"></polyline></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-wordmark-wrap">
+        <h1 class="hero-wordmark" aria-label="Talos">Ta<span class="wordmark-brass">los</span></h1>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- STATEMENT -->
+    <section class="statement-section">
+      <div class="container">
+        <div class="statement-box">
+          <p class="statement-text">
+            Talos is what happens when AI has the right context.<br>
+            It doesn't add noise to your day. <span class="muted">It removes it.</span>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01. HOW INFORMATION FLOWS (DARK BAND) -->
+    <section id="flow" class="dark-band">
+      <div class="container dark-band-inner">
+        <div class="chapter-head">
+          <span class="eyebrow">01 · Architecture</span>
+          <h2 class="section-heading">How information flows</h2>
+          <p class="chapter-line">Claude does the judgment; scripts do the arithmetic.</p>
+        </div>
+
+        <div class="flow-diagram" data-diagram="flow">
+          <!-- Stage 1: Sources -->
+          <div class="flow-col" data-stage="1">
+            <div class="flow-col-head">
+              <div>
+                <div class="flow-col-num">01</div>
+                <div class="flow-col-title">Sources</div>
+              </div>
+              <span class="flow-col-meta">Read-only</span>
+            </div>
+            <div class="flow-node-list">
+              <div class="f-node">
+                <span class="f-node-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e44332"></circle><polyline points="7.5 12.5 10.5 15.5 16.5 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline></svg></span>
+                <span>Todoist</span>
+                <span class="f-node-sub" style="color:var(--brass);">REQ</span>
+              </div>
+              <div class="f-node">
+                <span class="f-node-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#5e6ad2"></circle><line x1="7" y1="15" x2="15" y2="7" stroke="#fff" stroke-width="2" stroke-linecap="round"></line></svg></span>
+                <span>Linear</span>
+              </div>
+              <div class="f-node">
+                <span class="f-node-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#4285f4"></rect><rect x="6" y="7" width="12" height="11" rx="1.5" fill="#fff"></rect></svg></span>
+                <span>Google Calendar</span>
+              </div>
+              <div class="f-node">
+                <span class="f-node-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#4b8768"></circle><circle cx="10" cy="11" r="2.2" fill="#fff"></circle><circle cx="14.5" cy="13.5" r="1.6" fill="#fff"></circle></svg></span>
+                <span>Granola</span>
+              </div>
+              <div class="f-node">
+                <span class="f-node-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#36c5f0" stroke-width="2.2" stroke-linecap="round"><line x1="9" y1="5" x2="9" y2="19"></line><line x1="15" y1="5" x2="15" y2="19"></line><line x1="5" y1="9" x2="19" y2="9"></line><line x1="5" y1="15" x2="19" y2="15"></line></svg></span>
+                <span>Slack</span>
+              </div>
+              <div class="f-node">
+                <span class="f-node-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ea4335" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><polyline points="3 7 12 13 21 7"></polyline></svg></span>
+                <span>Gmail</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="flow-connector" data-stage="2" aria-hidden="true">
+            <svg viewBox="0 0 28 24" fill="none"><line x1="0" y1="12" x2="22" y2="12" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="17 7 22 12 17 17" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+          </div>
+
+          <!-- Stage 2: Claude skills -->
+          <div class="flow-col is-core" data-stage="2">
+            <div class="flow-col-head">
+              <div>
+                <div class="flow-col-num">02</div>
+                <div class="flow-col-title">Claude skills</div>
+              </div>
+              <span class="flow-col-meta">7:30 am</span>
+            </div>
+            <div class="f-trigger">
+              <span class="f-trigger-time">MON–FRI · 07:30</span>
+              <span class="f-trigger-cmd">/daily-brief</span>
+            </div>
+            <div class="f-subskills">
+              <div class="f-node"><span class="f-node-mono">/pulse</span></div>
+              <div class="f-node"><span class="f-node-mono">/meeting-prep</span></div>
+              <div class="f-node"><span class="f-node-mono">/action-items</span></div>
+            </div>
+          </div>
+
+          <div class="flow-connector" data-stage="3" aria-hidden="true">
+            <svg viewBox="0 0 28 24" fill="none"><line x1="0" y1="12" x2="22" y2="12" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="17 7 22 12 17 17" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+          </div>
+
+          <!-- Stage 3: Validated files -->
+          <div class="flow-col" data-stage="3">
+            <div class="flow-col-head">
+              <div>
+                <div class="flow-col-num">03</div>
+                <div class="flow-col-title">Validated files</div>
+              </div>
+              <span class="flow-col-meta">Local JSON</span>
+            </div>
+            <div class="flow-node-list">
+              <div class="f-node"><span class="f-valid-dot"></span><span class="f-node-mono">quarterly-focus.json</span></div>
+              <div class="f-node"><span class="f-valid-dot"></span><span class="f-node-mono">pulse.json</span></div>
+              <div class="f-node"><span class="f-valid-dot"></span><span class="f-node-mono">feed.json</span></div>
+              <div class="f-node"><span class="f-valid-dot"></span><span class="f-node-mono">meeting-prep.json</span></div>
+            </div>
+          </div>
+
+          <div class="flow-connector" data-stage="4" aria-hidden="true">
+            <svg viewBox="0 0 28 24" fill="none"><line x1="0" y1="12" x2="22" y2="12" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="17 7 22 12 17 17" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+          </div>
+
+          <!-- Stage 4: Desktop widgets -->
+          <div class="flow-col" data-stage="4">
+            <div class="flow-col-head">
+              <div>
+                <div class="flow-col-num">04</div>
+                <div class="flow-col-title">Widgets</div>
+              </div>
+              <span class="flow-col-meta">macOS</span>
+            </div>
+            <div class="flow-node-list">
+              <div class="f-node"><span>Pulse</span><span class="f-node-sub" style="color:var(--brass);">45%</span></div>
+              <div class="f-node"><span>Theme</span><span class="f-node-sub">2027</span></div>
+              <div class="f-node"><span>Agenda</span><span class="f-node-sub">Today</span></div>
+              <div class="f-node"><span>Todoist</span><span class="f-node-sub">Tasks</span></div>
+            </div>
+          </div>
+
+          <div class="flow-connector" data-stage="5" aria-hidden="true">
+            <svg viewBox="0 0 28 24" fill="none"><line x1="0" y1="12" x2="22" y2="12" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="17 7 22 12 17 17" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+          </div>
+
+          <!-- Stage 5: You -->
+          <div class="flow-col" data-stage="5">
+            <div class="flow-col-head">
+              <div>
+                <div class="flow-col-num">05</div>
+                <div class="flow-col-title">You</div>
+              </div>
+              <span class="flow-col-meta">1 min</span>
+            </div>
+            <div class="you-actions-stack">
+              <div class="you-card">
+                <div class="you-card-q">Ask Sam to scope the nightly load test</div>
+                <div class="you-btn-row">
+                  <button type="button" class="you-btn">Add</button>
+                  <button type="button" class="you-btn">Done</button>
+                  <button type="button" class="you-btn">Dismiss</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02. THE CASCADE -->
+    <section id="cascade" class="chapter">
+      <div class="container">
+        <div class="chapter-head">
+          <span class="eyebrow">02 · The cascade</span>
+          <h2 class="section-heading">One thread, from <em>year</em> to morning</h2>
+          <p class="chapter-line">How Alex's annual theme becomes a single task today.</p>
+        </div>
+
+        <div class="diagram-canvas">
+          <div class="cascade-diagram" data-diagram="cascade">
+            <div class="cascade-spine">
+              <!-- Level 1: Year -->
+              <div class="cascade-node-wrap" data-stage="1">
+                <div class="c-level-tag">
+                  <div class="c-level-name">Year</div>
+                  <div class="c-level-sub">year.md</div>
+                </div>
+                <div class="c-rail">
+                  <span class="c-dot is-solid"></span>
+                  <span class="c-line"></span>
+                </div>
+                <div class="c-card">
+                  <div class="c-card-kicker">Alex's Theme</div>
+                  <div class="c-card-title">“Fewer, Deeper”</div>
+                </div>
+              </div>
+
+              <!-- Level 2: Quarter -->
+              <div class="cascade-node-wrap" data-stage="2">
+                <div class="c-level-tag">
+                  <div class="c-level-name">Quarter</div>
+                  <div class="c-level-sub">Q1 Goal</div>
+                </div>
+                <div class="c-rail">
+                  <span class="c-dot"></span>
+                  <span class="c-line"></span>
+                </div>
+                <div class="c-card">
+                  <div class="c-card-kicker">Goal</div>
+                  <div class="c-card-title">Make search fast</div>
+                  <div class="c-projects">
+                    <div class="c-proj">
+                      <span class="c-proj-name">Indexing pipeline</span>
+                      <span class="c-proj-owner">Priya</span>
+                    </div>
+                    <div class="c-proj">
+                      <span class="c-proj-name">Ranking v2</span>
+                      <span class="c-proj-owner">Alex</span>
+                    </div>
+                    <div class="c-proj is-highlight">
+                      <span class="c-proj-name">Search load tests</span>
+                      <span class="c-proj-owner tbd">TBD</span>
+                    </div>
+                  </div>
+                  <div class="c-success">
+                    <span>Success line</span>
+                    p95 under 200 ms for the ten largest customers
+                  </div>
+                </div>
+              </div>
+
+              <!-- Level 3: Monday -->
+              <div class="cascade-node-wrap" data-stage="3">
+                <div class="c-level-tag">
+                  <div class="c-level-name">Monday</div>
+                  <div class="c-level-sub">Priority</div>
+                </div>
+                <div class="c-rail">
+                  <span class="c-dot"></span>
+                  <span class="c-line"></span>
+                </div>
+                <div class="c-card">
+                  <div class="c-card-kicker">Weekly commitment</div>
+                  <div class="c-card-title">Find an owner for Search load tests</div>
+                </div>
+              </div>
+
+              <!-- Level 4: Today -->
+              <div class="cascade-node-wrap" data-stage="4">
+                <div class="c-level-tag">
+                  <div class="c-level-name">Today</div>
+                  <div class="c-level-sub">7:30 am</div>
+                </div>
+                <div class="c-rail">
+                  <span class="c-dot is-solid"></span>
+                </div>
+                <div class="c-card">
+                  <div class="c-card-kicker">Suggested task</div>
+                  <div class="c-task-pill">
+                    <span>Ask Sam to scope the nightly load test</span>
+                    <span class="c-task-badge">Add · Done · Dismiss</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Side note: Not Right Now -->
+            <aside class="nrn-branch" data-stage="3">
+              <div class="nrn-card">
+                <div class="nrn-title">Not Right Now <span>Parked</span></div>
+                <ul class="nrn-items">
+                  <li>Admin dashboard rewrite</li>
+                  <li>Mobile search</li>
+                  <li>Conference talk</li>
+                </ul>
+                <p class="nrn-note">Not Right Now is a decision, not a backlog.</p>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03. THE PULSE -->
+    <section id="pulse" class="chapter">
+      <div class="container">
+        <div class="chapter-head">
+          <span class="eyebrow">03 · The pulse</span>
+          <h2 class="section-heading">Evidence moves the <em>ladder</em></h2>
+          <p class="chapter-line">Facts, never advice. Every claim has a date and a link.</p>
+        </div>
+
+        <div class="diagram-canvas">
+          <div class="pulse-diagram" data-diagram="pulse">
+            <!-- Dated evidence -->
+            <div class="evidence-stack" data-stage="1">
+              <div class="ev-card">
+                <div class="ev-top"><span class="ev-src">Linear update</span><span>Feb 17</span></div>
+                <div class="ev-fact">Index serves 7 of 10 large tenants; p95 at 240 ms.</div>
+              </div>
+              <div class="ev-card">
+                <div class="ev-top"><span class="ev-src">Meeting</span><span>Feb 16</span></div>
+                <div class="ev-fact">Ranking v2 shadow traffic approved; load tests unowned.</div>
+              </div>
+              <div class="ev-card">
+                <div class="ev-top"><span class="ev-src">Slack</span><span>Feb 15</span></div>
+                <div class="ev-fact">Tenant 8 backfill hit a mapping error; Priya has a fix in review.</div>
+              </div>
+            </div>
+
+            <div class="pulse-arrow" data-stage="2" aria-hidden="true">
+              <svg width="28" height="24" viewBox="0 0 28 24" fill="none"><line x1="0" y1="12" x2="22" y2="12" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="17 7 22 12 17 17" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+            </div>
+
+            <!-- Goal ring + statuses -->
+            <div class="pulse-center" data-stage="2">
+              <div class="pulse-ring" aria-label="45 percent">
+                <svg viewBox="0 0 112 112">
+                  <circle cx="56" cy="56" r="46" fill="none" stroke="#eeeeee" stroke-width="7"></circle>
+                  <circle cx="56" cy="56" r="46" fill="none" stroke="#080808" stroke-width="7" stroke-dasharray="289.03" stroke-dashoffset="158.96" stroke-linecap="round"></circle>
+                </svg>
+                <span class="pulse-ring-val">45%</span>
+              </div>
+              <div class="pulse-goal-name">Make search fast</div>
+              <div class="status-chips">
+                <span class="status-pill status-moving is-active">Moving</span>
+                <span class="status-pill status-slow">Slow</span>
+                <span class="status-pill status-stalled">Stalled</span>
+                <span class="status-pill status-quiet">Quiet</span>
+              </div>
+            </div>
+
+            <div class="pulse-arrow" data-stage="3" aria-hidden="true">
+              <svg width="28" height="24" viewBox="0 0 28 24" fill="none"><line x1="0" y1="12" x2="22" y2="12" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="17 7 22 12 17 17" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+            </div>
+
+            <!-- Progress ladder -->
+            <div class="ladder-diagram" data-stage="3">
+              <div class="ladder-step"><span class="ladder-pct">100</span><span class="ladder-txt">Met</span></div>
+              <div class="ladder-step"><span class="ladder-pct">75</span><span class="ladder-txt">Most of the success line met</span></div>
+              <div class="ladder-step"><span class="ladder-pct">50</span><span class="ladder-txt">Underway</span></div>
+              <div class="ladder-marker">
+                <span class="ladder-marker-tag">45% · Now</span>
+                <span class="ladder-marker-line"></span>
+              </div>
+              <div class="ladder-step is-passed"><span class="ladder-pct">25</span><span class="ladder-txt">Plan agreed</span></div>
+              <div class="ladder-step is-passed"><span class="ladder-pct">10</span><span class="ladder-txt">Owner and success defined</span></div>
+              <div class="ladder-step is-passed"><span class="ladder-pct">0</span><span class="ladder-txt">Not started</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04. MEETING PREP -->
+    <section id="meetings" class="chapter">
+      <div class="container">
+        <div class="chapter-head">
+          <span class="eyebrow">04 · Meeting prep</span>
+          <h2 class="section-heading">Four templates, <em>one</em> question each</h2>
+          <p class="chapter-line">Every calendar event is routed to the brief it actually needs.</p>
+        </div>
+
+        <div class="diagram-canvas">
+          <div class="meeting-diagram" data-diagram="meetings">
+            <div class="cal-source-node" data-stage="1">
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="#4285f4"></rect><rect x="6" y="7" width="12" height="11" rx="1.5" fill="#fff"></rect></svg>
+              <span class="cal-source-title">Today's calendar</span>
+              <span class="cal-source-meta">4 events</span>
+            </div>
+
+            <svg class="meeting-branches-svg" viewBox="0 0 1000 44" preserveAspectRatio="none" data-stage="2" aria-hidden="true">
+              <path d="M500 0 V20 H125 V44" fill="none" stroke="#dcb67e" stroke-width="1.5"></path>
+              <path d="M500 0 V20 H375 V44" fill="none" stroke="#dcb67e" stroke-width="1.5"></path>
+              <path d="M500 0 V20 H625 V44" fill="none" stroke="#dcb67e" stroke-width="1.5"></path>
+              <path d="M500 0 V20 H875 V44" fill="none" stroke="#dcb67e" stroke-width="1.5"></path>
+            </svg>
+
+            <div class="meeting-templates-row">
+              <div class="m-node" data-stage="2">
+                <span class="m-node-event">10:00 · Priya</span>
+                <span class="m-node-type">1:1</span>
+                <div class="m-node-q">“What fell through the cracks?”</div>
+              </div>
+              <div class="m-node" data-stage="3">
+                <span class="m-node-event">13:00 · Search sync</span>
+                <span class="m-node-type">Recurring</span>
+                <div class="m-node-q">“What moved since last time?”</div>
+              </div>
+              <div class="m-node" data-stage="4">
+                <span class="m-node-event">15:30 · Northwind</span>
+                <span class="m-node-type">External</span>
+                <div class="m-node-q">“Who are they and what do we want?”</div>
+              </div>
+              <div class="m-node" data-stage="5">
+                <span class="m-node-event">16:30 · Sam (Load test)</span>
+                <span class="m-node-type">One-off</span>
+                <div class="m-node-q">“Who, why, and what's the history?”</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05. YOUR RHYTHM -->
+    <section id="rhythm" class="chapter">
+      <div class="container">
+        <div class="chapter-head">
+          <span class="eyebrow">05 · Your rhythm</span>
+          <h2 class="section-heading">A quiet <em>cadence</em></h2>
+        </div>
+
+        <div class="diagram-canvas">
+          <div class="rhythm-diagram" data-diagram="rhythm">
+            <div class="rhythm-track">
+              <div class="r-node" data-stage="1">
+                <div class="r-dot">D</div>
+                <div class="r-card">
+                  <div class="r-title">Daily</div>
+                  <div class="r-duration">1 minute</div>
+                  <div class="r-bar"><span style="width:14%;"></span></div>
+                </div>
+              </div>
+
+              <div class="r-node" data-stage="2">
+                <div class="r-dot">W</div>
+                <div class="r-card">
+                  <div class="r-title">Mondays</div>
+                  <div class="r-duration">10 minutes</div>
+                  <div class="r-bar"><span style="width:36%;"></span></div>
+                </div>
+              </div>
+
+              <div class="r-node" data-stage="3">
+                <div class="r-dot">M</div>
+                <div class="r-card">
+                  <div class="r-title">Monthly</div>
+                  <div class="r-duration">Refresh</div>
+                  <div class="r-bar"><span style="width:66%;"></span></div>
+                </div>
+              </div>
+
+              <div class="r-node" data-stage="4">
+                <div class="r-dot">Q</div>
+                <div class="r-card">
+                  <div class="r-title">Quarterly</div>
+                  <div class="r-duration">Rollover</div>
+                  <div class="r-bar"><span style="width:100%;"></span></div>
+                </div>
+              </div>
+            </div>
+
+            <p class="aphorism-line" data-stage="5">
+              “The pulse is the mirror. The priorities are the commitment. <code class="inline-code">year.md</code> is the compass.”
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06. DARK SHOWCASE BAND -->
+    <section id="showcase" class="dark-band showcase-band">
+      <div class="container dark-band-inner">
+        <div class="chapter-head">
+          <span class="eyebrow">06 · On your Mac</span>
+          <h2 class="section-heading">Behind your <em>windows</em></h2>
+          <p class="chapter-line">Four dark desktop widgets, one shortcut away.</p>
+        </div>
+
+        <div class="desktop-stage" data-stage="1">
+          <div class="desktop-chrome">
+            <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span>macOS Desktop · Ctrl + Option + Space</span>
+          </div>
+          <div class="desktop-wide-slot has-shot">
+            <img src="shots/desktop.jpg" alt="The Talos desktop: Clock, Theme, Pulse, Quote and Agenda widgets over a painted landscape" loading="lazy">
+          </div>
+        </div>
+
+        <div class="widgets-row-4">
+          <div class="widget-slot" data-stage="2">
+            <div class="widget-slot-head"><span>Pulse</span><span class="widget-slot-file">feed.json</span></div>
+            <div class="widget-slot-box has-shot"><img src="shots/card-pulse.jpg" alt="Pulse widget: three goals with progress rings and unread counts" loading="lazy"></div>
+          </div>
+          <div class="widget-slot" data-stage="3">
+            <div class="widget-slot-head"><span>Theme</span><span class="widget-slot-file">quarterly-focus.json</span></div>
+            <div class="widget-slot-box has-shot"><img src="shots/card-theme.jpg" alt="Theme widget: the year's theme, Fewer, Deeper" loading="lazy"></div>
+          </div>
+          <div class="widget-slot" data-stage="4">
+            <div class="widget-slot-head"><span>Agenda</span><span class="widget-slot-file">meeting-prep.json</span></div>
+            <div class="widget-slot-box has-shot"><img src="shots/card-agenda.jpg" alt="Agenda widget: suggested tasks, today's tasks and meetings" loading="lazy"></div>
+          </div>
+          <div class="widget-slot" data-stage="5">
+            <div class="widget-slot-head"><span>Todoist</span><span class="widget-slot-file">Todoist</span></div>
+            <div class="widget-slot-box has-shot"><img src="shots/card-todoist.jpg" alt="Todoist widget: suggested tasks and today's list" loading="lazy"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07. GET STARTED -->
+    <section id="get-started" class="start-section">
+      <div class="container">
+        <div class="start-box" data-stage="1">
+          <span class="eyebrow">07 · Get started</span>
+          <h2 class="section-heading">Run <code class="inline-code" style="font-size:0.75em;vertical-align:middle;">/setup</code> in Claude Code</h2>
+          <p class="chapter-line">A 30-minute interview writes your year and quarter plans, creates the Todoist projects and installs the skills.</p>
+
+          <div class="command-bar">
+            <code class="command-text">/setup</code>
+            <button type="button" class="copy-btn" id="copy-cmd-btn" aria-label="Copy /setup command">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="start-actions">
+            <a href="features.html" class="btn">
+              Explore all features
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="8 7 17 7 17 16"></polyline></svg>
+            </a>
+            <span class="start-note" id="copy-status">Personal project · Local files · No subscription</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-row">
+        <div class="footer-left">
+          <svg class="footer-mark" viewBox="0 0 28 28" aria-label="Talos mark">
+            <circle cx="14" cy="14" r="13" fill="#080808"></circle>
+            <ellipse cx="14" cy="14" rx="4.5" ry="13.5" fill="#ffffff"></ellipse>
+          </svg>
+          <span class="footer-note">Talos — A personal life operating system.</span>
+        </div>
+        <a href="features.html" class="footer-link">Features →</a>
+      </div>
+
+      <div class="footer-wordmark-wrap">
+        <div class="footer-wordmark" aria-label="Talos">Ta<span class="wordmark-brass">los</span></div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      // Staggered scroll-stage reveal for diagrams
+      var stages = document.querySelectorAll('[data-stage]');
+      if ('IntersectionObserver' in window) {
+        var io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              var el = entry.target;
+              var step = parseInt(el.getAttribute('data-stage'), 10) || 1;
+              el.style.transitionDelay = ((step - 1) * 90) + 'ms';
+              el.classList.add('is-visible');
+              io.unobserve(el);
+            }
+          });
+        }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+
+        stages.forEach(function (el) { io.observe(el); });
+      } else {
+        stages.forEach(function (el) { el.classList.add('is-visible'); });
+      }
+
+      // Interactive You buttons in Flow diagram
+      document.querySelectorAll('.you-btn-row').forEach(function (row) {
+        row.querySelectorAll('.you-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var active = btn.classList.contains('is-active');
+            row.querySelectorAll('.you-btn').forEach(function (b) { b.classList.remove('is-active'); });
+            if (!active) btn.classList.add('is-active');
+          });
+        });
+      });
+
+      // Copy /setup command
+      var copyBtn = document.getElementById('copy-cmd-btn');
+      var copyStatus = document.getElementById('copy-status');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText('/setup').then(function () {
+              if (copyStatus) {
+                var orig = copyStatus.textContent;
+                copyStatus.textContent = 'Copied "/setup" to clipboard.';
+                setTimeout(function () { copyStatus.textContent = orig; }, 2200);
+              }
+            }).catch(function () {});
+          }
+        });
+      }
+    })();
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" defer></script>
+  <script src="motion.js" defer></script>
+</body>
+</html>

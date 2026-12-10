@@ -14,6 +14,7 @@ Talos: a macOS-only desktop widget dashboard: Tauri 2 (Rust) + React 19 + Vite +
 - `cd src-tauri && cargo test` — Rust unit tests (in `store.rs`, `files.rs`, `attention.rs`)
 - `pnpm release` — `tauri build` and replace `/Applications/Talos.app` (local stand-in for an updater)
 - `pnpm copy-prod` — replace Talos Dev's state with a copy of the release app's (quit dev first; the old dev state is kept as `state.json.pre-copy-<timestamp>`)
+- `pnpm demo` — the real widgets in a browser with every Tauri command mocked and fake data only (persona Alex, `demo/fixtures/`, date pinned to Feb 18 2027); `pnpm shots` (with `pnpm demo` running) screenshots them into `site/shots/` for the public explainer site in `site/` (static HTML; never put real data there)
 
 Webview errors and `console.error` are forwarded to the Rust process via the `js_log` command (see `src/main.tsx`), so check the terminal running `pnpm app`, not devtools.
 

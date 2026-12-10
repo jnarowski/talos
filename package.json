@@ -11,7 +11,9 @@
     "test": "vitest run",
     "app": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "release": "bash scripts/release.sh",
-    "copy-prod": "bash scripts/copy-prod.sh"
+    "copy-prod": "bash scripts/copy-prod.sh",
+    "demo": "vite demo --config vite.config.ts --port 5199 --strictPort",
+    "shots": "node demo/shoot.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

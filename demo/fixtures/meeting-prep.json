@@ -1,0 +1,90 @@
+{
+  "date": "2027-02-18",
+  "meetings": [
+    {
+      "seriesId": "series-1on1-priya",
+      "title": "1:1 with Priya",
+      "start": "2027-02-18T10:00:00-07:00",
+      "tier": "one-on-one",
+      "summary": "Indexing is ahead of plan. Make sure the last three backfills have what they need.",
+      "sections": [
+        {
+          "heading": "Last time",
+          "items": [
+            "Priya wanted a second reviewer for the backfill scripts. You said you'd ask Sam. **DONE**"
+          ]
+        },
+        {
+          "heading": "Know",
+          "items": [
+            "7 of 10 large tenants on the new index; p95 240 ms.",
+            "Tenant 8 backfill hit a mapping error on Feb 15. Fix is in review."
+          ]
+        },
+        {
+          "heading": "Ask",
+          "items": [
+            "Is Mar 15 still realistic for turning the old index off?",
+            "Would she own load tests, or should it go to Sam?"
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "Indexing pipeline",
+          "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+        }
+      ]
+    },
+    {
+      "seriesId": "series-search-sync",
+      "title": "Search sync",
+      "start": "2027-02-18T13:00:00-07:00",
+      "tier": "recurring",
+      "summary": "First ranking change goes behind the flag this week.",
+      "sections": [
+        {
+          "heading": "Know",
+          "items": [
+            "Raise: Ranking v2 \u00b7 at risk since Feb 12, dashboard slipped a week.",
+            "Search load tests has no owner, 6 weeks in."
+          ]
+        },
+        {
+          "heading": "Ask",
+          "items": [
+            "Who adds the events column, and by when?"
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "Ranking v2",
+          "url": "https://linear.app/acme/project/ranking-v2-def456"
+        }
+      ]
+    },
+    {
+      "title": "Intro: Northwind Analytics",
+      "start": "2027-02-18T15:30:00-07:00",
+      "tier": "external",
+      "summary": "A vendor pitching hosted relevance tuning. Decide whether it's worth a pilot this quarter or a Not Right Now.",
+      "sections": [
+        {
+          "heading": "Know",
+          "items": [
+            "Series A, about 40 people, sells mostly to e-commerce.",
+            "Ranking v2 already covers click-through measurement."
+          ]
+        },
+        {
+          "heading": "Ask",
+          "items": [
+            "What would a two-week pilot need from us?"
+          ]
+        }
+      ],
+      "links": []
+    }
+  ]
+}

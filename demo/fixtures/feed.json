@@ -1,0 +1,264 @@
+{
+  "version": 1,
+  "date": "2027-02-18",
+  "generatedAt": "2027-02-18T14:31:02Z",
+  "theme": "Fewer, Deeper",
+  "themeMoments": [
+    {
+      "id": "1ead6ef53498",
+      "date": "2027-02-14",
+      "type": "slack",
+      "projectId": "ranking-v2-proposal",
+      "title": "#search-team",
+      "who": "Jordan",
+      "health": null,
+      "theme": true,
+      "text": "Data team signed off on owners and dates. Both teams have now approved the scope.",
+      "url": "https://example.com/item/7"
+    },
+    {
+      "id": "453c7992a86b",
+      "date": "2027-02-16",
+      "type": "journal",
+      "projectId": null,
+      "title": null,
+      "who": null,
+      "health": null,
+      "theme": true,
+      "text": "Ran before work instead of after. The whole day felt quieter.",
+      "url": "https://example.com/item/10"
+    },
+    {
+      "id": "d86f8fe529b8",
+      "date": "2027-02-08",
+      "type": "meeting",
+      "projectId": null,
+      "title": "1:1 with Sam",
+      "who": "Alex",
+      "health": null,
+      "theme": true,
+      "text": "Said no to joining the billing rewrite. It was a good idea; it wasn't this quarter's.",
+      "url": "https://example.com/item/12"
+    }
+  ],
+  "goals": [
+    {
+      "goalId": "make-search-fast",
+      "title": "Make search fast",
+      "personal": false,
+      "progress": 45,
+      "summary": "The new index serves 7 of 10 large tenants and p95 is down to 240 ms. Load tests still have no owner, so the regression guard is the open risk.",
+      "projects": [
+        {
+          "projectId": "indexing-pipeline",
+          "label": "Indexing pipeline",
+          "url": "https://linear.app/acme/project/indexing-pipeline-abc123",
+          "health": "onTrack",
+          "lastUpdate": "2027-02-17",
+          "progress": 75,
+          "linear": [
+            {
+              "name": "Indexing pipeline",
+              "url": "https://linear.app/acme/project/indexing-pipeline-abc123",
+              "health": "onTrack",
+              "lastUpdate": "2027-02-17",
+              "targetDate": "2027-03-15",
+              "state": "In Progress"
+            }
+          ]
+        },
+        {
+          "projectId": "ranking-v2",
+          "label": "Ranking v2",
+          "url": "https://linear.app/acme/project/ranking-v2-def456",
+          "health": "atRisk",
+          "lastUpdate": "2027-02-12",
+          "progress": 50,
+          "linear": [
+            {
+              "name": "Ranking v2",
+              "url": "https://linear.app/acme/project/ranking-v2-def456",
+              "health": "atRisk",
+              "lastUpdate": "2027-02-12",
+              "targetDate": "2027-03-28",
+              "state": "In Progress"
+            }
+          ]
+        },
+        {
+          "projectId": "search-load-tests",
+          "label": "Search load tests",
+          "url": null,
+          "health": "none",
+          "lastUpdate": null,
+          "progress": 10,
+          "linear": []
+        }
+      ],
+      "activity": [
+        {
+          "id": "a4980ade2ca7",
+          "date": "2027-02-17",
+          "type": "linear",
+          "projectId": "indexing-pipeline",
+          "title": "Indexing pipeline",
+          "who": "Priya",
+          "health": "onTrack",
+          "theme": false,
+          "text": "Seven of ten large tenants now read from the new index. p95 dropped from 410 ms to 240 ms. Backfill for the last three starts Monday.",
+          "url": "https://example.com/item/1"
+        },
+        {
+          "id": "dc89b8eed33b",
+          "date": "2027-02-16",
+          "type": "meeting",
+          "projectId": "ranking-v2",
+          "title": "Search sync",
+          "who": "Alex",
+          "health": null,
+          "theme": false,
+          "text": "Agreed to ship the first ranking change behind a flag next week, and to hold the second until the click-through dashboard exists.",
+          "url": "https://example.com/item/2"
+        },
+        {
+          "id": "235815385942",
+          "date": "2027-02-15",
+          "type": "slack",
+          "projectId": "indexing-pipeline",
+          "title": "#search-indexing",
+          "who": "Priya",
+          "health": null,
+          "theme": false,
+          "text": "Backfill for tenant 8 hit a mapping error. Priya has a fix in review.",
+          "url": "https://example.com/item/3"
+        },
+        {
+          "id": "b0a7b8c64dfd",
+          "date": "2027-02-12",
+          "type": "linear",
+          "projectId": "ranking-v2",
+          "title": "Ranking v2",
+          "who": "Alex",
+          "health": "atRisk",
+          "theme": false,
+          "text": "Experiment flag is in. The dashboard slipped a week because the events table needs a new column.",
+          "url": "https://example.com/item/4"
+        },
+        {
+          "id": "12ff7d007abb",
+          "date": "2027-02-10",
+          "type": "meeting",
+          "projectId": "search-load-tests",
+          "title": "Eng planning",
+          "who": "Sam",
+          "health": null,
+          "theme": false,
+          "text": "Nobody picked up load tests at planning. Sam offered to help if it's scoped to one nightly job.",
+          "url": "https://example.com/item/5"
+        },
+        {
+          "id": "40213b0851c9",
+          "date": "2027-02-04",
+          "type": "linear",
+          "projectId": "indexing-pipeline",
+          "title": "Indexing pipeline",
+          "who": "Priya",
+          "health": "onTrack",
+          "theme": false,
+          "text": "Four tenants migrated with no customer-visible errors.",
+          "url": "https://example.com/item/6"
+        }
+      ]
+    },
+    {
+      "goalId": "lead-a-project-end-to-end",
+      "title": "Lead a project end to end",
+      "personal": false,
+      "progress": 50,
+      "summary": "The Ranking v2 proposal is approved by both teams. Weekly updates went out 6 of 7 weeks; last week's was skipped.",
+      "projects": [
+        {
+          "projectId": "ranking-v2-proposal",
+          "label": "Ranking v2 proposal",
+          "url": null,
+          "health": "none",
+          "lastUpdate": null,
+          "progress": 75,
+          "linear": []
+        }
+      ],
+      "activity": [
+        {
+          "id": "1ead6ef53498",
+          "date": "2027-02-14",
+          "type": "slack",
+          "projectId": "ranking-v2-proposal",
+          "title": "#search-team",
+          "who": "Jordan",
+          "health": null,
+          "theme": true,
+          "text": "Data team signed off on owners and dates. Both teams have now approved the scope.",
+          "url": "https://example.com/item/7"
+        },
+        {
+          "id": "abf0457ebec7",
+          "date": "2027-02-09",
+          "type": "meeting",
+          "projectId": "ranking-v2-proposal",
+          "title": "Ranking v2 review",
+          "who": "Alex",
+          "health": null,
+          "theme": false,
+          "text": "Walked the data team through the proposal. One open question: who owns the events schema.",
+          "url": "https://example.com/item/8"
+        },
+        {
+          "id": "5c4e0be0e847",
+          "date": "2027-01-30",
+          "type": "slack",
+          "projectId": "ranking-v2-proposal",
+          "title": "#search-team",
+          "who": "Mei",
+          "health": null,
+          "theme": false,
+          "text": "Search team approved the proposal with one change to the rollout order.",
+          "url": "https://example.com/item/9"
+        }
+      ]
+    },
+    {
+      "goalId": "get-stronger",
+      "title": "Get stronger",
+      "personal": true,
+      "progress": null,
+      "summary": "Three runs a week for 5 of the last 7 weeks. The half marathon sign-up is still open.",
+      "projects": [],
+      "activity": [
+        {
+          "id": "453c7992a86b",
+          "date": "2027-02-16",
+          "type": "journal",
+          "projectId": null,
+          "title": null,
+          "who": null,
+          "health": null,
+          "theme": true,
+          "text": "Ran before work instead of after. The whole day felt quieter.",
+          "url": "https://example.com/item/10"
+        },
+        {
+          "id": "db25de7cda30",
+          "date": "2027-02-11",
+          "type": "note",
+          "projectId": null,
+          "title": null,
+          "who": null,
+          "health": null,
+          "theme": false,
+          "text": "Missed two runs during the launch crunch. Moving long runs to Saturday morning.",
+          "url": "https://example.com/item/11"
+        }
+      ]
+    }
+  ]
+}
