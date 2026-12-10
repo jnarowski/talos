@@ -2520,6 +2520,31 @@
       .cascade-level { font-size: 26px; line-height: 30px; }
       .artifact-card { padding: 15px 16px; }
     }
+    @media (max-width: 720px) { .picker-demo { left: 0; width: min(300px, 100%); } .w-card.is-sticky { margin-bottom: 270px; } }
+    .hero-plain { margin: 20px 0 0; font-size: 19px; line-height: 28px; color: var(--ink-secondary); max-width: 640px; }
+    .more-row .section-heading { margin-bottom: 36px; }
+    .more-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .more-card { padding: 20px; gap: 8px; }
+    .more-card .why-title { font-size: 22px; line-height: 26px; }
+    @media (max-width: 1080px) { .more-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 720px) { .more-grid { grid-template-columns: 1fr; } }
+    .custom-band .feature-row { padding: 0; border: 0; }
+    .custom-band .pin { color: var(--dark-body); }
+    .custom-band .anno-icon { background: #1f1f26; border-color: var(--dark-border-strong); color: var(--dark-ink); }
+    .custom-band .inline-code, .start-section .inline-code { background: #1f1f26; color: var(--dark-ink); border-color: var(--dark-border-strong); }
+    .custom-band .hello-card { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 44px rgba(0, 0, 0, 0.4); }
+    .custom-band .code-card { background: #0c0c0f; }
+    .start-section.dark-band { margin-top: 120px; padding: 112px 0 116px; }
+    .start-section .command-bar { background: #18181d; border-color: var(--dark-border-strong); }
+    .start-section .command-text { color: var(--dark-ink); }
+    .start-section .copy-btn { background: #1f1f26; border-color: var(--dark-border-strong); color: var(--dark-ink); }
+    .start-section .start-note { color: var(--dark-meta); }
+    .start-section .btn { color: var(--dark-ink); border-color: var(--dark-border-strong); background: transparent; }
+    .start-steps { list-style: none; margin: 32px 0 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+    .start-steps li { display: grid; grid-template-columns: 28px 1fr; gap: 14px; font-size: 15px; line-height: 23px; color: var(--dark-body); }
+    .start-steps strong { color: var(--dark-ink); font-weight: 500; }
+    .start-n { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--brass); color: var(--brass); font: 12px/24px var(--font-mono); text-align: center; }
+    .start-code { margin: 10px 0 0; padding: 12px 14px; border-radius: 6px; background: #18181d; border: 1px solid var(--dark-border-strong); color: var(--dark-ink); font: 12.5px/1.6 var(--font-mono); white-space: pre; overflow-x: auto; }
   </style>
 </head>
 <body>
@@ -2565,6 +2590,7 @@
             Talos is what happens when AI has the right context.<br>
             It doesn't add noise to your day. <span class="muted">It removes it.</span>
           </p>
+        <p class="hero-plain">Widgets on your Mac desktop that keep your goals, your day and your progress in view, updated by Claude every morning.</p>
         </div>
 
         <div class="desktop-stage hero-shot">
@@ -2856,9 +2882,9 @@
     <section id="flow" class="dark-band">
       <div class="container dark-band-inner">
         <div class="chapter-head">
-          <span class="eyebrow">01 · Architecture</span>
+          <span class="eyebrow">Under the hood</span>
           <h2 class="section-heading">How information flows</h2>
-          <p class="chapter-line">Claude does the judgment; scripts do the arithmetic.</p>
+          <p class="chapter-line">One scheduled task reads your tools each morning and updates your desktop.</p>
         </div>
 
         <div class="pipeline-strip" data-stage="1">
@@ -3064,7 +3090,7 @@
             <div class="feature-copy" data-stage="1">
               <span class="eyebrow">03 · Theme</span>
               <h2 class="section-heading">The year, in <em>one</em> line.</h2>
-              <p class="chapter-line">Your annual compass stays visible beside the week's work.</p>
+              <p class="chapter-line">Your annual compass stays visible beside the week's work. Theme moments collect the days the pulse saw you living it.</p>
             </div>
 
             <div class="feature-visual has-pins" data-stage="2">
@@ -3086,7 +3112,7 @@
             <div class="feature-copy" data-stage="1">
               <span class="eyebrow">04 · Pulse</span>
               <h2 class="section-heading">Evidence moves the <em>ladder</em>.</h2>
-              <p class="chapter-line">Facts, never advice.</p>
+              <p class="chapter-line">A project climbs a fixed ladder (0, 10, 25, 50, 75, 100%) only with new dated evidence, and reads Moving, Slow, Stalled or Quiet. Personal goals get a plain read: no score, no guilt. Facts, never advice.</p>
             </div>
 
             <div class="feature-visual has-pins" data-stage="2">
@@ -3278,6 +3304,17 @@
           </div>
         </section>
 
+        <section id="more" class="feature-row more-row">
+          <span class="eyebrow">And more</span>
+          <h2 class="section-heading">Every widget, <em>one</em> desktop.</h2>
+          <div class="more-grid"><article class="why-card more-card"><h3 class="why-title">Todoist</h3><p class="why-desc">Any view or filter. Check off and quick-add.</p></article><article class="why-card more-card"><h3 class="why-title">Calendar</h3><p class="why-desc">Upcoming events from your Mac's calendar accounts.</p></article><article class="why-card more-card"><h3 class="why-title">Obsidian note</h3><p class="why-desc">A sticky that edits a note in your vault.</p></article><article class="why-card more-card"><h3 class="why-title">Markdown file</h3><p class="why-desc">A sticky that edits any .md file on disk.</p></article><article class="why-card more-card"><h3 class="why-title">Web page</h3><p class="why-desc">Any URL, refreshing on a timer.</p></article><article class="why-card more-card"><h3 class="why-title">Claude artifact</h3><p class="why-desc">A claude.ai artifact, live on your desktop.</p></article><article class="why-card more-card"><h3 class="why-title">HTML</h3><p class="why-desc">Your own HTML and JavaScript, sandboxed.</p></article><article class="why-card more-card"><h3 class="why-title">Rings</h3><p class="why-desc">Move, Exercise and Steps from Apple Health, via HabitHerd.</p></article><article class="why-card more-card"><h3 class="why-title">Clock</h3><p class="why-desc">Local time, plus the zones you work with.</p></article><article class="why-card more-card"><h3 class="why-title">Quote</h3><p class="why-desc">A stoic or mindful line over a new landscape each day.</p></article><article class="why-card more-card"><h3 class="why-title">Healthchecks</h3><p class="why-desc">Every Healthchecks.io check; alerts when one goes down.</p></article><article class="why-card more-card"><h3 class="why-title">Status</h3><p class="why-desc">Live status for GitHub, OpenAI, Vercel and more.</p></article><article class="why-card more-card"><h3 class="why-title">Arrange in place</h3><p class="why-desc">Ctrl+Option+Space raises the widgets to move, resize or add them; Esc puts them back. Each display setup keeps its own layout.</p></article><article class="why-card more-card"><h3 class="why-title">Menu-bar alerts</h3><p class="why-desc">Widgets can flag trouble. Only a real alert reaches the menu bar and sends a notification.</p></article></div>
+        </section>
+
+      </div>
+    </div>
+
+    <div class="dark-band custom-band">
+      <div class="container">
         <section id="custom" class="feature-row is-flipped">
           <div class="feature-grid">
             <div class="feature-copy" data-stage="1">
@@ -3294,7 +3331,6 @@
             <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".code-file" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect></svg></span><span>One file in custom-widgets/</span></div><div class="pin" data-target=".code-fields" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Settings form built for you</span></div><div class="pin" data-target=".code-source" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg></span><span>Polling and retries from the SDK</span></div><div class="pin" data-target=".hello-card" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"></path></svg></span><span>Shows up in the widget gallery</span></div></div>
           </div>
         </section>
-
       </div>
     </div>
 
@@ -3476,12 +3512,18 @@
   </section>
 
     <!-- GET STARTED -->
-    <section id="get-started" class="start-section">
+    <section id="get-started" class="start-section dark-band">
       <div class="container">
         <div class="start-box" data-stage="1">
           <span class="eyebrow">Get started</span>
-          <h2 class="section-heading">Run <code class="inline-code" style="font-size:0.75em;vertical-align:middle;">/setup</code> in Claude Desktop</h2>
-          <p class="chapter-line">In the Code tab: a 30-minute interview that writes your year and quarter plans, creates the Todoist projects, and installs the skills. Then schedule the daily brief in the same tab.</p>
+          <h2 class="section-heading">Set it up in an <em>afternoon</em>.</h2>
+          <p class="chapter-line">You need a Mac, Claude Desktop and a Todoist account. Everything else is optional.</p>
+          <ol class="start-steps">
+            <li><span class="start-n">1</span><div><strong>Build and run Talos.</strong> Needs Rust, Node 20+ and pnpm.<pre class="start-code">git clone https://github.com/jnarowski/talos.git
+cd talos && pnpm install && pnpm app</pre></div></li>
+            <li><span class="start-n">2</span><div><strong>Run <code class="inline-code">/setup</code> in Claude Desktop's Code tab.</strong> A 30-minute interview that writes your year and quarter plans, creates the Todoist projects and installs the skills.</div></li>
+            <li><span class="start-n">3</span><div><strong>Schedule the brief.</strong> In the Code tab: Scheduled, New task, <code class="inline-code">/daily-brief</code>, weekdays at 7:30.</div></li>
+          </ol>
 
           <div class="command-bar">
             <code class="command-text">/setup</code>
@@ -3498,7 +3540,7 @@
               Open source on GitHub
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="8 7 17 7 17 16"></polyline></svg>
             </a>
-            <span class="start-note" id="copy-status">macOS only · Your data stays on your Mac</span>
+            <span class="start-note" id="copy-status">macOS only · Your plans and widgets stay on your Mac</span>
           </div>
         </div>
       </div>
