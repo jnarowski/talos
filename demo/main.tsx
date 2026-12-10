@@ -140,6 +140,18 @@ const NOTE_HTML = [
   '<p>Background in <a data-wikilink="Search rewrite RFC">Search rewrite RFC</a></p>',
 ].join("");
 
+// The desktop's scratch pad: the same prep plus a short list, so the tall note looks used.
+const DESKTOP_NOTE =
+  NOTE_HTML +
+  [
+    "<h3>Load tests</h3>",
+    '<ul data-type="taskList">',
+    '<li data-type="taskItem" data-checked="true">Pick the ten largest tenants</li>',
+    '<li data-type="taskItem" data-checked="false">Find an owner (Sam?)</li>',
+    '<li data-type="taskItem" data-checked="false">Nightly run against a copy</li>',
+    "</ul>",
+  ].join("");
+
 const SMALL_NOTE = [
   '<p><a data-todoist-task="t1" class="task-chip">Review Priya\'s backfill fix</a></p>',
   '<div data-linear-project="a1b2c3d4e5f6" data-url="https://linear.app/acme/project/indexing-pipeline-a1b2c3d4e5f6">Indexing pipeline</div>',
@@ -147,17 +159,14 @@ const SMALL_NOTE = [
 
 const SCENES: Record<string, Placed[]> = {
   note: [{ type: "note", x: 40, y: 40, w: 420, h: 400, title: "Scratch pad", config: { html: NOTE_HTML, color: "yellow" } }],
-  // Long term on the left (theme, goals), today in the middle (agenda, notes, focus), health on the right.
+  // Today (notes, agenda), then the bigger picture (theme, goals), then health (focus, habits).
   desktop: [
-    { type: "theme", x: 40, y: 48, w: 300, h: 370 },
-    { type: "feed", x: 40, y: 442, w: 300, h: 260 },
-    { type: "agenda", x: 364, y: 48, w: 340, h: 430 },
-    { type: "note", x: 364, y: 502, w: 340, h: 200, title: "Scratch pad", config: { html: SMALL_NOTE, color: "yellow" } },
-    { type: "clock", x: 728, y: 48, w: 272, h: 140 },
-    { type: "focus", x: 728, y: 212, w: 272, h: 240 },
-    { type: "quote", x: 728, y: 476, w: 272, h: 226 },
-    { type: "rings", x: 1024, y: 48, w: 300, h: 270 },
-    { type: "habitherd", x: 1024, y: 342, w: 300, h: 360, config: { herd: "none", view: "today" } },
+    { type: "note", x: 40, y: 48, w: 300, h: 654, title: "Scratch pad", config: { html: DESKTOP_NOTE, color: "yellow" } },
+    { type: "agenda", x: 364, y: 48, w: 360, h: 654 },
+    { type: "theme", x: 748, y: 48, w: 290, h: 330 },
+    { type: "feed", x: 748, y: 402, w: 290, h: 300 },
+    { type: "focus", x: 1062, y: 48, w: 262, h: 240 },
+    { type: "habitherd", x: 1062, y: 312, w: 262, h: 390, config: { herd: "none", view: "today" } },
   ],
 };
 

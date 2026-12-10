@@ -23,6 +23,9 @@ const SHOTS = {
   // The whole desktop, and one frame per widget for the site's 2x2 grid (same size, widget centered).
   desktop: [1364, 767, "scene=desktop"],
   // 4:3 cards for the home page's widget row.
+  // Exact slot ratios for the home page: 4:5 Theme, 1:1 Pulse with its goal panel.
+  "c-theme": [400, 500, `${SLOT}&w=theme&width=340&height=430`],
+  "c-pulse": [1000, 1000, `${SLOT}&w=feed&height=300&click=.feed-goal`],
   "card-pulse": [520, 390, `${SLOT}&w=feed&width=420&height=310`],
   "card-theme": [520, 390, `${SLOT}&w=theme&width=420&height=330`],
   "card-agenda": [520, 390, `${SLOT}&w=agenda&width=420&height=330`],
