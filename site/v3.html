@@ -1719,8 +1719,10 @@
     .desktop-wide-slot { margin-top: 16px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; border: 1px solid var(--dark-border-strong); }
     .desktop-wide-slot img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .w-card.prep-origin { padding: 16px 24px; gap: 10px; }
-    .prep-link { width: 1px; height: 34px; margin: -12px 0 -12px 162px; background: var(--brass); position: relative; }
+    .prep-link { width: 1px; height: 34px; margin: -12px 0 -12px auto; align-self: flex-end; margin-right: 110px; background: var(--brass); position: relative; }
     .prep-link::after { content: ""; position: absolute; left: -4px; bottom: 0; width: 7px; height: 7px; border-right: 1.3px solid var(--brass); border-bottom: 1.3px solid var(--brass); transform: rotate(45deg); }
+    .agenda-time:has(.prep-icon) { display: inline-flex; align-items: center; gap: 10px; }
+    .prep-icon { color: var(--brass); flex: none; }
   </style>
 </head>
 <body>
@@ -1986,16 +1988,15 @@
                     <div class="agenda-row-left">
                       <span class="agenda-event-dot" aria-hidden="true"></span>
                       <span>1:1 with Priya</span>
-                      <span class="prep-pill">Prep</span>
                     </div>
-                    <span class="agenda-time">10:00 AM</span>
+                    <span class="agenda-time"><svg class="prep-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Prep ready"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>10:00 AM</span>
                   </div>
                   <div class="agenda-row">
                     <div class="agenda-row-left">
                       <span class="agenda-event-dot" aria-hidden="true"></span>
                       <span>Search sync</span>
                     </div>
-                    <span class="agenda-time">1:00 PM</span>
+                    <span class="agenda-time"><svg class="prep-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Prep ready"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>1:00 PM</span>
                   </div>
                 </div>
               </div>
@@ -2117,9 +2118,8 @@
                   <div class="agenda-row-left">
                     <span class="agenda-event-dot" aria-hidden="true"></span>
                     <span>1:1 with Priya</span>
-                    <span class="prep-pill">Prep</span>
                   </div>
-                  <span class="agenda-time">10:00 AM</span>
+                  <span class="agenda-time"><svg class="prep-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Prep ready"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>10:00 AM</span>
                 </div>
               </div>
               <div class="prep-link" aria-hidden="true"></div>
@@ -2161,7 +2161,7 @@
                 <span class="template-chip">External</span>
                 <span class="template-chip">One-off</span>
               </div>
-            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".agenda-time" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></span><span>Click Prep on a meeting in the Agenda</span></div><div class="pin" data-target=".prep-time" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></span><span>Written by the 7:30 daily brief</span></div><div class="pin" data-target=".prep-block" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg></span><span>What you covered last time</span></div><div class="pin" data-target=".prep-block" data-n="1"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16"></line><line x1="12" y1="8" x2="12" y2="8"></line></svg></span><span>What changed since</span></div><div class="pin" data-target=".prep-block" data-n="2"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5"></path><line x1="12" y1="17" x2="12" y2="17"></line></svg></span><span>What's next: what to ask</span></div></div>
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".agenda-time" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></span><span>Click the notes icon in the Agenda</span></div><div class="pin" data-target=".prep-time" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></span><span>Written by the 7:30 daily brief</span></div><div class="pin" data-target=".prep-block" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg></span><span>What you covered last time</span></div><div class="pin" data-target=".prep-block" data-n="1"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16"></line><line x1="12" y1="8" x2="12" y2="8"></line></svg></span><span>What changed since</span></div><div class="pin" data-target=".prep-block" data-n="2"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5"></path><line x1="12" y1="17" x2="12" y2="17"></line></svg></span><span>What's next: what to ask</span></div></div>
           </div>
         </section>
 
