@@ -1688,6 +1688,14 @@
       .feature-row { padding: 68px 0; }
       .w-card { padding: 18px; }
     }
+    .single-card { width: 100%; max-width: 440px; }
+    .feature-row:not(.is-flipped) .single-card { margin-left: auto; }
+    .hb-head { display: flex; align-items: center; justify-content: space-between; }
+    .hb-tabs { display: inline-flex; gap: 12px; font-size: 12px; color: var(--dark-meta); }
+    .hb-tabs .is-active { color: var(--dark-ink); }
+    .hb-name { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .hb-level { font-size: 11px; color: var(--dark-meta); }
+    .hb-streak { font-family: var(--font-mono); font-size: 11px; color: var(--dark-meta); }
     /* Cards wear the real widget's look: Talos's navy panel, 20px corners, hairline edge, soft shadow. */
     .w-card {
       background: rgb(28 31 43);
@@ -2177,18 +2185,16 @@
         </section>
 
         <!-- 6. HEALTH -->
-        <section id="health" class="feature-row is-flipped">
+        <section id="focus" class="feature-row is-flipped">
           <div class="feature-grid">
             <div class="feature-copy" data-stage="1">
-              <span class="eyebrow">06 · Health</span>
-              <h2 class="section-heading">Habits and focus, <em>next</em> to the work.</h2>
-              <p class="chapter-line">A focus timer that sets your Slack status and closes distracting apps, next to five daily habit checks.</p>
+              <span class="eyebrow">06 · Focus</span>
+              <h2 class="section-heading">Make room for <em>deep</em> work.</h2>
+              <p class="chapter-line">Start a session and Talos clears the way: your Slack status changes, notifications pause, and the apps that pull you away close until it ends.</p>
             </div>
 
             <div class="feature-visual has-pins" data-stage="2">
-              <div class="health-pair">
-                <!-- Focus Widget -->
-                <div class="w-card">
+              <div class="single-card"><div class="w-card">
                   <div class="w-section-label">Focus</div>
                   <div class="focus-pills">
                     <span class="focus-pill">15m</span>
@@ -2209,22 +2215,28 @@
                     <div class="week-col"><div class="week-bar" style="height:10%;"></div><span class="week-day">S</span></div>
                     <div class="week-col"><div class="week-bar" style="height:10%;"></div><span class="week-day">S</span></div>
                   </div>
-                </div>
+                </div></div>
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".focus-pill" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><line x1="12" y1="13" x2="12" y2="9"></line><line x1="9" y1="2" x2="15" y2="2"></line></svg></span><span>Start a session in one tap</span></div><div class="pin" data-target=".focus-stats" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg></span><span>Sets your Slack status and pauses notifications</span></div><div class="pin" data-target=".week-chart" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m4.9 4.9 14.2 14.2"></path></svg></span><span>Closes distracting apps until the session ends</span></div></div>
+          </div>
+        </section>
 
-                <!-- Habits Widget -->
+        <section id="habits" class="feature-row">
+          <div class="feature-grid">
+            <div class="feature-copy" data-stage="1">
+              <span class="eyebrow">07 · Habits</span>
+              <h2 class="section-heading">Habits, <em>in</em> view.</h2>
+              <p class="chapter-line">Your HabitHerd habits on the desktop. Check one off in a click; every week you hit the goal, its level rises and the streak grows.</p>
+            </div>
+
+            <div class="feature-visual has-pins" data-stage="2">
+              <div class="single-card">
                 <div class="w-card">
-                  <div class="w-section-label">Habits · Today</div>
-                  <div class="habit-list">
-                    <div class="habit-row is-done"><span class="habit-check">✓</span>Move before work</div>
-                    <div class="habit-row is-done"><span class="habit-check">✓</span>Protein with breakfast</div>
-                    <div class="habit-row is-done"><span class="habit-check">✓</span>Read 20 minutes</div>
-                    <div class="habit-row"><span class="habit-check"></span>Screens off at 9:30</div>
-                    <div class="habit-row"><span class="habit-check"></span>Walk after lunch</div>
-                  </div>
+                  <div class="hb-head"><span class="w-section-label">Habits</span><span class="hb-tabs"><span class="is-active">Today</span><span>Week</span><span>Month</span></span></div>
+                  <div class="habit-list"><div class="habit-row is-done"><span class="habit-check">✓</span><span class="hb-name">Move before work<span class="hb-level">Lvl 4</span></span><span class="hb-streak">6w</span></div><div class="habit-row is-done"><span class="habit-check">✓</span><span class="hb-name">Protein with breakfast<span class="hb-level">Lvl 3</span></span><span class="hb-streak">9w</span></div><div class="habit-row is-done"><span class="habit-check">✓</span><span class="hb-name">Read 20 minutes<span class="hb-level">Lvl 4</span></span><span class="hb-streak">11w</span></div><div class="habit-row"><span class="habit-check"></span><span class="hb-name">Screens off at 9:30<span class="hb-level">Lvl 1</span></span><span class="hb-streak">3w</span></div><div class="habit-row"><span class="habit-check"></span><span class="hb-name">Walk after lunch<span class="hb-level">Lvl 2</span></span></div></div>
                   <div class="habit-foot">3 of 5 done</div>
                 </div>
               </div>
-            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".focus-pill" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><line x1="12" y1="13" x2="12" y2="9"></line><line x1="9" y1="2" x2="15" y2="2"></line></svg></span><span>One-tap focus timer</span></div><div class="pin" data-target=".focus-stats" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg></span><span>Sets your Slack status and pauses notifications</span></div><div class="pin" data-target=".week-chart" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m4.9 4.9 14.2 14.2"></path></svg></span><span>Closes distracting apps until the session ends</span></div></div>
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".hb-tabs" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></span><span>Today, this week or this month</span></div><div class="pin" data-target=".hb-streak" data-n="2"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg></span><span>Week streaks; each goal met raises the level</span></div><div class="pin" data-target=".habit-row" data-n="3"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Check one off in a click</span></div></div>
           </div>
         </section>
 
