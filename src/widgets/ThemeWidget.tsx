@@ -11,21 +11,31 @@ import type { WidgetModule, WidgetProps } from "./types";
 // The year's theme from quarterly-focus.json: its title, the theme note's opening paragraphs, and a link to the note.
 // Below it, the year's theme moments from feed.json (pulse evidence marked `theme: true`), collapsed until opened.
 
-const loadFocus = async (): Promise<QuarterlyFocus> => {
+/** null until there's a plan: /setup (or the quarter parser) writes quarterly-focus.json. */
+const loadFocus = async (): Promise<QuarterlyFocus | null> => {
   const file = await readConfigFile("quarterly-focus.json");
-  if (!file) throw new Error("~/.config/talos/quarterly-focus.json not found");
-  return parseFocus(file.content);
+  return file ? parseFocus(file.content) : null;
 };
 
 /** This year's theme moments, newest first. Empty when feed.json is missing or malformed. */
 const loadMoments = async (): Promise<FeedActivity[]> => parseFeed((await readConfigFile("feed.json"))?.content)?.themeMoments ?? [];
 
 function ThemeWidget(_: WidgetProps) {
-  const { data: focus, error } = useSource<QuarterlyFocus>(loadFocus, { intervalSec: 300, key: "quarterly-focus" });
+  const { data: focus, error, loading } = useSource<QuarterlyFocus | null>(loadFocus, { intervalSec: 300, key: "quarterly-focus" });
   const { data: moments } = useSource<FeedActivity[]>(loadMoments, { intervalSec: 300, key: "theme-moments" });
   const [openError, setOpenError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  if (!focus) return <div className="theme p-5 text-sm text-muted-foreground">{error ? `⚠︎ ${error}` : "Loading…"}</div>;
+  if (!focus) {
+    if (error || loading) return <div className="theme p-5 text-sm text-muted-foreground">{error ? `⚠︎ ${error}` : "Loading…"}</div>;
+    return (
+      <div className="theme-empty p-5">
+        <div className="text-[14px] font-medium">No theme yet</div>
+        <p className="m-0 mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
+          Run <code>/setup</code> in Claude Desktop to choose your year's theme. It shows here once <code>plan/year.md</code> exists.
+        </p>
+      </div>
+    );
+  }
 
   const open = () => invoke("open_wikilink", { from: focus.source, target: focus.theme.note }).catch((e) => setOpenError(String(e)));
   return (
@@ -36,6 +46,11 @@ function ThemeWidget(_: WidgetProps) {
       </button>
       {/* The summary and moments scroll; the title and the note link stay put. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {!focus.theme.summary && (
+          <p className="theme-summary-empty m-0 mt-3 text-[12.5px] leading-relaxed text-muted-foreground">
+            Add a <em>What it feels like</em> section to <code>plan/year.md</code> to say what living it looks like.
+          </p>
+        )}
         {focus.theme.summary
           ?.split("\n\n")
           .slice(0, 2)

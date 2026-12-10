@@ -67,6 +67,19 @@ describe("FeedWidget", () => {
     expect(popover.open).toHaveBeenCalledWith(goal.goalId, row, expect.objectContaining({ goal: expect.objectContaining({ goalId: goal.goalId }) }));
   });
 
+  it("explains the empty state before the first pulse run", async () => {
+    vi.mocked(invoke).mockImplementation(async () => null);
+    const el = await mount(<Widget config={{}} setConfig={vi.fn()} setAttention={vi.fn()} setTitle={vi.fn()} />);
+    expect(el.querySelector(".feed-empty")?.textContent).toContain("No pulse yet");
+  });
+
+  it("says when the quarter has no goals yet", async () => {
+    const empty = { ...feedFixture, goals: [] };
+    vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === "read_config_file" ? { content: JSON.stringify(empty), mtime: 1 } : undefined));
+    const el = await mount(<Widget config={{}} setConfig={vi.fn()} setAttention={vi.fn()} setTitle={vi.fn()} />);
+    expect(el.querySelector(".feed-no-goals")).not.toBeNull();
+  });
+
   it("says all caught up and shows summaries when everything is read", async () => {
     const el = await mount(<Widget config={{ readIds: allIds }} setConfig={vi.fn()} setAttention={vi.fn()} setTitle={vi.fn()} />);
     expect(el.querySelector(".feed-quiet")?.textContent).toBe("All caught up");

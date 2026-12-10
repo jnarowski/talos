@@ -33,9 +33,10 @@ import {
 } from "./feed";
 import type { PopoverProps, WidgetModule, WidgetProps } from "./types";
 
-const loadFeed = async (): Promise<Feed> => {
+/** null until the first /pulse run writes feed.json. */
+const loadFeed = async (): Promise<Feed | null> => {
   const file = await readConfigFile("feed.json");
-  if (!file) throw new Error("~/.config/talos/feed.json not found");
+  if (!file) return null;
   const feed = parseFeed(file.content);
   if (!feed) throw new Error("feed.json is malformed or another version");
   return feed;
@@ -100,7 +101,7 @@ const NewBadge = ({ n }: { n: number }) => (
 type PopoverData = { instance: string; goal: FeedGoal; read: string[]; theme: string | null };
 
 function FeedWidget({ config, setConfig }: WidgetProps) {
-  const { data: feed, error } = useSource<Feed>(loadFeed, { intervalSec: 60, key: "feed" });
+  const { data: feed, error, loading } = useSource<Feed | null>(loadFeed, { intervalSec: 60, key: "feed" });
   const [instance] = useState(() => crypto.randomUUID());
   const popover = usePopover("feed");
   const savedRead = Array.isArray(config.readIds) ? (config.readIds as string[]) : undefined;
@@ -118,7 +119,16 @@ function FeedWidget({ config, setConfig }: WidgetProps) {
   );
 
   if (error && !feed) return <div className="px-(--pad) text-sm text-muted-foreground">⚠︎ {error}</div>;
-  if (!feed) return <div className="px-(--pad) text-sm text-muted-foreground">Loading…</div>;
+  if (!feed && loading) return <div className="px-(--pad) text-sm text-muted-foreground">Loading…</div>;
+  if (!feed)
+    return (
+      <div className="feed-empty px-(--pad) pt-1">
+        <div className="text-[14px] font-medium">No pulse yet</div>
+        <p className="m-0 mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
+          Your quarter's goals show up here after the first <code>/pulse</code> or daily brief run.
+        </p>
+      </div>
+    );
 
   const read = readSet(feed, savedRead, new Date());
   const total = unreadCount(feed, read);
@@ -138,6 +148,11 @@ function FeedWidget({ config, setConfig }: WidgetProps) {
           <span className="feed-quiet">All caught up</span>
         )}
       </div>
+      {feed.goals.length === 0 && (
+        <p className="feed-no-goals m-0 mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
+          No goals this quarter yet. Add one to <code>plan/quarter.md</code> and the next pulse picks it up.
+        </p>
+      )}
       <div className="mt-1 flex flex-col divide-y divide-white/[0.06]">
         {feed.goals.map((g) => {
           const h = headline(g, read);

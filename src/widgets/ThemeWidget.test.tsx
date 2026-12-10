@@ -15,7 +15,7 @@ const files: Record<string, unknown> = {
 };
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: { name: string }) =>
-    cmd === "read_config_file" ? { content: JSON.stringify(files[args.name]), mtime: 1 } : undefined,
+    cmd === "read_config_file" ? (args.name in files ? { content: JSON.stringify(files[args.name]), mtime: 1 } : null) : undefined,
   ),
 }));
 vi.mock("../sdk/visibility", () => ({ useCanvasVisible: () => true }));
@@ -32,5 +32,14 @@ describe("ThemeWidget", () => {
     expect(el.querySelector(".theme-moment")).toBeNull();
     await act(async () => void el.querySelector<HTMLButtonElement>(".theme-moments button")!.click());
     expect(el.querySelector(".theme-moment")?.textContent).toContain("Kept the no-project Sunday.");
+  });
+
+  it("explains the empty state when there's no plan yet", async () => {
+    delete files["quarterly-focus.json"];
+    const el = document.createElement("div");
+    const Widget = themeWidget.component;
+    await act(async () => createRoot(el).render(<Widget config={{}} setConfig={vi.fn()} setAttention={vi.fn()} setTitle={vi.fn()} />));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    expect(el.querySelector(".theme-empty")?.textContent).toContain("No theme yet");
   });
 });
