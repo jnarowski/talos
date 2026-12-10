@@ -13,7 +13,7 @@ Turns the shared templates in `system/` into one person's own system. Everything
 | `.claude/skills/<name>/` | `system/skills/<name>/` for pulse, daily-brief, meeting-prep, action-items. The pulse skill's `scripts/` holds the quarter parser and the pulse rollup scripts, so they can be personalized too. |
 | `plan/setup.json` | the answers (placeholder values), so `update` can re-render |
 
-Run from the Talos repo root. Read `system/method.md` first: the interview follows it. Two modes: **install** (default) and **update** (`/setup update`). If `plan/setup.json` already exists and no mode was given, ask whether they want update or a fresh install (a fresh install never overwrites `plan/year.md` or `plan/quarter.md` without asking).
+Run from the Talos repo root. Read `system/method.md` first: the interview follows it. Three modes: **install** (default), **plan** (`/setup plan`: finish or revisit the year and quarter plans) and **update** (`/setup update`). If `plan/setup.json` already exists and no mode was given, ask which they want: finish their plan, update the skills, or a fresh install (a fresh install never overwrites `plan/year.md` or `plan/quarter.md` without asking).
 
 Ask one question at a time, and recommend an answer where one exists.
 
@@ -36,12 +36,15 @@ Collect the placeholder values (see `system/skills/PLACEHOLDERS.md`), looking up
 - `internal_domain`: the domain of their work email (used to tell internal meetings from external ones).
 - `meeting_ignore_list`: recurring meetings that never need prep (standups, focus blocks). Offer to look at the next week's calendar and suggest some.
 
-Then the plans, following `system/method.md`:
+Then the plans. First ask how much time they have, recommending the full plan if they can spare 30 minutes:
+
+- **Quick start (about 5 minutes):** only the year's theme and 1–3 quarter goal titles, each with an optional sentence on why. Skip the theme paragraph, the year's goals, milestones, projects and Not Right Now, and don't push back on what's missing; still push back on more than 3 quarter goals. This is a valid plan: the parser accepts a `Theme:` line and `### Goal` headings alone, the Pulse shows each goal, and the Theme widget shows the theme with a hint to add the paragraph. Add `<!-- Quick start: run /setup plan to finish -->` under the quarter heading so the next run knows.
+- **Full plan:** follow `system/method.md`:
 
 - **Year:** the theme (a short phrase), a paragraph or two on what living it feels like, and 3–5 goals, each with one `Success:` line. Push back on goals that are tasks, and on more than 5.
 - **Quarter:** at most 3 goals, ideally tied to the year's goals. For each: a sentence on why, 1–3 checkbox milestones, and projects with an owner (`TBD` is allowed) and a `Success:` line, plus optional Linear project, Slack channels and docs. Ask which goals are personal (no score, no stall alerts). Collect a Not Right Now list. Push back on vague Success lines ("improve X") and on goals with no project.
 
-Show the drafted `plan/year.md` and `plan/quarter.md` and get a yes before writing. Match the formats in `system/docs/FORMATS.md` exactly; `system/docs/` has annotated examples. The quarter heading is `## Qn (Mon D – Mon D, YYYY)` with an en dash.
+Show the drafted `plan/year.md` and `plan/quarter.md` and get a yes before writing. After a quick start, tell them the pulse gets sharper as they add projects and success lines, and that `/setup plan` picks up where they left off. Match the formats in `system/docs/FORMATS.md` exactly; `system/docs/` has annotated examples. The quarter heading is `## Qn (Mon D – Mon D, YYYY)` with an en dash.
 
 ### 3. Write
 
@@ -83,6 +86,16 @@ Tell them to restart Claude Code (or open a new session) so the new skills load.
   5. Say: "HabitHerd connected. The Rings widget needs Apple Health sync turned on in the HabitHerd iOS app." Running setup again replaces the key, so they always have exactly one, listed in HabitHerd under Settings → API keys.
 - **Obsidian (optional).** If `~/Library/Application Support/obsidian/obsidian.json` exists, they use Obsidian. Talos finds their vaults from that file with no setup: the Obsidian note widget edits a vault note as a sticky, `[[` searches their notes from any note widget, and wikilinks open in Obsidian. A vault only counts once Obsidian has opened it. If the file is missing, skip this.
 - **Rhythm.** Point them to `system/method.md`: glance at the Pulse daily, pick 1–3 priorities on Mondays, refresh `plan/quarter.md` monthly, and roll the quarter over at its end (add a new `## Q` section at the top, then run the parser).
+
+## Plan (`/setup plan`)
+
+Finish or revisit the plans without touching skills, Todoist projects or `plan/setup.json`.
+
+1. Read `plan/year.md` and `plan/quarter.md`. List what's missing against the full plan (theme paragraph, year goals with `Success:` lines, each quarter goal's why, milestones, projects with owners and `Success:` lines, personal goals, Not Right Now), and ask which to fill now. They can stop after any of them.
+2. Interview only for those parts, with the full plan's pushback. Keep everything already written unless they ask to change it.
+3. Show the changes, get a yes, write them, and remove the quick-start comment once every quarter goal has a project. Run the parser check from Install step 3.
+4. A renamed or new quarter goal needs a matching section in the Todoist **Quarterly Focus** project: add or rename it with the Todoist MCP.
+5. Run `python3 .claude/skills/pulse/scripts/quarter_json.py --tz <timezone>` so the widgets update, and suggest running `/pulse`.
 
 ## Update (`/setup update`)
 

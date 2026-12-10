@@ -67,7 +67,7 @@ Everything except Todoist is optional, and the skills skip whatever isn't connec
 
 ### Steps
 
-1. Open Claude Code in this repo and run `/setup`. It asks about your year and quarter, writes `plan/year.md` and `plan/quarter.md`, and creates the Todoist "Quarterly Focus" and "Agent" projects. It then installs your own copies of `/pulse`, `/daily-brief`, `/meeting-prep` and `/action-items` and runs them once. Allow about 30 minutes.
+1. Open Claude Code in this repo and run `/setup`. It asks about your year and quarter, writes `plan/year.md` and `plan/quarter.md`, and creates the Todoist "Quarterly Focus" and "Agent" projects. It then installs your own copies of `/pulse`, `/daily-brief`, `/meeting-prep` and `/action-items` and runs them once. Allow about 30 minutes, or pick the 5-minute quick start (just a theme and your quarter's goals) and run `/setup plan` later to fill in the rest.
 2. Restart Claude Code so it loads the new skills.
 3. In Claude Desktop, schedule `/daily-brief` for weekday mornings. `/setup` gives you the exact steps.
 4. In Talos, press Ctrl+Alt+Space and add the **Pulse**, **Theme**, **Agenda** and **Todoist** widgets. Point the Todoist widget at the Agent project to review suggested tasks.
