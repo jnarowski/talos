@@ -1712,6 +1712,12 @@
       .feature-visual.has-pins, .feature-row.is-flipped .feature-visual.has-pins { padding: 0; }
       .pin, .pin-lines { display: none; }
     }
+    .desktop-stage { margin-top: 56px; background: var(--dark-surface); border: 1px solid var(--dark-border); border-radius: 12px; padding: 20px; box-shadow: 0 40px 80px -40px rgba(8, 8, 8, 0.45); }
+    .desktop-chrome { display: flex; align-items: center; justify-content: space-between; padding-bottom: 14px; border-bottom: 1px solid var(--dark-border); font-family: var(--font-mono); font-size: 11px; color: var(--dark-meta); }
+    .traffic-lights { display: flex; gap: 7px; }
+    .traffic-lights span { width: 10px; height: 10px; border-radius: 50%; background: #2b2b32; }
+    .desktop-wide-slot { margin-top: 16px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; border: 1px solid var(--dark-border-strong); }
+    .desktop-wide-slot img { display: block; width: 100%; height: 100%; object-fit: cover; }
   </style>
 </head>
 <body>
@@ -1759,103 +1765,12 @@
           </p>
         </div>
 
-        <div class="flat-desktop" data-stage="1" aria-label="Flattened desktop overview of six Talos widgets">
-          <div class="desktop-groups">
-            <!-- GROUP 1: TODAY (2 columns: Scratch pad, Agenda) -->
-            <div class="desktop-group">
-              <span class="desktop-group-label">Today</span>
-              <div class="desktop-group-today">
-                <!-- Mini Scratch pad -->
-                <div class="mini-card is-sticky">
-                  <div class="mini-head">
-                    <span class="mini-title">Scratch pad</span>
-                  </div>
-                  <div class="mini-heading">Search sync prep</div>
-                  <div class="mini-chip">○ Review Priya's backfill fix · Today</div>
-                  <div class="mini-row">
-                    <strong>Indexing pipeline</strong>
-                    <span style="color:var(--green);font-family:var(--font-mono);font-size:10px;">72% · On track</span>
-                  </div>
-                  <div style="font-size:11px;color:var(--sticky-muted);">Background in <span style="text-decoration:underline;color:#4c2a85;">Search rewrite RFC</span></div>
-                </div>
-
-                <!-- Mini Agenda -->
-                <div class="mini-card">
-                  <div class="mini-head">
-                    <span class="mini-title">Agenda</span>
-                    <span class="mini-badge">2h 48m free</span>
-                  </div>
-                  <div class="mini-row">
-                    <span>Ask Sam to scope nightly load test</span>
-                  </div>
-                  <div class="mini-row">
-                    <strong>1:1 with Priya</strong>
-                    <span style="font-family:var(--font-mono);font-size:10px;color:var(--brass);">10:00 AM</span>
-                  </div>
-                  <div class="mini-row">
-                    <strong>Search sync</strong>
-                    <span style="font-family:var(--font-mono);font-size:10px;color:var(--dark-meta);">1:00 PM</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- GROUP 2: BIGGER PICTURE (Theme, Pulse) -->
-            <div class="desktop-group">
-              <span class="desktop-group-label">Bigger picture</span>
-              <div class="desktop-group-stack">
-                <!-- Mini Theme -->
-                <div class="mini-card">
-                  <div class="mini-head">
-                    <span class="mini-title">2027 Theme</span>
-                    <span class="mini-badge">3 moments</span>
-                  </div>
-                  <div class="mini-heading">Fewer, Deeper</div>
-                </div>
-
-                <!-- Mini Pulse -->
-                <div class="mini-card">
-                  <div class="mini-head">
-                    <span class="mini-title">Pulse</span>
-                    <span class="mini-badge">45%</span>
-                  </div>
-                  <div style="font-weight:500;color:var(--dark-ink);">Make search fast</div>
-                  <div class="mini-bar"><span style="width:45%;"></span></div>
-                </div>
-              </div>
-            </div>
-
-            <!-- GROUP 3: HEALTH (Focus, Habits) -->
-            <div class="desktop-group">
-              <span class="desktop-group-label">Health</span>
-              <div class="desktop-group-stack">
-                <!-- Mini Focus -->
-                <div class="mini-card">
-                  <div class="mini-head">
-                    <span class="mini-title">Focus</span>
-                    <span class="mini-badge">1h 10m</span>
-                  </div>
-                  <div class="mini-bars" aria-hidden="true">
-                    <span style="height:40%;"></span>
-                    <span style="height:70%;"></span>
-                    <span style="height:55%;"></span>
-                    <span class="is-active" style="height:90%;"></span>
-                    <span style="height:25%;"></span>
-                  </div>
-                </div>
-
-                <!-- Mini Habits -->
-                <div class="mini-card">
-                  <div class="mini-head">
-                    <span class="mini-title">Habits</span>
-                    <span class="mini-badge">3 / 5</span>
-                  </div>
-                  <div class="mini-habit is-done"><span class="mini-check">✓</span>Move before work</div>
-                  <div class="mini-habit is-done"><span class="mini-check">✓</span>Protein with breakfast</div>
-                </div>
-              </div>
-            </div>
+        <div class="desktop-stage hero-shot">
+          <div class="desktop-chrome">
+            <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span>macOS Desktop · Ctrl + Option + Space</span>
           </div>
+          <div class="desktop-wide-slot"><img src="shots/desktop.jpg" alt="The Talos desktop: a scratch pad, Agenda, Theme, Pulse, Focus and Habits widgets over a painted landscape"></div>
         </div>
       </div>
     </section>
