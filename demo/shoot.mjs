@@ -21,7 +21,7 @@ const wall = opt("--wall");
 const SLOT = "center=1";
 const SHOTS = {
   // The whole desktop, and one frame per widget for the site's 2x2 grid (same size, widget centered).
-  desktop: [1120, 630, "scene=desktop"],
+  desktop: [1364, 767, "scene=desktop"],
   // 4:3 cards for the home page's widget row.
   "card-pulse": [520, 390, `${SLOT}&w=feed&width=420&height=310`],
   "card-theme": [520, 390, `${SLOT}&w=theme&width=420&height=330`],

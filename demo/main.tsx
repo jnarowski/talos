@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/App.css";
+import { FocusLogContext } from "../src/sdk/focusLog";
 import { NOTE_COLORS } from "../src/widgets/NoteWidget";
 import { registry } from "../src/widgets/registry";
 import type { Attention, Config } from "../src/widgets/types";
@@ -60,7 +61,39 @@ const LINEAR = [
     lastUpdate: { health: "atRisk", body: "Experiment flag is in. The dashboard slipped a week: the events table needs a new column.", createdAt: "2027-02-12T18:00:00Z" } },
 ];
 
+// HabitHerd: Alex's habits for the "Get stronger" goal, with a believable history up to today (Feb 18).
+const dk = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const DAYS = Array.from({ length: 90 }, (_, i) => new Date(2027, 1, 18 - i));
+/** Done on day i (0 = today) when the pattern says so: deterministic, so screenshots don't change. */
+const history = (pattern: (i: number, d: Date) => boolean) =>
+  Object.fromEntries(DAYS.filter((d, i) => pattern(i, d)).map((d) => [dk(d), 1]));
+const habit = (id: string, name: string, icon: string, color: string, streak: number, done: Record<string, number>, schedule: object = {}) => ({
+  id, name, icon, color, currentStreak: streak, trackingMode: "BOOLEAN", dailyTarget: null,
+  scheduleType: "DAILY", scheduleDays: [], scheduleTimesPerWeek: null, completionCounts: done, completionNotes: {}, ...schedule,
+});
+const HABITS = [
+  habit("h1", "Move before work", "dumbbell", "orange", 6, history((i, d) => d.getDay() >= 1 && d.getDay() <= 5 && i !== 22), { scheduleType: "WEEKDAYS" }),
+  habit("h5", "Protein with breakfast", "egg", "amber", 9, history((i) => i % 6 !== 4)),
+  habit("h2", "Read 20 minutes", "book-open", "sky", 11, history((i) => i < 12 || i % 4 !== 0)),
+  habit("h3", "Screens off at 9:30", "moon", "violet", 3, history((i) => i > 0 && (i < 4 || i % 3 !== 1))),
+  habit("h4", "Walk after lunch", "footprints", "emerald", 0, history((i) => i > 0 && i % 5 !== 2), { scheduleType: "WEEKDAYS" }),
+];
+// Apple Health through HabitHerd: today is only a morning's worth.
+const ACTIVITY = DAYS.map((d, i) =>
+  i === 0
+    ? { date: dk(d), activeCalories: 212, exerciseMinutes: 24, steps: 4180 }
+    : { date: dk(d), activeCalories: 420 + ((i * 37) % 180), exerciseMinutes: 22 + ((i * 11) % 30), steps: 7600 + ((i * 1373) % 5200) },
+);
+// Focus sessions, which the app keeps in its own state: two this morning, a few earlier this week.
+const session = (day: number, h: number, m: number, minutes: number) => {
+  const startedAt = new Date(2027, 1, day, h, m).getTime();
+  return { id: `f${day}${h}`, date: dk(new Date(startedAt)), startedAt, completedAt: startedAt + minutes * 60_000, durationMs: minutes * 60_000 };
+};
+const FOCUS = [session(15, 9, 0, 45), session(15, 14, 0, 25), session(16, 8, 30, 60), session(17, 10, 0, 45), session(18, 7, 45, 45), session(18, 8, 35, 25)];
+
 function http(url: string): unknown {
+  if (url.includes("habitherd.com/api/habits/grid")) return { data: HABITS };
+  if (url.includes("habitherd.com/api/health/monthly")) return { data: ACTIVITY };
   if (url.includes("api.linear.app")) return { data: { projects: { nodes: LINEAR } } };
   if (url.includes("healthchecks.io")) return { checks: CHECKS };
   if (url.includes("/labels")) return { results: [{ name: "suggested", color: "grey" }] };
@@ -107,14 +140,24 @@ const NOTE_HTML = [
   '<p>Background in <a data-wikilink="Search rewrite RFC">Search rewrite RFC</a></p>',
 ].join("");
 
+const SMALL_NOTE = [
+  '<p><a data-todoist-task="t1" class="task-chip">Review Priya\'s backfill fix</a></p>',
+  '<div data-linear-project="a1b2c3d4e5f6" data-url="https://linear.app/acme/project/indexing-pipeline-a1b2c3d4e5f6">Indexing pipeline</div>',
+].join("");
+
 const SCENES: Record<string, Placed[]> = {
   note: [{ type: "note", x: 40, y: 40, w: 420, h: 400, title: "Scratch pad", config: { html: NOTE_HTML, color: "yellow" } }],
+  // Long term on the left (theme, goals), today in the middle (agenda, notes, focus), health on the right.
   desktop: [
-    { type: "clock", x: 40, y: 48, w: 300, h: 150 },
-    { type: "theme", x: 40, y: 222, w: 300, h: 360 },
-    { type: "feed", x: 364, y: 48, w: 372, h: 300 },
-    { type: "quote", x: 364, y: 372, w: 372, h: 210 },
-    { type: "agenda", x: 760, y: 48, w: 320, h: 534 },
+    { type: "theme", x: 40, y: 48, w: 300, h: 370 },
+    { type: "feed", x: 40, y: 442, w: 300, h: 260 },
+    { type: "agenda", x: 364, y: 48, w: 340, h: 430 },
+    { type: "note", x: 364, y: 502, w: 340, h: 200, title: "Scratch pad", config: { html: SMALL_NOTE, color: "yellow" } },
+    { type: "clock", x: 728, y: 48, w: 272, h: 140 },
+    { type: "focus", x: 728, y: 212, w: 272, h: 240 },
+    { type: "quote", x: 728, y: 476, w: 272, h: 226 },
+    { type: "rings", x: 1024, y: 48, w: 300, h: 270 },
+    { type: "habitherd", x: 1024, y: 342, w: 300, h: 360, config: { herd: "none", view: "today" } },
   ],
 };
 
@@ -181,4 +224,8 @@ function Harness() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Harness />);
+createRoot(document.getElementById("root")!).render(
+  <FocusLogContext.Provider value={{ sessions: FOCUS, add: () => {} }}>
+    <Harness />
+  </FocusLogContext.Provider>,
+);
