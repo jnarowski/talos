@@ -34,3 +34,6 @@ __pycache__/
 /plan
 .claude/skills/*
 !.claude/skills/setup/
+
+# Vercel project link for the site
+.vercel
