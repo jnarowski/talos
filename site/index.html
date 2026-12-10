@@ -137,7 +137,8 @@
       color: var(--ink-heading);
     }
 
-    .statement-text .muted { color: var(--ink-faint); }
+    .statement-text { text-wrap: balance; }
+    .statement-text .muted { color: var(--ink-faint); white-space: nowrap; }
 
     code.inline-code {
       font-family: var(--font-mono);
@@ -300,12 +301,14 @@
     }
 
     /* ==================== STATEMENT ==================== */
+    .hero-shot { margin-top: 56px; box-shadow: 0 40px 80px -40px rgba(8, 8, 8, 0.45); }
+
     .statement-section {
       margin-top: 24px;
       margin-bottom: 120px;
     }
 
-    .statement-box { max-width: 820px; }
+    .statement-box { max-width: 1100px; }
 
     /* ==================== CHAPTER 01: FLOW (DARK BAND) ==================== */
     .dark-band {
@@ -1456,6 +1459,15 @@
             It doesn't add noise to your day. <span class="muted">It removes it.</span>
           </p>
         </div>
+        <div class="desktop-stage hero-shot">
+          <div class="desktop-chrome">
+            <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span>macOS Desktop · Ctrl + Option + Space</span>
+          </div>
+          <div class="desktop-wide-slot has-shot">
+            <img src="shots/desktop.jpg" alt="The Talos desktop: Clock, Theme, Pulse, Quote and Agenda widgets over a painted landscape" loading="lazy">
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1900,16 +1912,6 @@
           <span class="eyebrow">06 · On your Mac</span>
           <h2 class="section-heading">Behind your <em>windows</em></h2>
           <p class="chapter-line">Four dark desktop widgets, one shortcut away.</p>
-        </div>
-
-        <div class="desktop-stage" data-stage="1">
-          <div class="desktop-chrome">
-            <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
-            <span>macOS Desktop · Ctrl + Option + Space</span>
-          </div>
-          <div class="desktop-wide-slot has-shot">
-            <img src="shots/desktop.jpg" alt="The Talos desktop: Clock, Theme, Pulse, Quote and Agenda widgets over a painted landscape" loading="lazy">
-          </div>
         </div>
 
         <div class="widgets-row-4">
