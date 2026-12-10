@@ -1,0 +1,2495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Talos — A personal life operating system</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-page: #ffffff;
+      --bg-panel: #fafafa;
+      --bg-desktop: #f6f5f7;
+      --bg-card: #f8f8f8;
+      --bg-cmd: #f7f7f7;
+
+      --ink-heading: #080808;
+      --ink-black: #000000;
+      --ink-cmd: #111111;
+      --ink-body: #555555;
+      --ink-ui: #666666;
+      --ink-secondary: #777777;
+      --ink-meta: #888888;
+      --ink-faint: #999999;
+      --ink-muted: #aaaaaa;
+
+      --rule: #eeeeee;
+      --border: #dddddd;
+      --border-dotted: #e2e2e2;
+
+      --brass: #dcb67e;
+      --brass-soft: rgba(220, 182, 126, 0.14);
+      --brass-border: rgba(220, 182, 126, 0.38);
+
+      --dark-bg: #0b0b0d;
+      --dark-surface: #121215;
+      --dark-surface-2: #18181d;
+      --dark-surface-3: #1f1f26;
+      --dark-border: #242429;
+      --dark-border-strong: #32323a;
+      --dark-ink: #f5f5f7;
+      --dark-body: #b4b4be;
+      --dark-meta: #7e7e8a;
+
+      --green: #68b88a;
+      --green-soft: rgba(104, 184, 138, 0.14);
+      --amber: #e2b86b;
+      --amber-soft: rgba(226, 184, 107, 0.14);
+      --blue: #7aa7e6;
+      --purple: #a78bfa;
+      --sticky-bg: #f6e8a8;
+      --sticky-border: #e5d27e;
+      --sticky-ink: #1c1912;
+      --sticky-muted: #5c5339;
+
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, monospace;
+
+      --margin-side: 40px;
+      --measure: 1360px;
+      --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg-page);
+      color: var(--ink-body);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      background: var(--bg-page);
+      overflow-x: hidden;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--brass);
+      outline-offset: 3px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: calc(var(--measure) + var(--margin-side) * 2);
+      margin-left: auto;
+      margin-right: auto;
+      padding-left: var(--margin-side);
+      padding-right: var(--margin-side);
+    }
+
+    /* Typography helpers */
+    .wordmark-brass { color: var(--brass); }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-meta);
+      margin-bottom: 12px;
+      display: inline-block;
+    }
+
+    .section-heading {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: 48px;
+      line-height: 54px;
+      letter-spacing: -1.4px;
+      color: var(--ink-heading);
+    }
+
+    .section-heading em { font-style: italic; }
+
+    .chapter-line {
+      margin-top: 12px;
+      font-size: 16px;
+      line-height: 25px;
+      color: var(--ink-body);
+    }
+
+    .statement-text {
+      font-family: var(--font-sans);
+      font-weight: 400;
+      font-size: 42px;
+      line-height: 53px;
+      letter-spacing: -1.2px;
+      color: var(--ink-heading);
+    }
+
+    .statement-text { text-wrap: balance; }
+    .statement-text .muted { color: var(--ink-faint); white-space: nowrap; }
+
+    code.inline-code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-cmd);
+      border: 1px solid var(--rule);
+      color: var(--ink-cmd);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 18px;
+      min-height: 40px;
+      background: var(--bg-page);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-family: var(--font-sans);
+      font-weight: 400;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--ink-black);
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color 160ms ease, background-color 160ms ease;
+    }
+
+    .btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      transition: transform 160ms ease;
+    }
+
+    .btn:hover { border-color: var(--ink-faint); }
+    .btn:hover svg { transform: translate(2px, -2px); }
+
+    /* Scroll-stage animation */
+    [data-stage] {
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity 520ms var(--ease-out-soft), transform 520ms var(--ease-out-soft);
+    }
+
+    [data-stage].is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      [data-stage] {
+        opacity: 1;
+        transform: none;
+        transition: none;
+      }
+    }
+
+    /* ==================== HERO ==================== */
+    .hero-wrap {
+      position: relative;
+      width: 100%;
+      height: 760px;
+      border-left: 1px solid var(--rule);
+      border-right: 1px solid var(--rule);
+      overflow: hidden;
+    }
+
+    .hero-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(153, 153, 153, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(153, 153, 153, 0.14) 1px, transparent 1px);
+      background-size: 120px 120px;
+      pointer-events: none;
+      -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, rgba(0,0,0,0.03) 82%, transparent 100%);
+      mask-image: linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, rgba(0,0,0,0.03) 82%, transparent 100%);
+    }
+
+    .hero-inner {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      padding: 40px var(--margin-side);
+      max-width: calc(var(--measure) + var(--margin-side) * 2);
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+    }
+
+    .hero-brand {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: 28px;
+      line-height: 1;
+      letter-spacing: -0.5px;
+      color: var(--ink-heading);
+      text-decoration: none;
+    }
+
+    .hero-nav {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      padding-top: 4px;
+    }
+
+    .hero-nav a {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      transition: color 150ms ease;
+    }
+
+    .hero-nav a:hover { color: var(--ink-heading); }
+
+    .hero-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .hero-desc {
+      width: 248px;
+      font-size: 14px;
+      line-height: 21px;
+      color: var(--ink-body);
+    }
+
+    .hero-cta-wrap { margin-top: 18px; }
+
+    .hero-wordmark-wrap {
+      margin-bottom: 40px;
+      overflow: hidden;
+      padding-bottom: 10px;
+    }
+
+    .hero-wordmark {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: clamp(140px, 26.38vw, 360px);
+      line-height: 0.9;
+      letter-spacing: -0.045em;
+      color: var(--ink-heading);
+      white-space: nowrap;
+      user-select: none;
+      display: block;
+    }
+
+    /* ==================== STATEMENT + FLATTENED DESKTOP ==================== */
+    .statement-section {
+      margin-top: 12px;
+      margin-bottom: 120px;
+    }
+
+    .statement-box {
+      max-width: 1100px;
+    }
+
+    .flat-desktop {
+      margin-top: 56px;
+      background: var(--bg-panel);
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+      padding: 28px;
+    }
+
+    .desktop-groups {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .desktop-group {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .desktop-group-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-meta);
+      padding-left: 2px;
+    }
+
+    .desktop-group-today {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .desktop-group-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Mini widgets inside flattened desktop */
+    .mini-card {
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border);
+      border-radius: 10px;
+      padding: 14px 15px;
+      color: var(--dark-ink);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-size: 12px;
+      line-height: 17px;
+    }
+
+    .mini-card.is-sticky {
+      background: var(--sticky-bg);
+      border-color: var(--sticky-border);
+      color: var(--sticky-ink);
+    }
+
+    .mini-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mini-title {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--dark-meta);
+    }
+
+    .mini-card.is-sticky .mini-title {
+      color: var(--sticky-muted);
+    }
+
+    .mini-badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--brass);
+    }
+
+    .mini-heading {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      line-height: 22px;
+      color: var(--dark-ink);
+    }
+
+    .mini-card.is-sticky .mini-heading {
+      color: var(--sticky-ink);
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 13px;
+      line-height: 18px;
+    }
+
+    .mini-chip {
+      background: rgba(28, 25, 18, 0.07);
+      border: 1px solid rgba(28, 25, 18, 0.12);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--sticky-ink);
+    }
+
+    .mini-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      background: var(--dark-surface-2);
+      border: 1px solid var(--dark-border);
+      border-radius: 6px;
+      font-size: 11px;
+      color: var(--dark-body);
+    }
+
+    .mini-row strong {
+      color: var(--dark-ink);
+      font-weight: 500;
+    }
+
+    .mini-bar {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--dark-surface-3);
+      overflow: hidden;
+    }
+
+    .mini-bar span {
+      display: block;
+      height: 100%;
+      background: var(--brass);
+      border-radius: 999px;
+    }
+
+    .mini-habit {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      color: var(--dark-body);
+    }
+
+    .mini-habit.is-done { color: var(--dark-ink); }
+
+    .mini-check {
+      width: 13px;
+      height: 13px;
+      border-radius: 3px;
+      border: 1px solid var(--dark-border-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      flex-shrink: 0;
+    }
+
+    .mini-habit.is-done .mini-check {
+      background: var(--green-soft);
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .mini-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 5px;
+      height: 28px;
+      padding-top: 4px;
+    }
+
+    .mini-bars span {
+      flex: 1;
+      background: var(--dark-surface-3);
+      border-radius: 2px;
+    }
+
+    .mini-bars span.is-active { background: var(--brass); }
+
+    /* ==================== 01. HOW INFORMATION FLOWS (DARK BAND) ==================== */
+    .dark-band {
+      background: var(--dark-bg);
+      color: var(--dark-ink);
+      padding: 112px 0 116px;
+      position: relative;
+      overflow: hidden;
+      border-top: 1px solid #1a1a1e;
+      border-bottom: 1px solid #1a1a1e;
+    }
+
+    .dark-band::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 96px 96px;
+      pointer-events: none;
+      -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, rgba(0,0,0,0.9), transparent 85%);
+      mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, rgba(0,0,0,0.9), transparent 85%);
+    }
+
+    .dark-band-inner {
+      position: relative;
+      z-index: 1;
+    }
+
+    .dark-band .eyebrow { color: var(--brass); }
+    .dark-band .section-heading { color: var(--dark-ink); font-size: 52px; line-height: 58px; }
+    .dark-band .chapter-line { color: var(--dark-body); }
+
+    .pipeline-strip {
+      margin-top: 48px;
+      display: grid;
+      grid-template-columns: 1.1fr 28px 1fr 28px 1.15fr 28px 0.85fr;
+      align-items: stretch;
+      gap: 0;
+    }
+
+    .pipe-box {
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .pipe-box.is-core {
+      border-color: var(--brass-border);
+      background: linear-gradient(180deg, rgba(220, 182, 126, 0.07) 0%, var(--dark-surface) 60%);
+    }
+
+    .pipe-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .pipe-title {
+      font-family: var(--font-serif);
+      font-size: 21px;
+      line-height: 24px;
+      color: var(--dark-ink);
+    }
+
+    .pipe-meta {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--brass);
+    }
+
+    .pipe-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .pipe-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border-radius: 5px;
+      background: var(--dark-surface-2);
+      border: 1px solid var(--dark-border);
+      font-size: 12px;
+      color: var(--dark-ink);
+    }
+
+    .pipe-chip.is-mono {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--brass);
+    }
+
+    .pipe-chip-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      flex-shrink: 0;
+    }
+
+    .pipe-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ==================== FEATURE ROWS (ALTERNATING) ==================== */
+    .features-wrap {
+      padding: 40px 0 0;
+    }
+
+    .feature-row {
+      padding: 96px 0;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .feature-row:last-child {
+      border-bottom: none;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 0.72fr 1.28fr;
+      gap: 64px;
+      align-items: center;
+    }
+
+    .feature-row.is-flipped .feature-grid {
+      grid-template-columns: 1.28fr 0.72fr;
+    }
+
+    .feature-row.is-flipped .feature-copy {
+      order: 2;
+    }
+
+    .feature-row.is-flipped .feature-visual {
+      order: 1;
+    }
+
+    .feature-copy {
+      max-width: 400px;
+    }
+
+    .feature-visual {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* ==================== ANNOTATIONS (ICONS + THIN DRAWN ARROWS) ==================== */
+    .anno-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px 28px;
+      align-items: center;
+      padding: 0 4px;
+    }
+
+    .anno-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      line-height: 17px;
+      color: var(--ink-secondary);
+    }
+
+    .anno-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-heading);
+      flex-shrink: 0;
+    }
+
+    .anno-icon svg {
+      width: 12px;
+      height: 12px;
+    }
+
+    .anno-arrow {
+      width: 24px;
+      height: 18px;
+      flex-shrink: 0;
+      color: var(--brass);
+    }
+
+    /* ==================== WIDGET CARDS (CLEAN, FLATTENED DARK) ==================== */
+    .w-card {
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border);
+      border-radius: 12px;
+      padding: 24px;
+      color: var(--dark-ink);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Yellow Sticky Note (Scratch pad) */
+    .w-card.is-sticky {
+      background: var(--sticky-bg);
+      border: 1px solid var(--sticky-border);
+      color: var(--sticky-ink);
+      gap: 14px;
+    }
+
+    .sticky-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(28, 25, 18, 0.12);
+    }
+
+    .sticky-title {
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--sticky-ink);
+    }
+
+    .sticky-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--sticky-muted);
+    }
+
+    .sticky-note-line {
+      font-size: 14px;
+      line-height: 21px;
+      color: var(--sticky-ink);
+    }
+
+    .todoist-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      background: rgba(255, 255, 255, 0.65);
+      border: 1px solid rgba(28, 25, 18, 0.15);
+      border-radius: 7px;
+      font-size: 13.5px;
+      color: var(--sticky-ink);
+      cursor: pointer;
+      width: fit-content;
+      transition: background-color 140ms ease;
+    }
+
+    .todoist-chip:hover {
+      background: rgba(255, 255, 255, 0.88);
+    }
+
+    .todoist-circle {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1.5px solid #c94a3f;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      color: #c94a3f;
+      flex-shrink: 0;
+    }
+
+    .todoist-chip.is-checked .todoist-circle {
+      background: #c94a3f;
+      color: #ffffff;
+    }
+
+    .todoist-chip.is-checked .todoist-text {
+      text-decoration: line-through;
+      opacity: 0.6;
+    }
+
+    .todoist-due {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #b43c32;
+    }
+
+    .linear-embed {
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border);
+      border-radius: 9px;
+      padding: 14px 16px;
+      color: var(--dark-ink);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .linear-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .linear-name {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--dark-ink);
+    }
+
+    .linear-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .pill-status {
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+
+    .pill-health {
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--green-soft);
+      color: var(--green);
+    }
+
+    .linear-meta {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--dark-meta);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .linear-update {
+      font-size: 13px;
+      line-height: 19px;
+      color: var(--dark-body);
+    }
+
+    .obsidian-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 500;
+      color: #4c2a85;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: rgba(76, 42, 133, 0.35);
+    }
+
+    /* Agenda Widget */
+    .w-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--dark-border);
+      padding-bottom: 12px;
+    }
+
+    .w-tab-list {
+      display: flex;
+      gap: 6px;
+    }
+
+    .w-tab {
+      padding: 5px 11px;
+      border-radius: 5px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--dark-meta);
+      background: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .w-tab.is-active {
+      color: var(--dark-ink);
+      background: var(--dark-surface-2);
+      border-color: var(--dark-border);
+    }
+
+    .w-section-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--brass);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .w-section-label.is-muted {
+      color: var(--dark-meta);
+    }
+
+    .agenda-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .suggested-item {
+      background: var(--dark-surface-2);
+      border: 1px solid var(--dark-border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .suggested-main {
+      font-size: 13.5px;
+      line-height: 19px;
+      color: var(--dark-ink);
+      font-weight: 500;
+    }
+
+    .suggested-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .suggested-src {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--dark-meta);
+    }
+
+    .action-btns {
+      display: flex;
+      gap: 5px;
+    }
+
+    .act-btn {
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border-strong);
+      color: var(--dark-body);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+
+    .act-btn:hover {
+      color: var(--dark-ink);
+      border-color: var(--brass-border);
+    }
+
+    .act-btn.is-primary {
+      color: var(--brass);
+      border-color: var(--brass-border);
+    }
+
+    .agenda-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 12px;
+      border-radius: 7px;
+      background: var(--dark-surface-2);
+      border: 1px solid var(--dark-border);
+      font-size: 13px;
+      color: var(--dark-ink);
+    }
+
+    .agenda-row-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .agenda-box {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      border: 1.5px solid var(--dark-border-strong);
+      flex-shrink: 0;
+    }
+
+    .agenda-event-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--brass);
+      flex-shrink: 0;
+    }
+
+    .agenda-time {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--dark-meta);
+      white-space: nowrap;
+    }
+
+    .prep-pill {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--brass-soft);
+      color: var(--brass);
+      border: 1px solid var(--brass-border);
+    }
+
+    /* Theme Widget */
+    .theme-card {
+      padding: 32px 28px;
+      gap: 18px;
+    }
+
+    .theme-kicker {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--brass);
+    }
+
+    .theme-title {
+      font-family: var(--font-serif);
+      font-size: 52px;
+      line-height: 54px;
+      letter-spacing: -1px;
+      color: var(--dark-ink);
+    }
+
+    .theme-body {
+      font-size: 16px;
+      line-height: 25px;
+      color: var(--dark-body);
+      max-width: 480px;
+    }
+
+    .theme-foot {
+      padding-top: 16px;
+      border-top: 1px solid var(--dark-border);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--dark-meta);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .theme-foot span { color: var(--brass); }
+
+    /* Pulse Widget */
+    .pulse-goal-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .pulse-goal-name {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      line-height: 32px;
+      color: var(--dark-ink);
+    }
+
+    .pulse-pct {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      color: var(--brass);
+    }
+
+    .pulse-bar {
+      height: 7px;
+      border-radius: 999px;
+      background: var(--dark-surface-3);
+      overflow: hidden;
+    }
+
+    .pulse-bar span {
+      display: block;
+      height: 100%;
+      width: 45%;
+      background: var(--brass);
+      border-radius: 999px;
+    }
+
+    .pulse-summary {
+      font-size: 13.5px;
+      line-height: 21px;
+      color: var(--dark-body);
+    }
+
+    .pulse-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    .pulse-table th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--dark-meta);
+      padding: 0 0 8px;
+      border-bottom: 1px solid var(--dark-border);
+      font-weight: 400;
+    }
+
+    .pulse-table td {
+      padding: 9px 0;
+      border-bottom: 1px solid var(--dark-border);
+      color: var(--dark-body);
+    }
+
+    .pulse-table td:first-child {
+      color: var(--dark-ink);
+      font-weight: 500;
+    }
+
+    .pulse-table td:last-child,
+    .pulse-table th:last-child {
+      text-align: right;
+      font-family: var(--font-mono);
+    }
+
+    .pulse-table td:last-child { color: var(--brass); }
+
+    .activity-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .activity-item {
+      padding: 9px 12px;
+      background: var(--dark-surface-2);
+      border: 1px solid var(--dark-border);
+      border-radius: 7px;
+      font-size: 12.5px;
+      line-height: 18px;
+      color: var(--dark-body);
+    }
+
+    .activity-meta {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--dark-meta);
+      margin-bottom: 3px;
+    }
+
+    .activity-meta strong {
+      color: var(--dark-ink);
+      font-weight: 500;
+    }
+
+    /* Meeting Prep Widget */
+    .prep-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--dark-border);
+    }
+
+    .prep-title {
+      font-family: var(--font-serif);
+      font-size: 26px;
+      line-height: 30px;
+      color: var(--dark-ink);
+    }
+
+    .prep-time {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--brass);
+    }
+
+    .prep-lead {
+      font-size: 14px;
+      line-height: 21px;
+      color: var(--dark-ink);
+    }
+
+    .prep-block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .prep-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--brass);
+    }
+
+    .prep-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13.5px;
+      line-height: 20px;
+      color: var(--dark-body);
+    }
+
+    .prep-list li {
+      position: relative;
+      padding-left: 14px;
+    }
+
+    .prep-list li::before {
+      content: "·";
+      position: absolute;
+      left: 2px;
+      color: var(--brass);
+      font-weight: 700;
+    }
+
+    .done-badge {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--green-soft);
+      color: var(--green);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      vertical-align: middle;
+    }
+
+    .template-chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .template-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 13px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      letter-spacing: 0.04em;
+      color: var(--ink-heading);
+    }
+
+    .template-chip.is-active {
+      border-color: var(--brass);
+      background: var(--brass-soft);
+    }
+
+    .template-chip-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--brass);
+    }
+
+    /* Health Dual Widgets */
+    .health-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .focus-pills {
+      display: flex;
+      gap: 6px;
+    }
+
+    .focus-pill {
+      flex: 1;
+      text-align: center;
+      padding: 6px 0;
+      border-radius: 6px;
+      background: var(--dark-surface-2);
+      border: 1px solid var(--dark-border);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--dark-body);
+    }
+
+    .focus-pill.is-active {
+      background: var(--brass-soft);
+      border-color: var(--brass-border);
+      color: var(--brass);
+    }
+
+    .focus-stats {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--dark-body);
+    }
+
+    .focus-stats strong {
+      color: var(--dark-ink);
+      font-weight: 500;
+    }
+
+    .week-chart {
+      margin-top: auto;
+      padding-top: 8px;
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      align-items: end;
+      height: 72px;
+    }
+
+    .week-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      height: 100%;
+      justify-content: flex-end;
+    }
+
+    .week-bar {
+      width: 100%;
+      border-radius: 3px;
+      background: var(--dark-surface-3);
+    }
+
+    .week-bar.is-active { background: var(--brass); }
+
+    .week-day {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--dark-meta);
+    }
+
+    .habit-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .habit-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--dark-body);
+    }
+
+    .habit-row.is-done { color: var(--dark-ink); }
+
+    .habit-check {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      border: 1px solid var(--dark-border-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+
+    .habit-row.is-done .habit-check {
+      background: var(--green-soft);
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .habit-foot {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--dark-border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--brass);
+    }
+
+    /* ==================== YOUR RHYTHM ==================== */
+    .chapter {
+      padding: 120px 0 0;
+    }
+
+    .chapter-head {
+      max-width: 720px;
+    }
+
+    .diagram-canvas {
+      margin-top: 44px;
+      background: var(--bg-panel);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      padding: 40px;
+      position: relative;
+    }
+
+    .rhythm-diagram {
+      position: relative;
+      padding-top: 12px;
+    }
+
+    .rhythm-track {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 20px;
+    }
+
+    .rhythm-track::before {
+      content: "";
+      position: absolute;
+      top: 15px;
+      left: 12px;
+      right: 12px;
+      height: 2px;
+      background: linear-gradient(to right, var(--brass), var(--border));
+      z-index: 0;
+    }
+
+    .r-node {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .r-dot {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid var(--brass);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-heading);
+    }
+
+    .r-card {
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .r-title {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      line-height: 32px;
+      color: var(--ink-heading);
+    }
+
+    .r-duration {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--brass);
+    }
+
+    .r-bar {
+      margin-top: 10px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--rule);
+      overflow: hidden;
+    }
+
+    .r-bar span {
+      display: block;
+      height: 100%;
+      background: var(--ink-heading);
+      border-radius: 999px;
+    }
+
+    .aphorism-line {
+      margin-top: 36px;
+      padding-top: 28px;
+      border-top: 1px solid var(--rule);
+      text-align: center;
+      font-family: var(--font-serif);
+      font-size: 32px;
+      line-height: 40px;
+      letter-spacing: -0.5px;
+      color: var(--ink-heading);
+    }
+
+    /* ==================== GET STARTED ==================== */
+    .start-section {
+      padding: 120px 0 0;
+    }
+
+    .start-box {
+      max-width: 680px;
+    }
+
+    .command-bar {
+      margin-top: 28px;
+      background: var(--bg-cmd);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .command-text {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      color: var(--ink-cmd);
+      padding-left: 6px;
+    }
+
+    .copy-btn {
+      width: 36px;
+      height: 36px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--ink-ui);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color 150ms ease;
+    }
+
+    .copy-btn:hover { border-color: var(--ink-faint); }
+    .copy-btn svg { width: 16px; height: 16px; }
+
+    .start-actions {
+      margin-top: 22px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .start-note {
+      font-size: 13px;
+      color: var(--ink-meta);
+    }
+
+    /* ==================== FOOTER ==================== */
+    .site-footer {
+      margin-top: 140px;
+      border-top: 1px solid var(--rule);
+      padding-top: 36px;
+      overflow: hidden;
+    }
+
+    .footer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .footer-mark { width: 24px; height: 24px; flex-shrink: 0; }
+    .footer-note { font-size: 13px; color: var(--ink-secondary); }
+
+    .footer-link {
+      font-size: 13px;
+      color: var(--ink-heading);
+      text-decoration: none;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1px;
+    }
+
+    .footer-link:hover { border-color: var(--ink-heading); }
+
+    .footer-wordmark-wrap {
+      margin-top: 18px;
+      overflow: hidden;
+      line-height: 0.85;
+    }
+
+    .footer-wordmark {
+      font-family: var(--font-serif);
+      font-weight: 400;
+      font-size: clamp(120px, 18.05vw, 260px);
+      line-height: 0.88;
+      letter-spacing: -0.04em;
+      color: var(--ink-heading);
+      display: block;
+      user-select: none;
+    }
+
+    /* ==================== RESPONSIVE ==================== */
+    @media (max-width: 1120px) {
+      .desktop-groups {
+        grid-template-columns: 1fr 1fr;
+      }
+      .desktop-group:first-child {
+        grid-column: 1 / -1;
+      }
+      .pipeline-strip {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      .pipe-arrow {
+        transform: rotate(90deg);
+        height: 22px;
+      }
+      .feature-grid,
+      .feature-row.is-flipped .feature-grid {
+        grid-template-columns: 1fr;
+        gap: 36px;
+      }
+      .feature-row.is-flipped .feature-copy { order: 1; }
+      .feature-row.is-flipped .feature-visual { order: 2; }
+      .feature-copy { max-width: 600px; }
+    }
+
+    @media (max-width: 960px) {
+      .hero-nav { display: none; }
+      .rhythm-track { grid-template-columns: repeat(2, 1fr); }
+      .rhythm-track::before { display: none; }
+    }
+
+    @media (max-width: 720px) {
+      :root { --margin-side: 20px; }
+      .hero-wrap { height: 560px; }
+      .hero-wordmark-wrap { margin-bottom: 24px; }
+      .hero-wordmark { font-size: clamp(104px, 28vw, 200px); }
+      .section-heading,
+      .dark-band .section-heading { font-size: 36px; line-height: 42px; }
+      .statement-text { font-size: 30px; line-height: 38px; }
+      .flat-desktop { padding: 18px; }
+      .desktop-groups,
+      .desktop-group-today,
+      .health-pair {
+        grid-template-columns: 1fr;
+      }
+      .diagram-canvas { padding: 20px 16px; }
+      .rhythm-track { grid-template-columns: 1fr; }
+      .aphorism-line { font-size: 24px; line-height: 32px; }
+      .feature-row { padding: 68px 0; }
+      .w-card { padding: 18px; }
+    }
+    /* Cards wear the real widget's look: Talos's navy panel, 20px corners, hairline edge, soft shadow. */
+    .w-card {
+      background: rgb(28 31 43);
+      border: 0;
+      border-radius: 20px;
+      color: #eeece6;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 1px 2px rgba(22, 25, 36, 0.2), 0 18px 44px rgba(22, 25, 36, 0.28);
+    }
+    .w-card.is-sticky { background: #f7eebb; color: #33301f; box-shadow: 0 1px 2px rgba(22, 25, 36, 0.12), 0 18px 44px rgba(22, 25, 36, 0.18); }
+
+    /* Pinned annotations: a gutter beside the card, each pin level with the part it explains, a drawn arrow to it. */
+    .feature-visual.has-pins { position: relative; padding-right: 230px; }
+    .feature-row.is-flipped .feature-visual.has-pins { padding-right: 0; padding-left: 230px; }
+    .pin {
+      position: absolute; right: 0; width: 190px;
+      display: flex; align-items: center; gap: 9px;
+      font-size: 13px; line-height: 17px; color: var(--ink-secondary);
+    }
+    .feature-row.is-flipped .pin { right: auto; left: 0; flex-direction: row-reverse; text-align: right; }
+    .pin-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; color: var(--brass); }
+    @media (max-width: 1100px) {
+      .feature-visual.has-pins, .feature-row.is-flipped .feature-visual.has-pins { padding: 0; }
+      .pin, .pin-lines { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HERO -->
+  <header class="hero-wrap">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <div class="hero-top">
+        <a href="#" class="hero-brand">Ta<span class="wordmark-brass">los</span></a>
+        <nav class="hero-nav" aria-label="Primary">
+          <a href="#flow">Flow</a>
+          <a href="#scratch-pad">Scratch pad</a>
+          <a href="#agenda">Agenda</a>
+          <a href="#pulse">Pulse</a>
+          <a href="#meetings">Meetings</a>
+          <a href="#rhythm">Rhythm</a>
+          <a href="features.html">Features</a>
+        </nav>
+        <div class="hero-right">
+          <p class="hero-desc">A personal life operating system for macOS and Claude Code.</p>
+          <div class="hero-cta-wrap">
+            <a href="#flow" class="btn">
+              See how it works
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="8 7 17 7 17 16"></polyline></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-wordmark-wrap">
+        <h1 class="hero-wordmark" aria-label="Talos">Ta<span class="wordmark-brass">los</span></h1>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- STATEMENT + FLATTENED DESKTOP -->
+    <section class="statement-section">
+      <div class="container">
+        <div class="statement-box">
+          <p class="statement-text">
+            Talos is what happens when AI has the right context.<br>
+            It doesn't add noise to your day. <span class="muted">It removes it.</span>
+          </p>
+        </div>
+
+        <div class="flat-desktop" data-stage="1" aria-label="Flattened desktop overview of six Talos widgets">
+          <div class="desktop-groups">
+            <!-- GROUP 1: TODAY (2 columns: Scratch pad, Agenda) -->
+            <div class="desktop-group">
+              <span class="desktop-group-label">Today</span>
+              <div class="desktop-group-today">
+                <!-- Mini Scratch pad -->
+                <div class="mini-card is-sticky">
+                  <div class="mini-head">
+                    <span class="mini-title">Scratch pad</span>
+                  </div>
+                  <div class="mini-heading">Search sync prep</div>
+                  <div class="mini-chip">○ Review Priya's backfill fix · Today</div>
+                  <div class="mini-row">
+                    <strong>Indexing pipeline</strong>
+                    <span style="color:var(--green);font-family:var(--font-mono);font-size:10px;">72% · On track</span>
+                  </div>
+                  <div style="font-size:11px;color:var(--sticky-muted);">Background in <span style="text-decoration:underline;color:#4c2a85;">Search rewrite RFC</span></div>
+                </div>
+
+                <!-- Mini Agenda -->
+                <div class="mini-card">
+                  <div class="mini-head">
+                    <span class="mini-title">Agenda</span>
+                    <span class="mini-badge">2h 48m free</span>
+                  </div>
+                  <div class="mini-row">
+                    <span>Ask Sam to scope nightly load test</span>
+                  </div>
+                  <div class="mini-row">
+                    <strong>1:1 with Priya</strong>
+                    <span style="font-family:var(--font-mono);font-size:10px;color:var(--brass);">10:00 AM</span>
+                  </div>
+                  <div class="mini-row">
+                    <strong>Search sync</strong>
+                    <span style="font-family:var(--font-mono);font-size:10px;color:var(--dark-meta);">1:00 PM</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- GROUP 2: BIGGER PICTURE (Theme, Pulse) -->
+            <div class="desktop-group">
+              <span class="desktop-group-label">Bigger picture</span>
+              <div class="desktop-group-stack">
+                <!-- Mini Theme -->
+                <div class="mini-card">
+                  <div class="mini-head">
+                    <span class="mini-title">2027 Theme</span>
+                    <span class="mini-badge">3 moments</span>
+                  </div>
+                  <div class="mini-heading">Fewer, Deeper</div>
+                </div>
+
+                <!-- Mini Pulse -->
+                <div class="mini-card">
+                  <div class="mini-head">
+                    <span class="mini-title">Pulse</span>
+                    <span class="mini-badge">45%</span>
+                  </div>
+                  <div style="font-weight:500;color:var(--dark-ink);">Make search fast</div>
+                  <div class="mini-bar"><span style="width:45%;"></span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- GROUP 3: HEALTH (Focus, Habits) -->
+            <div class="desktop-group">
+              <span class="desktop-group-label">Health</span>
+              <div class="desktop-group-stack">
+                <!-- Mini Focus -->
+                <div class="mini-card">
+                  <div class="mini-head">
+                    <span class="mini-title">Focus</span>
+                    <span class="mini-badge">1h 10m</span>
+                  </div>
+                  <div class="mini-bars" aria-hidden="true">
+                    <span style="height:40%;"></span>
+                    <span style="height:70%;"></span>
+                    <span style="height:55%;"></span>
+                    <span class="is-active" style="height:90%;"></span>
+                    <span style="height:25%;"></span>
+                  </div>
+                </div>
+
+                <!-- Mini Habits -->
+                <div class="mini-card">
+                  <div class="mini-head">
+                    <span class="mini-title">Habits</span>
+                    <span class="mini-badge">3 / 5</span>
+                  </div>
+                  <div class="mini-habit is-done"><span class="mini-check">✓</span>Move before work</div>
+                  <div class="mini-habit is-done"><span class="mini-check">✓</span>Protein with breakfast</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01. HOW INFORMATION FLOWS (DARK BAND) -->
+    <section id="flow" class="dark-band">
+      <div class="container dark-band-inner">
+        <div class="chapter-head">
+          <span class="eyebrow">01 · Architecture</span>
+          <h2 class="section-heading">How information flows</h2>
+          <p class="chapter-line">Claude does the judgment; scripts do the arithmetic.</p>
+        </div>
+
+        <div class="pipeline-strip" data-stage="1">
+          <div class="pipe-box">
+            <div class="pipe-head">
+              <span class="pipe-title">Sources</span>
+              <span class="pipe-meta">Read-only</span>
+            </div>
+            <div class="pipe-chips">
+              <span class="pipe-chip">Todoist</span>
+              <span class="pipe-chip">Linear</span>
+              <span class="pipe-chip">Calendar</span>
+              <span class="pipe-chip">Granola</span>
+              <span class="pipe-chip">Slack</span>
+              <span class="pipe-chip">Gmail</span>
+            </div>
+          </div>
+
+          <div class="pipe-arrow" aria-hidden="true">
+            <svg width="24" height="20" viewBox="0 0 24 20" fill="none"><line x1="0" y1="10" x2="18" y2="10" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="13 5 18 10 13 15" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+          </div>
+
+          <div class="pipe-box is-core">
+            <div class="pipe-head">
+              <span class="pipe-title">Claude skills</span>
+              <span class="pipe-meta">7:30 am</span>
+            </div>
+            <div class="pipe-chips">
+              <span class="pipe-chip is-mono">/pulse</span>
+              <span class="pipe-chip is-mono">/meeting-prep</span>
+              <span class="pipe-chip is-mono">/action-items</span>
+            </div>
+          </div>
+
+          <div class="pipe-arrow" aria-hidden="true">
+            <svg width="24" height="20" viewBox="0 0 24 20" fill="none"><line x1="0" y1="10" x2="18" y2="10" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="13 5 18 10 13 15" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+          </div>
+
+          <div class="pipe-box">
+            <div class="pipe-head">
+              <span class="pipe-title">Four JSON files</span>
+              <span class="pipe-meta">Local</span>
+            </div>
+            <div class="pipe-chips">
+              <span class="pipe-chip is-mono"><span class="pipe-chip-dot"></span>quarterly-focus.json</span>
+              <span class="pipe-chip is-mono"><span class="pipe-chip-dot"></span>pulse.json</span>
+              <span class="pipe-chip is-mono"><span class="pipe-chip-dot"></span>feed.json</span>
+              <span class="pipe-chip is-mono"><span class="pipe-chip-dot"></span>meeting-prep.json</span>
+            </div>
+          </div>
+
+          <div class="pipe-arrow" aria-hidden="true">
+            <svg width="24" height="20" viewBox="0 0 24 20" fill="none"><line x1="0" y1="10" x2="18" y2="10" stroke="#dcb67e" stroke-width="1.5"></line><polyline points="13 5 18 10 13 15" stroke="#dcb67e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+          </div>
+
+          <div class="pipe-box">
+            <div class="pipe-head">
+              <span class="pipe-title">Widgets</span>
+              <span class="pipe-meta">macOS</span>
+            </div>
+            <div class="pipe-chips">
+              <span class="pipe-chip">Scratch pad</span>
+              <span class="pipe-chip">Agenda</span>
+              <span class="pipe-chip">Theme</span>
+              <span class="pipe-chip">Pulse</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FEATURE ROWS -->
+    <div class="features-wrap">
+      <div class="container">
+
+        <!-- 1. SCRATCH PAD -->
+        <section id="scratch-pad" class="feature-row">
+          <div class="feature-grid">
+            <div class="feature-copy" data-stage="1">
+              <span class="eyebrow">01 · Scratch pad</span>
+              <h2 class="section-heading">Notes that stay <em>live</em>.</h2>
+              <p class="chapter-line">Drop a Todoist task, a Linear project, or an Obsidian note straight into a sticky.</p>
+            </div>
+
+            <div class="feature-visual has-pins" data-stage="2">
+              
+
+              <div class="w-card is-sticky">
+                <div class="sticky-header">
+                  <span class="sticky-title">Search sync prep</span>
+                  <span class="sticky-meta">Scratch pad</span>
+                </div>
+
+                <p class="sticky-note-line">Before the 1:1:</p>
+
+                <button type="button" class="todoist-chip" id="demo-todoist-chip">
+                  <span class="todoist-circle" aria-hidden="true"></span>
+                  <span class="todoist-text">Review Priya's backfill fix</span>
+                  <span class="todoist-due">· Today</span>
+                </button>
+
+                <div class="linear-embed">
+                  <div class="linear-top">
+                    <span class="linear-name">Indexing pipeline</span>
+                    <div class="linear-pills">
+                      <span class="pill-status">In Progress · 72%</span>
+                      <span class="pill-health">On track</span>
+                    </div>
+                  </div>
+                  <div class="linear-meta">
+                    <span>Due Mon, Mar 15</span>
+                    <span>·</span>
+                    <span>23h ago</span>
+                  </div>
+                  <p class="linear-update">Seven of ten large tenants now read from the new index. p95 dropped from 410 ms to 240 ms.</p>
+                </div>
+
+                <p class="sticky-note-line">
+                  Background in <span class="obsidian-link">Search rewrite RFC</span>
+                </p>
+              </div>
+
+              
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".todoist-chip" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Todoist task: check it off here</span></div><div class="pin" data-target=".linear-embed" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg></span><span>Linear project: live health</span></div><div class="pin" data-target=".obsidian-link" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></span><span>Obsidian note</span></div></div>
+          </div>
+        </section>
+
+        <!-- 2. AGENDA -->
+        <section id="agenda" class="feature-row is-flipped">
+          <div class="feature-grid">
+            <div class="feature-copy" data-stage="1">
+              <span class="eyebrow">02 · Agenda</span>
+              <h2 class="section-heading">Your day, with Claude's <em>suggestions</em>.</h2>
+              <p class="chapter-line">Follow-ups extracted from meetings and Slack sit next to your tasks and calendar.</p>
+            </div>
+
+            <div class="feature-visual has-pins" data-stage="2">
+              
+
+              <div class="w-card">
+                <div class="w-tabs">
+                  <div class="w-tab-list" role="tablist">
+                    <button type="button" class="w-tab is-active" role="tab" aria-selected="true">Today</button>
+                    <button type="button" class="w-tab" role="tab" aria-selected="false">This week</button>
+                  </div>
+                  <span class="agenda-time">2h 48m free</span>
+                </div>
+
+                <div class="w-section-label">
+                  <span>Suggested (2)</span>
+                </div>
+
+                <div class="agenda-list">
+                  <div class="suggested-item">
+                    <div class="suggested-main">Ask Sam to scope the nightly load test</div>
+                    <div class="suggested-foot">
+                      <span class="suggested-src">Eng planning · Friday</span>
+                      <div class="action-btns">
+                        <button type="button" class="act-btn">Edit</button>
+                        <button type="button" class="act-btn is-primary">Add</button>
+                        <button type="button" class="act-btn">Done</button>
+                        <button type="button" class="act-btn">Dismiss</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="suggested-item">
+                    <div class="suggested-main">Send Jordan the events schema proposal</div>
+                    <div class="suggested-foot">
+                      <span class="suggested-src">Ranking v2 review</span>
+                      <div class="action-btns">
+                        <button type="button" class="act-btn">Edit</button>
+                        <button type="button" class="act-btn is-primary">Add</button>
+                        <button type="button" class="act-btn">Done</button>
+                        <button type="button" class="act-btn">Dismiss</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="w-section-label is-muted">
+                  <span>Today · 2h 48m free</span>
+                </div>
+
+                <div class="agenda-list">
+                  <div class="agenda-row">
+                    <div class="agenda-row-left">
+                      <span class="agenda-box" aria-hidden="true"></span>
+                      <span>Review Priya's backfill fix</span>
+                    </div>
+                  </div>
+                  <div class="agenda-row">
+                    <div class="agenda-row-left">
+                      <span class="agenda-box" aria-hidden="true"></span>
+                      <span>Draft the events-column ticket for Ranking v2</span>
+                    </div>
+                  </div>
+                  <div class="agenda-row">
+                    <div class="agenda-row-left">
+                      <span class="agenda-event-dot" aria-hidden="true"></span>
+                      <span>1:1 with Priya</span>
+                      <span class="prep-pill">Prep</span>
+                    </div>
+                    <span class="agenda-time">10:00 AM</span>
+                  </div>
+                  <div class="agenda-row">
+                    <div class="agenda-row-left">
+                      <span class="agenda-event-dot" aria-hidden="true"></span>
+                      <span>Search sync</span>
+                    </div>
+                    <span class="agenda-time">1:00 PM</span>
+                  </div>
+                </div>
+              </div>
+
+              
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".suggested-item" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"></path></svg></span><span>Suggested from your meetings and Slack</span></div><div class="pin" data-target=".suggested-item" data-n="1"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Add, Done or Dismiss</span></div><div class="pin" data-target=".agenda-event-dot" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></span><span>Meetings with prep</span></div></div>
+          </div>
+        </section>
+
+        <!-- 3. THEME -->
+        <section id="theme" class="feature-row">
+          <div class="feature-grid">
+            <div class="feature-copy" data-stage="1">
+              <span class="eyebrow">03 · Theme</span>
+              <h2 class="section-heading">The year, in <em>one</em> line.</h2>
+              <p class="chapter-line">Your annual compass stays visible beside the week's work.</p>
+            </div>
+
+            <div class="feature-visual has-pins" data-stage="2">
+              <div class="w-card theme-card">
+                <span class="theme-kicker">2027 Theme</span>
+                <div class="theme-title">Fewer, Deeper</div>
+                <p class="theme-body">Most weeks have one thing I'm proud of, and I can name it on Friday without checking my calendar.</p>
+                <div class="theme-foot">
+                  <span>Theme moments</span> · 3 · latest Feb 14
+                </div>
+              </div>
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".theme-title" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polygon points="16 8 13.5 13.5 8 16 10.5 10.5"></polygon></svg></span><span>From your year plan</span></div><div class="pin" data-target=".theme-foot" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg></span><span>Theme moments from the pulse</span></div></div>
+          </div>
+        </section>
+
+        <!-- 4. PULSE -->
+        <section id="pulse" class="feature-row is-flipped">
+          <div class="feature-grid">
+            <div class="feature-copy" data-stage="1">
+              <span class="eyebrow">04 · Pulse</span>
+              <h2 class="section-heading">Evidence moves the <em>ladder</em>.</h2>
+              <p class="chapter-line">Facts, never advice.</p>
+            </div>
+
+            <div class="feature-visual has-pins" data-stage="2">
+              
+
+              <div class="w-card">
+                <div class="pulse-goal-head">
+                  <span class="pulse-goal-name">Make search fast</span>
+                  <span class="pulse-pct">45%</span>
+                </div>
+                <div class="pulse-bar" aria-label="45% progress"><span></span></div>
+
+                <p class="pulse-summary">The new index serves 7 of 10 large tenants and p95 is down to 240 ms. Load tests still have no owner, so the regression guard is the open risk.</p>
+
+                <table class="pulse-table">
+                  <thead>
+                    <tr>
+                      <th>Project</th>
+                      <th>Target</th>
+                      <th>Updated</th>
+                      <th>Progress</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Indexing pipeline</td>
+                      <td>Mar 15</td>
+                      <td>Feb 17</td>
+                      <td>75%</td>
+                    </tr>
+                    <tr>
+                      <td>Ranking v2</td>
+                      <td>Mar 28</td>
+                      <td>Feb 12</td>
+                      <td>50%</td>
+                    </tr>
+                    <tr>
+                      <td>Search load tests</td>
+                      <td>—</td>
+                      <td>—</td>
+                      <td>10%</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div class="w-section-label is-muted">Latest activity</div>
+                <div class="activity-list">
+                  <div class="activity-item">
+                    <div class="activity-meta"><strong>Indexing pipeline</strong> · Linear · Feb 17</div>
+                    Seven of ten large tenants now read from the new index
+                  </div>
+                  <div class="activity-item">
+                    <div class="activity-meta"><strong>Search sync</strong> · Meeting · Feb 16</div>
+                    Agreed to ship the first ranking change behind a flag
+                  </div>
+                  <div class="activity-item">
+                    <div class="activity-meta"><strong>#search-indexing</strong> · Slack · Feb 15</div>
+                    Backfill for tenant 8 hit a mapping error
+                  </div>
+                </div>
+              </div>
+
+              
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".pulse-bar" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="21"></line><line x1="18" y1="3" x2="18" y2="21"></line><line x1="6" y1="8" x2="18" y2="8"></line><line x1="6" y1="13" x2="18" y2="13"></line><line x1="6" y1="18" x2="18" y2="18"></line></svg></span><span>Progress from a fixed ladder</span></div><div class="pin" data-target=".pulse-table" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect></svg></span><span>Projects from Linear</span></div><div class="pin" data-target=".activity-list" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></span><span>Every claim dated and linked</span></div></div>
+          </div>
+        </section>
+
+        <!-- 5. MEETING PREP -->
+        <section id="meetings" class="feature-row">
+          <div class="feature-grid">
+            <div class="feature-copy" data-stage="1">
+              <span class="eyebrow">05 · Meeting prep</span>
+              <h2 class="section-heading">Walk in <em>knowing</em>.</h2>
+              <p class="chapter-line">Every calendar event gets a short brief built from your last meeting, Linear, and Slack.</p>
+            </div>
+
+            <div class="feature-visual has-pins" data-stage="2">
+              <div class="w-card">
+                <div class="prep-head">
+                  <span class="prep-title">1:1 with Priya</span>
+                  <span class="prep-time">10:00–10:30 AM</span>
+                </div>
+
+                <p class="prep-lead">Indexing is ahead of plan. Make sure the last three backfills have what they need.</p>
+
+                <div class="prep-block">
+                  <span class="prep-label">Last time</span>
+                  <ul class="prep-list">
+                    <li>Priya wanted a second reviewer for the backfill scripts. You said you'd ask Sam. <span class="done-badge">DONE</span></li>
+                  </ul>
+                </div>
+
+                <div class="prep-block">
+                  <span class="prep-label">Know</span>
+                  <ul class="prep-list">
+                    <li>7 of 10 large tenants on the new index; p95 240 ms.</li>
+                    <li>Tenant 8 backfill hit a mapping error on Feb 15. Fix is in review.</li>
+                  </ul>
+                </div>
+
+                <div class="prep-block">
+                  <span class="prep-label">Ask</span>
+                  <ul class="prep-list">
+                    <li>Is Mar 15 still realistic for turning the old index off?</li>
+                    <li>Would she own load tests, or should it go to Sam?</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div class="template-chips-row" aria-label="Meeting prep templates">
+                <span class="template-chip is-active"><span class="template-chip-dot"></span>1:1</span>
+                <span class="template-chip">Recurring</span>
+                <span class="template-chip">External</span>
+                <span class="template-chip">One-off</span>
+              </div>
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".prep-block" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg></span><span>What you promised last time</span></div><div class="pin" data-target=".prep-block" data-n="1"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16"></line><line x1="12" y1="8" x2="12" y2="8"></line></svg></span><span>What changed since</span></div><div class="pin" data-target=".prep-block" data-n="2"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5"></path><line x1="12" y1="17" x2="12" y2="17"></line></svg></span><span>What to ask</span></div></div>
+          </div>
+        </section>
+
+        <!-- 6. HEALTH -->
+        <section id="health" class="feature-row is-flipped">
+          <div class="feature-grid">
+            <div class="feature-copy" data-stage="1">
+              <span class="eyebrow">06 · Health</span>
+              <h2 class="section-heading">Habits and focus, <em>next</em> to the work.</h2>
+              <p class="chapter-line">A quiet timer and five daily checks, sitting in the same corner of your desktop.</p>
+            </div>
+
+            <div class="feature-visual has-pins" data-stage="2">
+              <div class="health-pair">
+                <!-- Focus Widget -->
+                <div class="w-card">
+                  <div class="w-section-label">Focus</div>
+                  <div class="focus-pills">
+                    <span class="focus-pill">15m</span>
+                    <span class="focus-pill is-active">25m</span>
+                    <span class="focus-pill">45m</span>
+                    <span class="focus-pill">60m</span>
+                  </div>
+                  <div class="focus-stats">
+                    <div>Today <strong>1h 10m</strong> · 2 sessions</div>
+                    <div>This week <strong>4h 5m</strong> · 6 sessions</div>
+                  </div>
+                  <div class="week-chart" aria-label="Weekly focus sessions chart">
+                    <div class="week-col"><div class="week-bar" style="height:36%;"></div><span class="week-day">M</span></div>
+                    <div class="week-col"><div class="week-bar" style="height:68%;"></div><span class="week-day">T</span></div>
+                    <div class="week-col"><div class="week-bar" style="height:52%;"></div><span class="week-day">W</span></div>
+                    <div class="week-col"><div class="week-bar is-active" style="height:84%;"></div><span class="week-day">T</span></div>
+                    <div class="week-col"><div class="week-bar" style="height:20%;"></div><span class="week-day">F</span></div>
+                    <div class="week-col"><div class="week-bar" style="height:10%;"></div><span class="week-day">S</span></div>
+                    <div class="week-col"><div class="week-bar" style="height:10%;"></div><span class="week-day">S</span></div>
+                  </div>
+                </div>
+
+                <!-- Habits Widget -->
+                <div class="w-card">
+                  <div class="w-section-label">Habits · Today</div>
+                  <div class="habit-list">
+                    <div class="habit-row is-done"><span class="habit-check">✓</span>Move before work</div>
+                    <div class="habit-row is-done"><span class="habit-check">✓</span>Protein with breakfast</div>
+                    <div class="habit-row is-done"><span class="habit-check">✓</span>Read 20 minutes</div>
+                    <div class="habit-row"><span class="habit-check"></span>Screens off at 9:30</div>
+                    <div class="habit-row"><span class="habit-check"></span>Walk after lunch</div>
+                  </div>
+                  <div class="habit-foot">3 of 5 done</div>
+                </div>
+              </div>
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".focus-pill" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><line x1="12" y1="13" x2="12" y2="9"></line><line x1="9" y1="2" x2="15" y2="2"></line></svg></span><span>One-tap focus timer</span></div></div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- YOUR RHYTHM -->
+    <section id="rhythm" class="chapter">
+      <div class="container">
+        <div class="chapter-head">
+          <span class="eyebrow">Your rhythm</span>
+          <h2 class="section-heading">A quiet <em>cadence</em></h2>
+        </div>
+
+        <div class="diagram-canvas">
+          <div class="rhythm-diagram">
+            <div class="rhythm-track">
+              <div class="r-node" data-stage="1">
+                <div class="r-dot">D</div>
+                <div class="r-card">
+                  <div class="r-title">Daily</div>
+                  <div class="r-duration">1 minute</div>
+                  <div class="r-bar"><span style="width:14%;"></span></div>
+                </div>
+              </div>
+
+              <div class="r-node" data-stage="2">
+                <div class="r-dot">W</div>
+                <div class="r-card">
+                  <div class="r-title">Mondays</div>
+                  <div class="r-duration">10 minutes</div>
+                  <div class="r-bar"><span style="width:36%;"></span></div>
+                </div>
+              </div>
+
+              <div class="r-node" data-stage="3">
+                <div class="r-dot">M</div>
+                <div class="r-card">
+                  <div class="r-title">Monthly</div>
+                  <div class="r-duration">Refresh</div>
+                  <div class="r-bar"><span style="width:66%;"></span></div>
+                </div>
+              </div>
+
+              <div class="r-node" data-stage="4">
+                <div class="r-dot">Q</div>
+                <div class="r-card">
+                  <div class="r-title">Quarterly</div>
+                  <div class="r-duration">Rollover</div>
+                  <div class="r-bar"><span style="width:100%;"></span></div>
+                </div>
+              </div>
+            </div>
+
+            <p class="aphorism-line" data-stage="5">
+              “The pulse is the mirror. The priorities are the commitment. <code class="inline-code">year.md</code> is the compass.”
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- GET STARTED -->
+    <section id="get-started" class="start-section">
+      <div class="container">
+        <div class="start-box" data-stage="1">
+          <span class="eyebrow">Get started</span>
+          <h2 class="section-heading">Run <code class="inline-code" style="font-size:0.75em;vertical-align:middle;">/setup</code> in Claude Code</h2>
+          <p class="chapter-line">A 30-minute interview that writes your year and quarter plans, creates the Todoist projects, and installs the skills.</p>
+
+          <div class="command-bar">
+            <code class="command-text">/setup</code>
+            <button type="button" class="copy-btn" id="copy-cmd-btn" aria-label="Copy /setup command">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="start-actions">
+            <a href="features.html" class="btn">
+              Explore all features
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="8 7 17 7 17 16"></polyline></svg>
+            </a>
+            <span class="start-note" id="copy-status">Personal project · Local files</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-row">
+        <div class="footer-left">
+          <svg class="footer-mark" viewBox="0 0 28 28" aria-label="Talos mark">
+            <circle cx="14" cy="14" r="13" fill="#080808"></circle>
+            <ellipse cx="14" cy="14" rx="4.5" ry="13.5" fill="#ffffff"></ellipse>
+          </svg>
+          <span class="footer-note">Talos — A personal life operating system.</span>
+        </div>
+        <a href="features.html" class="footer-link">Features →</a>
+      </div>
+
+      <div class="footer-wordmark-wrap">
+        <div class="footer-wordmark" aria-label="Talos">Ta<span class="wordmark-brass">los</span></div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      // Staggered scroll-stage reveal
+      var stages = document.querySelectorAll('[data-stage]');
+      if ('IntersectionObserver' in window) {
+        var io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              var el = entry.target;
+              var step = parseInt(el.getAttribute('data-stage'), 10) || 1;
+              el.style.transitionDelay = ((step - 1) * 90) + 'ms';
+              el.classList.add('is-visible');
+              io.unobserve(el);
+            }
+          });
+        }, { threshold: 0.1, rootMargin: '0px 0px -30px 0px' });
+
+        stages.forEach(function (el) { io.observe(el); });
+      } else {
+        stages.forEach(function (el) { el.classList.add('is-visible'); });
+      }
+
+      // Interactive Todoist chip in Scratch pad
+      var todoChip = document.getElementById('demo-todoist-chip');
+      if (todoChip) {
+        todoChip.addEventListener('click', function () {
+          var checked = todoChip.classList.toggle('is-checked');
+          var circle = todoChip.querySelector('.todoist-circle');
+          if (circle) circle.textContent = checked ? '✓' : '';
+        });
+      }
+
+      // Copy /setup command
+      var copyBtn = document.getElementById('copy-cmd-btn');
+      var copyStatus = document.getElementById('copy-status');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText('/setup').then(function () {
+              if (copyStatus) {
+                var orig = copyStatus.textContent;
+                copyStatus.textContent = 'Copied "/setup" to clipboard.';
+                setTimeout(function () { copyStatus.textContent = orig; }, 2200);
+              }
+            }).catch(function () {});
+          }
+        });
+      }
+    })();
+  </script>
+  <script>
+    // Place each pin level with its target and draw a curved arrow from the pin to the target's edge.
+    (function () {
+      var NS = 'http://www.w3.org/2000/svg';
+      function layout() {
+        document.querySelectorAll('.feature-visual.has-pins').forEach(function (vis) {
+          var svg = vis.querySelector('.pin-lines');
+          svg.innerHTML = '';
+          var box = vis.getBoundingClientRect();
+          if (getComputedStyle(svg).display === 'none') return;
+          var flipped = !!vis.closest('.is-flipped');
+          var defs = document.createElementNS(NS, 'defs');
+          defs.innerHTML = '<marker id="ah-' + Math.random().toString(36).slice(2) + '" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.5 L7 4 L0 7.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></marker>';
+          svg.appendChild(defs);
+          var markerId = defs.firstChild.id;
+          var lastBottom = -Infinity;
+          vis.querySelectorAll('.pin').forEach(function (pin) {
+            var t = vis.querySelectorAll(pin.getAttribute('data-target'))[Number(pin.getAttribute('data-n'))];
+            if (!t) return;
+            var r = t.getBoundingClientRect();
+            var ty = r.top + r.height / 2 - box.top;
+            var top = Math.max(ty - pin.offsetHeight / 2, lastBottom + 14);
+            pin.style.top = top + 'px';
+            lastBottom = top + pin.offsetHeight;
+            var py = top + pin.offsetHeight / 2;
+            var p = pin.getBoundingClientRect();
+            var x1 = (flipped ? p.right : p.left) - box.left + (flipped ? 10 : -10);
+            var x2 = (flipped ? r.left : r.right) - box.left + (flipped ? -8 : 8);
+            var mid = (x1 + x2) / 2;
+            var path = document.createElementNS(NS, 'path');
+            path.setAttribute('d', 'M' + x1 + ' ' + py + ' C' + mid + ' ' + py + ', ' + mid + ' ' + ty + ', ' + x2 + ' ' + ty);
+            path.setAttribute('fill', 'none');
+            path.setAttribute('stroke', 'currentColor');
+            path.setAttribute('stroke-width', '1.3');
+            path.setAttribute('stroke-linecap', 'round');
+            path.setAttribute('marker-end', 'url(#' + markerId + ')');
+            svg.appendChild(path);
+          });
+        });
+      }
+      window.addEventListener('load', layout);
+      window.addEventListener('resize', layout);
+      if (document.fonts) document.fonts.ready.then(layout);
+    })();
+  </script>
+</body>
+</html>
