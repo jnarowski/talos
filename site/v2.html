@@ -972,6 +972,32 @@
       .rhythm-track { grid-template-columns: 1fr; }
       .aphorism-line { font-size: 24px; line-height: 32px; }
     }
+    /* Spotlight: the active region stays sharp, the rest of the screenshot blurs and dims. */
+    .spot-veil {
+      position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+      backdrop-filter: blur(3px) brightness(0.5) saturate(0.7); -webkit-backdrop-filter: blur(3px) brightness(0.5) saturate(0.7);
+      transition: clip-path 600ms var(--ease-out-soft, ease);
+    }
+    .spot-ring {
+      position: absolute; pointer-events: none; border-radius: 10px;
+      border: 1.5px solid var(--brass); box-shadow: 0 0 0 4px rgba(220, 182, 126, 0.14), 0 0 32px rgba(220, 182, 126, 0.18);
+      transition: left 600ms var(--ease-out-soft, ease), top 600ms var(--ease-out-soft, ease), width 600ms var(--ease-out-soft, ease), height 600ms var(--ease-out-soft, ease);
+    }
+    .spot-dot {
+      position: absolute; z-index: 3; transform: translate(-50%, -50%); border: 0; cursor: pointer; padding: 0;
+      opacity: 0.55; transition: opacity 300ms, transform 300ms;
+    }
+    .spot-dot.is-active { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+    .spot-legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 14px; }
+    .spot-item {
+      background: none; border: 0; padding: 4px 0; cursor: pointer; font: inherit; text-align: left;
+      opacity: 0.5; transition: opacity 300ms;
+    }
+    .spot-item.is-active { opacity: 1; }
+    .spot-item:hover { opacity: 0.85; }
+    @media (prefers-reduced-motion: reduce) {
+      .spot-veil, .spot-ring, .spot-dot, .spot-item { transition: none; }
+    }
     .shot-slot.has-shot { border-style: solid; background: #0f0f13; }
     .shot-slot.has-shot > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
   </style>
@@ -1026,7 +1052,7 @@
               <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
               <span>macOS Desktop</span>
             </div>
-            <div class="shot-slot has-shot shot-ratio-16x9" aria-label="16:9 desktop screenshot slot">
+            <div  class="shot-slot has-shot shot-ratio-16x9" aria-label="16:9 desktop screenshot slot">
 <img src="shots/desktop.jpg" alt="A Talos desktop: scratch pad, agenda, theme, pulse, focus and habits" loading="lazy">
             </div>
           </div>
@@ -1104,36 +1130,17 @@
             <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
             <span>macOS Desktop · Live widget bindings</span>
           </div>
-          <div class="shot-slot has-shot shot-ratio-16x9" aria-label="16:9 desktop screenshot with widget data callouts">
+          <div  data-spots="[[2.9,6.4,22,85.1],[26.7,14.6,26.3,22.2],[54.9,6.4,21.2,42.8],[54.9,52.5,21.2,39],[77.9,40.9,19.1,50.6]]" class="shot-slot has-shot shot-ratio-16x9" aria-label="16:9 desktop screenshot with widget data callouts">
 <img src="shots/desktop.jpg" alt="A Talos desktop with each widget's data source marked" loading="lazy">
-
-            <div class="callout is-left" style="top: 55.4%; left: 74.6%;">
-              <span class="callout-dot">1</span>
-              <span class="callout-label">Pulse reads <span class="dark-code">feed.json</span></span>
-            </div>
-
-            <div class="callout is-left" style="top: 9.3%; left: 74.6%;">
-              <span class="callout-dot">2</span>
-              <span class="callout-label">Theme reads <span class="dark-code">quarterly-focus.json</span></span>
-            </div>
-
-            <div class="callout is-left" style="top: 9.3%; left: 51.8%;">
-              <span class="callout-dot">3</span>
-              <span class="callout-label">Agenda shows suggested tasks from Todoist</span>
-            </div>
-
-            <div class="callout is-left" style="top: 43.6%; left: 95.7%;">
-              <span class="callout-dot">4</span>
-              <span class="callout-label">Habits from HabitHerd</span>
-            </div>
+<div class="spot-veil" aria-hidden="true"></div><div class="spot-ring" aria-hidden="true"></div>
+<button type="button" class="spot-dot callout-dot" style="left: 2.9%; top: 6.4%;" data-i="0" aria-label="1">1</button>
+<button type="button" class="spot-dot callout-dot" style="left: 26.7%; top: 14.6%;" data-i="1" aria-label="2">2</button>
+<button type="button" class="spot-dot callout-dot" style="left: 54.9%; top: 6.4%;" data-i="2" aria-label="3">3</button>
+<button type="button" class="spot-dot callout-dot" style="left: 54.9%; top: 52.5%;" data-i="3" aria-label="4">4</button>
+<button type="button" class="spot-dot callout-dot" style="left: 77.9%; top: 40.9%;" data-i="4" aria-label="5">5</button>
           </div>
+<div class="spot-legend"><button type="button" class="spot-item callout-legend-item" data-i="0"><span class="callout-legend-num">1</span><span>Notes embed live Todoist tasks and Linear projects</span></button><button type="button" class="spot-item callout-legend-item" data-i="1"><span class="callout-legend-num">2</span><span>Agenda shows suggested tasks from Todoist</span></button><button type="button" class="spot-item callout-legend-item" data-i="2"><span class="callout-legend-num">3</span><span>Theme reads <span class="dark-code">quarterly-focus.json</span></span></button><button type="button" class="spot-item callout-legend-item" data-i="3"><span class="callout-legend-num">4</span><span>Pulse reads <span class="dark-code">feed.json</span></span></button><button type="button" class="spot-item callout-legend-item" data-i="4"><span class="callout-legend-num">5</span><span>Habits from HabitHerd</span></button></div>
 
-          <div class="callout-legend">
-            <div class="callout-legend-item"><span class="callout-legend-num">1</span><span>Pulse reads <span class="dark-code">feed.json</span></span></div>
-            <div class="callout-legend-item"><span class="callout-legend-num">2</span><span>Theme reads <span class="dark-code">quarterly-focus.json</span></span></div>
-            <div class="callout-legend-item"><span class="callout-legend-num">3</span><span>Agenda shows suggested tasks from Todoist</span></div>
-            <div class="callout-legend-item"><span class="callout-legend-num">4</span><span>Habits from HabitHerd</span></div>
-          </div>
         </div>
       </div>
     </section>
@@ -1156,7 +1163,7 @@
                 <div class="cascade-step-label">Year: Fewer, Deeper</div>
               </div>
               <div class="shot-frame">
-                <div class="shot-slot has-shot shot-ratio-4x5" aria-label="4:5 Theme widget screenshot slot">
+                <div  class="shot-slot has-shot shot-ratio-4x5" aria-label="4:5 Theme widget screenshot slot">
 <img src="shots/c-theme.jpg" alt="Theme widget: Fewer, Deeper" loading="lazy">
                 </div>
               </div>
@@ -1173,7 +1180,7 @@
                 <div class="cascade-step-label">Quarter: Make search fast, 45%</div>
               </div>
               <div class="shot-frame">
-                <div class="shot-slot has-shot shot-ratio-4x3" aria-label="4:3 Pulse widget screenshot slot">
+                <div  class="shot-slot has-shot shot-ratio-4x3" aria-label="4:3 Pulse widget screenshot slot">
 <img src="shots/card-pulse.jpg" alt="Pulse widget: Make search fast at 45%" loading="lazy">
                 </div>
               </div>
@@ -1190,17 +1197,12 @@
                 <div class="cascade-step-label">Today: Ask Sam to scope the nightly load test</div>
               </div>
               <div class="shot-frame">
-                <div class="shot-slot has-shot shot-ratio-4x3" aria-label="4:3 Agenda widget screenshot slot">
+                <div  data-spots="[[11.5,25.6,77,30.3]]" class="shot-slot has-shot shot-ratio-4x3" aria-label="4:3 Agenda widget screenshot slot">
 <img src="shots/card-agenda.jpg" alt="Agenda widget with two suggested tasks" loading="lazy">
-
-                  <div class="callout is-left" style="top: 28.5%; left: 85%;">
-                    <span class="callout-dot">1</span>
-                    <span class="callout-label">Add · Done · Dismiss</span>
-                  </div>
+<div class="spot-veil" aria-hidden="true"></div><div class="spot-ring" aria-hidden="true"></div>
+<button type="button" class="spot-dot callout-dot" style="left: 11.5%; top: 25.6%;" data-i="0" aria-label="1">1</button>
                 </div>
-                <div class="callout-legend">
-                  <div class="callout-legend-item"><span class="callout-legend-num">1</span><span>Add / Done / Dismiss</span></div>
-                </div>
+<div class="spot-legend"><button type="button" class="spot-item callout-legend-item" data-i="0"><span class="callout-legend-num">1</span><span>Add · Done · Dismiss</span></button></div>
               </div>
             </div>
           </div>
@@ -1224,36 +1226,16 @@
                 <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
                 <span>Pulse widget · Goal panel open</span>
               </div>
-              <div class="shot-slot has-shot shot-ratio-1x1" aria-label="1:1 Pulse widget screenshot slot">
+              <div  data-spots="[[43.4,4.4,52.5,6.3],[43.4,18.5,52.5,12],[43.4,35.6,52.5,30.6],[4.1,35,36.8,30]]" class="shot-slot has-shot shot-ratio-1x1" aria-label="1:1 Pulse widget screenshot slot">
 <img src="shots/c-pulse.jpg" alt="Pulse widget with the Make search fast panel open" loading="lazy">
-
-                <div class="callout is-left" style="top: 6.5%; left: 93%;">
-                  <span class="callout-dot">1</span>
-                  <span class="callout-label">Progress from a fixed ladder</span>
-                </div>
-
-                <div class="callout is-left" style="top: 24%; left: 43.5%;">
-                  <span class="callout-dot">2</span>
-                  <span class="callout-label">Projects from Linear</span>
-                </div>
-
-                <div class="callout is-left" style="top: 86%; left: 43.5%;">
-                  <span class="callout-dot">3</span>
-                  <span class="callout-label">Dated evidence, linked to its source</span>
-                </div>
-
-                <div class="callout is-left" style="top: 40.2%; left: 38%;">
-                  <span class="callout-dot">4</span>
-                  <span class="callout-label">Read state</span>
-                </div>
+<div class="spot-veil" aria-hidden="true"></div><div class="spot-ring" aria-hidden="true"></div>
+<button type="button" class="spot-dot callout-dot" style="left: 43.4%; top: 4.4%;" data-i="0" aria-label="1">1</button>
+<button type="button" class="spot-dot callout-dot" style="left: 43.4%; top: 18.5%;" data-i="1" aria-label="2">2</button>
+<button type="button" class="spot-dot callout-dot" style="left: 43.4%; top: 35.6%;" data-i="2" aria-label="3">3</button>
+<button type="button" class="spot-dot callout-dot" style="left: 4.1%; top: 35%;" data-i="3" aria-label="4">4</button>
               </div>
+<div class="spot-legend"><button type="button" class="spot-item callout-legend-item" data-i="0"><span class="callout-legend-num">1</span><span>Progress from a fixed ladder</span></button><button type="button" class="spot-item callout-legend-item" data-i="1"><span class="callout-legend-num">2</span><span>Projects from Linear</span></button><button type="button" class="spot-item callout-legend-item" data-i="2"><span class="callout-legend-num">3</span><span>Dated evidence, linked to its source</span></button><button type="button" class="spot-item callout-legend-item" data-i="3"><span class="callout-legend-num">4</span><span>Read state</span></button></div>
 
-              <div class="callout-legend">
-                <div class="callout-legend-item"><span class="callout-legend-num">1</span><span>Progress from a fixed ladder</span></div>
-                <div class="callout-legend-item"><span class="callout-legend-num">2</span><span>Projects from Linear</span></div>
-                <div class="callout-legend-item"><span class="callout-legend-num">3</span><span>Dated evidence, linked to its source</span></div>
-                <div class="callout-legend-item"><span class="callout-legend-num">4</span><span>Read state</span></div>
-              </div>
             </div>
           </div>
         </div>
@@ -1276,30 +1258,15 @@
                 <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
                 <span>Agenda widget · 1:1 prep open</span>
               </div>
-              <div class="shot-slot has-shot shot-ratio-11x10" aria-label="11:10 Agenda meeting prep screenshot slot">
+              <div  data-spots="[[46,29,45.2,6.6],[46,36.3,45.2,6.9],[46,43.8,45.2,6.8]]" class="shot-slot has-shot shot-ratio-11x10" aria-label="11:10 Agenda meeting prep screenshot slot">
 <img src="shots/agenda-prep.jpg" alt="Agenda widget with the prep for a 1:1 open" loading="lazy">
-
-                <div class="callout is-left" style="top: 30%; left: 46%;">
-                  <span class="callout-dot">1</span>
-                  <span class="callout-label">Last time</span>
-                </div>
-
-                <div class="callout is-left" style="top: 37%; left: 46%;">
-                  <span class="callout-dot">2</span>
-                  <span class="callout-label">Know</span>
-                </div>
-
-                <div class="callout is-left" style="top: 44.5%; left: 46%;">
-                  <span class="callout-dot">3</span>
-                  <span class="callout-label">Ask</span>
-                </div>
+<div class="spot-veil" aria-hidden="true"></div><div class="spot-ring" aria-hidden="true"></div>
+<button type="button" class="spot-dot callout-dot" style="left: 46%; top: 29%;" data-i="0" aria-label="1">1</button>
+<button type="button" class="spot-dot callout-dot" style="left: 46%; top: 36.3%;" data-i="1" aria-label="2">2</button>
+<button type="button" class="spot-dot callout-dot" style="left: 46%; top: 43.8%;" data-i="2" aria-label="3">3</button>
               </div>
+<div class="spot-legend"><button type="button" class="spot-item callout-legend-item" data-i="0"><span class="callout-legend-num">1</span><span>Last time</span></button><button type="button" class="spot-item callout-legend-item" data-i="1"><span class="callout-legend-num">2</span><span>Know</span></button><button type="button" class="spot-item callout-legend-item" data-i="2"><span class="callout-legend-num">3</span><span>Ask</span></button></div>
 
-              <div class="callout-legend">
-                <div class="callout-legend-item"><span class="callout-legend-num">1</span><span>Last time</span></div>
-                <div class="callout-legend-item"><span class="callout-legend-num">2</span><span>Know</span></div>
-                <div class="callout-legend-item"><span class="callout-legend-num">3</span><span>Ask</span></div>
-              </div>
             </div>
 
             <div class="template-chips-row" aria-label="Meeting prep templates">
@@ -1457,6 +1424,44 @@
           }
         });
       }
+    })();
+  </script>
+  <script>
+    // Spotlights: one region at a time. Cycles while on screen (not with reduced motion); hover or click picks one.
+    (function () {
+      var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.querySelectorAll('.shot-slot[data-spots]').forEach(function (slot) {
+        var spots = JSON.parse(slot.getAttribute('data-spots'));
+        var veil = slot.querySelector('.spot-veil');
+        var ring = slot.querySelector('.spot-ring');
+        var legend = slot.nextElementSibling;
+        var controls = [].slice.call(slot.querySelectorAll('[data-i]')).concat([].slice.call(legend.querySelectorAll('[data-i]')));
+        var active = 0, timer = null, visible = false, held = false;
+        function show(i) {
+          active = i;
+          var r = spots[i], x1 = r[0], y1 = r[1], x2 = r[0] + r[2], y2 = r[1] + r[3];
+          veil.style.clipPath = 'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ' +
+            x1 + '% ' + y1 + '%, ' + x1 + '% ' + y2 + '%, ' + x2 + '% ' + y2 + '%, ' + x2 + '% ' + y1 + '%, ' + x1 + '% ' + y1 + '%)';
+          ring.style.left = x1 + '%'; ring.style.top = y1 + '%'; ring.style.width = r[2] + '%'; ring.style.height = r[3] + '%';
+          controls.forEach(function (c) { c.classList.toggle('is-active', Number(c.getAttribute('data-i')) === i); });
+        }
+        function cycle() {
+          clearInterval(timer);
+          if (!still && visible && !held && spots.length > 1) timer = setInterval(function () { show((active + 1) % spots.length); }, 3200);
+        }
+        controls.forEach(function (c) {
+          var i = Number(c.getAttribute('data-i'));
+          c.addEventListener('mouseenter', function () { held = true; show(i); cycle(); });
+          c.addEventListener('mouseleave', function () { held = false; cycle(); });
+          c.addEventListener('click', function () { show(i); });
+          c.addEventListener('focus', function () { show(i); });
+        });
+        new IntersectionObserver(function (entries) {
+          visible = entries[0].isIntersecting;
+          cycle();
+        }, { threshold: 0.4 }).observe(slot);
+        show(0);
+      });
     })();
   </script>
 </body>
