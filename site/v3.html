@@ -1723,6 +1723,12 @@
     .prep-link::after { content: ""; position: absolute; left: -4px; bottom: 0; width: 7px; height: 7px; border-right: 1.3px solid var(--brass); border-bottom: 1.3px solid var(--brass); transform: rotate(45deg); }
     .agenda-time:has(.prep-icon) { display: inline-flex; align-items: center; gap: 10px; }
     .prep-icon { color: var(--brass); flex: none; }
+    .stack-section { padding: 0 0 96px; }
+    .stack-list { list-style: none; margin: 8px 0 0; padding: 28px 0 0; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px 40px; }
+    .stack-list li { display: flex; flex-direction: column; gap: 6px; }
+    .stack-name { font-family: var(--font-serif); font-size: 30px; line-height: 34px; color: var(--ink-heading); letter-spacing: -0.01em; }
+    .stack-req { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass); }
+    @media (max-width: 720px) { .stack-list { justify-content: flex-start; } .stack-name { font-size: 24px; line-height: 28px; } }
   </style>
 </head>
 <body>
@@ -1781,6 +1787,13 @@
     </section>
 
     <!-- 01. HOW INFORMATION FLOWS (DARK BAND) -->
+    <section class="stack-section" aria-label="Tools Talos works best with">
+      <div class="container">
+        <span class="eyebrow">Talos works best with</span>
+        <ul class="stack-list"><li><span class="stack-name">Claude Code</span><span class="stack-req">Required</span></li><li><span class="stack-name">Todoist</span><span class="stack-req">Required</span></li><li><span class="stack-name">Google Calendar</span></li><li><span class="stack-name">Linear</span></li><li><span class="stack-name">Granola</span></li><li><span class="stack-name">Slack</span></li><li><span class="stack-name">Obsidian</span></li></ul>
+      </div>
+    </section>
+
     <section id="flow" class="dark-band">
       <div class="container dark-band-inner">
         <div class="chapter-head">
