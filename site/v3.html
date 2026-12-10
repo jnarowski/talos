@@ -1757,6 +1757,13 @@
     .act-icon.approve { color: #34d399; }
     .act-icon.done { color: #38bdf8; }
     .act-icon.deny { color: #e5674e; }
+    .simple-section { padding: 120px 0 24px; }
+    .simple-steps { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+    .simple-steps li { display: flex; flex-direction: column; gap: 8px; padding-top: 18px; border-top: 1px solid var(--rule); }
+    .simple-when { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass); }
+    .simple-what { font-size: 16px; line-height: 24px; color: var(--ink-secondary); max-width: 320px; }
+    .simple-steps li:last-child .simple-what { color: var(--ink-heading); }
+    @media (max-width: 720px) { .simple-steps { grid-template-columns: 1fr; gap: 20px; } .simple-section { padding-top: 80px; } }
   </style>
 </head>
 <body>
@@ -2311,6 +2318,13 @@
     </section>
 
     <!-- GET STARTED -->
+    <section class="simple-section" aria-label="How simple it is to run">
+      <div class="container">
+        <p class="statement-text">It looks like a lot. <span class="muted">It runs on one scheduled task.</span></p>
+        <ol class="simple-steps"><li><span class="simple-when">Once a year</span><span class="simple-what">Write your theme and three to five goals.</span></li><li><span class="simple-when">Once a quarter</span><span class="simple-what">Pick up to three goals and the projects that move them.</span></li><li><span class="simple-when">Every morning</span><span class="simple-what">One scheduled task in Claude runs the daily brief. Your desktop does the rest.</span></li></ol>
+      </div>
+    </section>
+
     <section id="get-started" class="start-section">
       <div class="container">
         <div class="start-box" data-stage="1">
