@@ -8,7 +8,7 @@ import type { WidgetModule, WidgetProps } from "./types";
 // Todoist tasks matching a filter (preset view or custom), grouped by day. Check to complete,
 // click a task for its details (and a button to open it in Todoist), drag it onto another day to reschedule. "+" on a
 // day header adds a task to that day; the box at the bottom adds tasks with Todoist's natural
-// language. Tasks suggested by JP's agents (label `suggested`) wait in their own section until he decides.
+// language. Tasks suggested by your agents (label `suggested`) wait in their own section until you decide.
 // Token: TODOIST_TOKEN in ~/.config/talos/.env. Overdue tasks raise "warn".
 function TodoistWidget({ config, setConfig, setAttention }: WidgetProps) {
   const filter = viewFilter(String(config.view ?? "today"), String(config.filter ?? ""));

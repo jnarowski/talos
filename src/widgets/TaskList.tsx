@@ -175,7 +175,7 @@ export function TaskPanel({
   );
 }
 
-/** Tasks suggested by JP's agents, waiting for a decision: add, already done, or dismiss. The pencil opens a form to adjust one before adding it. */
+/** Tasks suggested by your agents, waiting for a decision: add, already done, or dismiss. The pencil opens a form to adjust one before adding it. */
 export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; hidden: boolean; onToggle: (hidden: boolean) => void }) {
   const { pending, resolvePending } = actions;
   const [editing, setEditing] = useState<string | null>(null);

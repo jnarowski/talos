@@ -61,4 +61,4 @@ The Pulse widget (type `feed`: `FeedWidget.tsx`, logic in `feed.ts`) reads only 
 - Templates must not depend on Obsidian; Todoist is the only required integration, and every skill skips Calendar, Linear, Slack and Granola when they aren't connected or their setting is `none`.
 - Python tests: `python3 -m unittest discover -s system/skills/pulse/scripts`.
 - `scripts/build-feed.mjs` and `scripts/validate-data.mjs` are Talos's side of the data contract and stay shared.
-- JP's own skills still live in his obsidian repo, separately from `system/`; the two drift for now.
+- The maintainer's own skills live in a separate repo, outside `system/`; the two can drift.

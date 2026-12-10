@@ -1,9 +1,9 @@
 import { type Task, addTask, createTask, describeAndMove, fetchTasks, fetchTasksById, resolveTask } from "./todoist";
 
 /**
- * Tasks suggested for JP by his agents (Claude's daily-action-items skill, Orin), waiting in Todoist
- * with the `suggested` label until he decides. They live on the Agent board's Review section and
- * carry no due date, so they stay out of his normal views. The description holds the context, then
+ * Tasks suggested for you by your agents (such as the /action-items skill), waiting in Todoist
+ * with the `suggested` label until you decide. They live on the Agent board's Review section and
+ * carry no due date, so they stay out of your normal views. The description holds the context, then
  * an optional `Due: <natural language>` line and a `From [source](url)` line.
  */
 export type PendingTask = {
@@ -55,7 +55,7 @@ const resolve = (t: PendingTask, outcome: "approved" | "done" | "dismissed") =>
 
 export const dismissPending = (t: PendingTask) => resolve(t, "dismissed");
 
-/** JP already did it: close the suggestion without creating a task. */
+/** You already did it: close the suggestion without creating a task. */
 export const donePending = (t: PendingTask) => resolve(t, "done");
 
 /** The suggestion as a quick-add line ("Send the deck friday p2"), for editing before approval. */
@@ -68,7 +68,7 @@ const description = (context: string | undefined, t: PendingTask) => {
 };
 
 /**
- * Create the real task in JP's Inbox (or the chosen project), then close the suggestion as approved.
+ * Create the real task in your Inbox (or the chosen project), then close the suggestion as approved.
  * With `edited`, the line goes to Todoist's quick-add as typed (it parses due, @label, p1), then the
  * edited description and project are set.
  */

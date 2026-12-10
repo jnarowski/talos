@@ -1,7 +1,7 @@
 {
   "display_information": {
     "name": "Talos",
-    "description": "JP's personal desktop dashboard. Connects to my own Slack account, e.g. to set my status during focus sessions."
+    "description": "Talos desktop widgets. Connects to your own Slack account to set your status and pause notifications during focus sessions."
   },
   "oauth_config": {
     "scopes": {

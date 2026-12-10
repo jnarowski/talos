@@ -35,9 +35,9 @@ describe("parsePrep", () => {
 
 describe("findPrep", () => {
   it("matches on start minute and title, ignoring case and punctuation", () => {
-    const f = file([meeting("Chris / JP 1:1", at(14)), meeting("Board", at(14))]);
-    expect(findPrep(f, event("chris jp 11", at(14)), now)?.title).toBe("Chris / JP 1:1");
-    expect(findPrep(f, event("chris jp 11", at(14)), now)?.briefNote).toBe("life/briefs/daily-brief");
+    const f = file([meeting("Chris / Alex 1:1", at(14)), meeting("Board", at(14))]);
+    expect(findPrep(f, event("chris alex 11", at(14)), now)?.title).toBe("Chris / Alex 1:1");
+    expect(findPrep(f, event("chris alex 11", at(14)), now)?.briefNote).toBe("life/briefs/daily-brief");
   });
 
   it("falls back to the only meeting at that start when the title changed", () => {

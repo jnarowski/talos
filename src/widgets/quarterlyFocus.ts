@@ -66,7 +66,7 @@ export type PulseProject = {
   projectId: string;
   status: PulseStatus | null;
   summary: string;
-  /** JP's newest memory bullet for the project (memory/projects/<id>.md), within the last 30 days. */
+  /** Your newest memory bullet for the project (memory/projects/<id>.md), within the last 30 days. */
   steer: { date: string; text: string } | null;
   /** Each Linear project behind this project, as Linear reports it. */
   linear?: LinearProject[];
