@@ -1,0 +1,25 @@
+{
+  "date": "2026-11-24",
+  "meetings": [
+    {
+      "seriesId": "series-1on1-sam",
+      "title": "1:1 with Sam",
+      "start": "2026-11-24T10:00:00-07:00",
+      "tier": "one-on-one",
+      "summary": "Check in on the release train and Sam's growth goals.",
+      "sections": [
+        { "heading": "Last time", "items": ["Sam was blocked on review capacity for the deploy pipeline."] },
+        { "heading": "Watch for", "items": ["Whether the [Release Train](https://linear.app/acme/project/release-train-8ea6e0940c67) target date holds."] }
+      ],
+      "links": [{ "label": "Release Train", "url": "https://linear.app/acme/project/release-train-8ea6e0940c67" }]
+    },
+    {
+      "title": "Customer call",
+      "start": "2026-11-24T14:30:00-07:00",
+      "tier": "external",
+      "summary": "Walk through the new reliability dashboard.",
+      "sections": [{ "heading": "Know", "items": ["Error rate is down since the last fix."] }, { "heading": "Ask", "items": ["Which alerts matter most to them?"] }],
+      "links": []
+    }
+  ]
+}

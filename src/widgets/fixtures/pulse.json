@@ -1,0 +1,960 @@
+{
+  "version": 1,
+  "date": "2026-11-24",
+  "generatedAt": "2026-11-24T11:04:50-07:00",
+  "note": "plan/pulse.md",
+  "quarterElapsed": 59,
+  "sourceIssues": [],
+  "attention": [
+    {
+      "kind": "waiting",
+      "goalId": "ship-a-reliable-product",
+      "projectId": "bug-bash-program",
+      "text": "Priya paired on the failing tests and fixed two.",
+      "url": "https://docs.example.com/doc-1"
+    },
+    {
+      "kind": "waiting",
+      "goalId": "speed-up-delivery",
+      "projectId": "deploy-pipeline",
+      "text": "Jordan wrote up notes from the planning session.",
+      "url": "https://acme.slack.com/archives/C0000000006/p1795028033344249"
+    },
+    {
+      "kind": "waiting",
+      "goalId": "harden-security",
+      "projectId": "onboarding-docs",
+      "text": "Morgan agreed on owners for the remaining work.",
+      "url": "https://acme.slack.com/archives/C0000000009/p1795100795778089?thread_ts=1795037996.871629&cid=C0000000009"
+    },
+    {
+      "kind": "stalled",
+      "goalId": "ship-a-reliable-product",
+      "projectId": "test-automation",
+      "text": "Riley reported the error rate is down since the fix.",
+      "url": "https://linear.app/acme/project/deploy-pipeline-e5d6986e7665"
+    },
+    {
+      "kind": "slow",
+      "goalId": "ship-a-reliable-product",
+      "projectId": "review-bot",
+      "text": "Casey proposed splitting the project into two phases.",
+      "url": "https://linear.app/acme/project/secrets-rotation-8774c88ac5d5/activity#project-update-ba9b7ebb"
+    },
+    {
+      "kind": "owner",
+      "goalId": "ship-a-reliable-product",
+      "projectId": "release-train",
+      "text": "Taylor scheduled a review for next Tuesday.",
+      "url": "https://linear.app/acme/project/review-bot-ef9b6d09e954"
+    },
+    {
+      "kind": "owner",
+      "goalId": "ship-a-reliable-product",
+      "projectId": "test-automation",
+      "text": "Jamie noted no progress since last week.",
+      "url": "https://linear.app/acme/project/deploy-pipeline-e5d6986e7665"
+    }
+  ],
+  "attentionOverflow": 2,
+  "goals": [
+    {
+      "goalId": "ship-a-reliable-product",
+      "personal": false,
+      "verdict": "Alex posted a status update; the next milestone is on track.",
+      "lastWeek": {
+        "date": "2026-11-17",
+        "status": "stalled"
+      },
+      "status": "stalled",
+      "progress": 25,
+      "successMet": {
+        "done": 0,
+        "total": 4
+      },
+      "counts": {
+        "moving": 2,
+        "slow": 1,
+        "stalled": 1,
+        "quiet": 0
+      },
+      "todoist": [],
+      "tasks": [],
+      "projects": [
+        {
+          "projectId": "bug-bash-program",
+          "status": "moving",
+          "stallReason": null,
+          "summary": "Robin posted a status update; the next milestone is on track.",
+          "steer": null,
+          "linear": [
+            {
+              "slug": "bug-bash-program-154a682b08d5",
+              "name": "Release Train (Web)",
+              "url": "https://linear.app/acme/project/bug-bash-program-154a682b08d5",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Alex Rivera",
+              "startDate": "2026-10-01",
+              "targetDate": "2026-12-31",
+              "lastUpdate": "2026-11-23",
+              "issues": {
+                "done": 5,
+                "total": 13
+              },
+              "update": "Avery flagged a blocker waiting on review."
+            },
+            {
+              "slug": "flaky-test-hunt-dbbf32fcfdd6",
+              "name": "Release Train (Mobile)",
+              "url": "https://linear.app/acme/project/flaky-test-hunt-dbbf32fcfdd6",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Sam Chen",
+              "startDate": "2026-10-01",
+              "targetDate": "2026-12-31",
+              "lastUpdate": "2026-11-23",
+              "issues": {
+                "done": 11,
+                "total": 19
+              },
+              "update": "Alex shipped the first slice to staging."
+            },
+            {
+              "slug": "access-reviews-d05052764927",
+              "name": "Release Train (Search)",
+              "url": "https://linear.app/acme/project/access-reviews-d05052764927",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Priya Patel",
+              "startDate": "2026-10-01",
+              "targetDate": "2026-12-31",
+              "lastUpdate": "2026-11-23",
+              "issues": {
+                "done": 36,
+                "total": 214
+              },
+              "update": "Sam asked for a decision on scope by Friday."
+            },
+            {
+              "slug": "test-automation-eb41a0071798",
+              "name": "Release Train (Payments)",
+              "url": "https://linear.app/acme/project/test-automation-eb41a0071798",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Jordan Lee",
+              "startDate": "2026-10-01",
+              "targetDate": "2026-12-31",
+              "lastUpdate": "2026-11-23",
+              "issues": {
+                "done": 8,
+                "total": 77
+              },
+              "update": "Priya closed three issues and opened one follow-up."
+            },
+            {
+              "slug": "release-train-8ea6e0940c67",
+              "name": "Release Train (Platform)",
+              "url": "https://linear.app/acme/project/release-train-8ea6e0940c67",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Morgan Diaz",
+              "startDate": "2026-10-01",
+              "targetDate": "2026-12-31",
+              "lastUpdate": "2026-11-23",
+              "issues": {
+                "done": 17,
+                "total": 60
+              },
+              "update": "Jordan shared a draft plan for feedback."
+            }
+          ],
+          "lastUpdate": {
+            "date": "2026-11-23",
+            "health": "onTrack",
+            "url": "https://linear.app/acme/project/release-train-8ea6e0940c67/activity#project-update-6c06c194"
+          },
+          "progress": 25,
+          "progressBasis": "steps",
+          "progressReason": "Held at 25 (no new step Nov 21 to 24). Morgan moved the target date out a week.",
+          "owner": null,
+          "url": "https://linear.app/acme/project/bug-bash-program-154a682b08d5",
+          "evidence": [
+            {
+              "date": "2026-11-24",
+              "source": "linear",
+              "text": "Sam flagged a blocker waiting on review.",
+              "url": "https://linear.app/acme/project/onboarding-docs-b96532ae84e7/activity#project-update-d593e2c1"
+            },
+            {
+              "date": "2026-11-23",
+              "source": "linear",
+              "text": "Riley shared a draft plan for feedback.",
+              "url": "https://linear.app/acme/project/access-reviews-d05052764927/activity#project-update-48d0b226"
+            },
+            {
+              "date": "2026-11-23",
+              "source": "slite",
+              "text": "Casey moved the target date out a week.",
+              "url": "https://docs.example.com/doc-1"
+            },
+            {
+              "date": "2026-11-23",
+              "source": "todoist",
+              "text": "Taylor confirmed the rollout plan with the team.",
+              "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60002"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slite",
+              "text": "Taylor asked for a decision on scope by Friday.",
+              "url": "https://docs.example.com/doc-1"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "granola",
+              "text": "Jamie closed three issues and opened one follow-up.",
+              "url": "https://docs.example.com/doc-4"
+            },
+            {
+              "date": "2026-11-18",
+              "source": "granola",
+              "text": "Morgan reported the error rate is down since the fix.",
+              "url": "https://docs.example.com/doc-6"
+            },
+            {
+              "date": "2026-11-16",
+              "source": "granola",
+              "text": "Taylor noted no progress since last week.",
+              "url": "https://docs.example.com/doc-8"
+            },
+            {
+              "date": "2026-11-12",
+              "source": "granola",
+              "text": "Priya shared a draft plan for feedback.",
+              "url": "https://docs.example.com/doc-11"
+            }
+          ],
+          "trend": {
+            "direction": "same",
+            "change": null,
+            "since": "2026-11-17"
+          }
+        },
+        {
+          "projectId": "release-train",
+          "status": "moving",
+          "stallReason": null,
+          "summary": "Riley confirmed the rollout plan with the team.",
+          "steer": null,
+          "linear": [
+            {
+              "slug": "weekly-writing-fe1ccb0500db",
+              "name": "Weekly Writing",
+              "url": "https://linear.app/acme/project/review-bot-ef9b6d09e954",
+              "state": "Backlog",
+              "health": null,
+              "lead": "Riley Kim",
+              "startDate": null,
+              "targetDate": null,
+              "lastUpdate": null,
+              "issues": {
+                "done": 52,
+                "total": 72
+              },
+              "update": null
+            }
+          ],
+          "lastUpdate": null,
+          "progress": 25,
+          "progressBasis": "steps",
+          "progressReason": "Held at 25 (no new step Nov 21 to 24). Casey paired on the failing tests and fixed two.",
+          "owner": null,
+          "url": "https://linear.app/acme/project/review-bot-ef9b6d09e954",
+          "evidence": [
+            {
+              "date": "2026-11-20",
+              "source": "linear",
+              "text": "Jordan noted no progress since last week.",
+              "url": "https://linear.app/acme/issue/ENG-259"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "granola",
+              "text": "Robin shared a draft plan for feedback.",
+              "url": "https://docs.example.com/doc-5"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "linear",
+              "text": "Avery moved the target date out a week.",
+              "url": "https://linear.app/acme/issue/ENG-152"
+            },
+            {
+              "date": "2026-11-18",
+              "source": "granola",
+              "text": "Riley proposed splitting the project into two phases.",
+              "url": "https://docs.example.com/doc-6"
+            },
+            {
+              "date": "2026-11-13",
+              "source": "linear",
+              "text": "Avery shipped the first slice to staging.",
+              "url": "https://linear.app/acme/project/weekly-writing-fe1ccb0500db"
+            },
+            {
+              "date": "2026-11-13",
+              "source": "granola",
+              "text": "Alex asked for a decision on scope by Friday.",
+              "url": "https://docs.example.com/doc-9"
+            },
+            {
+              "date": "2026-11-13",
+              "source": "slite",
+              "text": "Sam closed three issues and opened one follow-up.",
+              "url": "https://docs.example.com/doc-10"
+            }
+          ],
+          "trend": {
+            "direction": "same",
+            "change": null,
+            "since": "2026-11-17"
+          }
+        },
+        {
+          "projectId": "test-automation",
+          "status": "stalled",
+          "stallReason": "Taylor wrote up notes from the planning session.",
+          "summary": "Jamie agreed on owners for the remaining work.",
+          "steer": null,
+          "linear": [
+            {
+              "slug": "deploy-pipeline-e5d6986e7665",
+              "name": "Family Dinners",
+              "url": "https://linear.app/acme/project/deploy-pipeline-e5d6986e7665",
+              "state": "Backlog",
+              "health": null,
+              "lead": "Casey Brooks",
+              "startDate": null,
+              "targetDate": null,
+              "lastUpdate": null,
+              "issues": {
+                "done": 2,
+                "total": 10
+              },
+              "update": null
+            }
+          ],
+          "lastUpdate": null,
+          "progress": 25,
+          "progressBasis": "steps",
+          "progressReason": "Held at 25 (no new step Nov 21 to 24). Robin reported the error rate is down since the fix.",
+          "owner": null,
+          "url": "https://linear.app/acme/project/deploy-pipeline-e5d6986e7665",
+          "evidence": [
+            {
+              "date": "2026-11-24",
+              "source": "todoist",
+              "text": "Priya shipped the first slice to staging.",
+              "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60001"
+            },
+            {
+              "date": "2026-11-23",
+              "source": "slack",
+              "text": "Jamie paired on the failing tests and fixed two.",
+              "url": "https://acme.slack.com/archives/C0000000001/p1795438862334449"
+            },
+            {
+              "date": "2026-11-23",
+              "source": "linear",
+              "text": "Robin wrote up notes from the planning session.",
+              "url": "https://linear.app/acme/project/deploy-pipeline-e5d6986e7665"
+            },
+            {
+              "date": "2026-11-23",
+              "source": "granola",
+              "text": "Avery agreed on owners for the remaining work.",
+              "url": "https://docs.example.com/doc-2"
+            },
+            {
+              "date": "2026-11-20",
+              "source": "todoist",
+              "text": "Morgan posted a status update; the next milestone is on track.",
+              "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60001"
+            },
+            {
+              "date": "2026-11-20",
+              "source": "granola",
+              "text": "Riley flagged a blocker waiting on review.",
+              "url": "https://docs.example.com/doc-3"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slack",
+              "text": "#release-train: Alex confirmed the rollout plan with the team.",
+              "url": "https://acme.slack.com/archives/C0000000004/p1795117864886119"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slack",
+              "text": "#release-train: Sam paired on the failing tests and fixed two.",
+              "url": "https://acme.slack.com/archives/C0000000004/p1795124290115849"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "linear",
+              "text": "Priya wrote up notes from the planning session.",
+              "url": "https://linear.app/acme/project/threat-model-8bcdfd50148d/activity#project-update-231421dc"
+            },
+            {
+              "date": "2026-11-11",
+              "source": "granola",
+              "text": "Jordan moved the target date out a week.",
+              "url": "https://docs.example.com/doc-12"
+            },
+            {
+              "date": "2026-10-29",
+              "source": "linear",
+              "text": "Riley paired on the failing tests and fixed two.",
+              "url": "https://linear.app/acme/project/deploy-pipeline-e5d6986e7665"
+            }
+          ],
+          "trend": {
+            "direction": "same",
+            "change": null,
+            "since": "2026-11-17"
+          }
+        },
+        {
+          "projectId": "review-bot",
+          "status": "slow",
+          "stallReason": null,
+          "summary": "Avery proposed splitting the project into two phases.",
+          "steer": null,
+          "linear": [
+            {
+              "slug": "observability-revamp-f09c32e256af",
+              "name": "Running Habit",
+              "url": "https://linear.app/acme/project/observability-revamp-f09c32e256af",
+              "state": "In Progress",
+              "health": null,
+              "lead": "Taylor Nguyen",
+              "startDate": "2026-11-10",
+              "targetDate": "2026-12-31",
+              "lastUpdate": null,
+              "issues": {
+                "done": 0,
+                "total": 0
+              },
+              "update": null
+            },
+            {
+              "slug": "secrets-rotation-8774c88ac5d5",
+              "name": "API Cleanup",
+              "url": "https://linear.app/acme/project/secrets-rotation-8774c88ac5d5",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Jamie Fox",
+              "startDate": "2026-11-09",
+              "targetDate": null,
+              "lastUpdate": "2026-11-23",
+              "issues": null,
+              "update": "Alex scheduled a review for next Tuesday."
+            },
+            {
+              "slug": "mentoring-circle-fc0871656fd7",
+              "name": "Flaky Test Hunt",
+              "url": "https://linear.app/acme/project/mentoring-circle-fc0871656fd7",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Priya Patel",
+              "startDate": "2026-09-21",
+              "targetDate": "2026-12-31",
+              "lastUpdate": "2026-11-16",
+              "issues": {
+                "done": 24,
+                "total": 47
+              },
+              "update": "Sam noted no progress since last week."
+            }
+          ],
+          "lastUpdate": {
+            "date": "2026-11-16",
+            "health": "onTrack",
+            "url": "https://linear.app/acme/project/mentoring-circle-fc0871656fd7/activity#project-update-4eb6b264"
+          },
+          "progress": 25,
+          "progressBasis": "steps",
+          "progressReason": "Held at 25 (no new step Nov 21 to 24). Priya posted a status update; the next milestone is on track.",
+          "owner": null,
+          "url": "https://linear.app/acme/project/observability-revamp-f09c32e256af",
+          "evidence": [
+            {
+              "date": "2026-11-23",
+              "source": "linear",
+              "text": "Alex reported the error rate is down since the fix.",
+              "url": "https://linear.app/acme/project/secrets-rotation-8774c88ac5d5/activity#project-update-ba9b7ebb"
+            },
+            {
+              "date": "2026-11-23",
+              "source": "linear",
+              "text": "Sam proposed splitting the project into two phases.",
+              "url": "https://linear.app/acme/project/observability-revamp-f09c32e256af"
+            },
+            {
+              "date": "2026-11-23",
+              "source": "slack",
+              "text": "Priya scheduled a review for next Tuesday.",
+              "url": "https://acme.slack.com/archives/C0000000002/p1795475225182819"
+            },
+            {
+              "date": "2026-11-20",
+              "source": "slack",
+              "text": "#eng-reliability: Casey shipped the first slice to staging.",
+              "url": "https://acme.slack.com/archives/C0000000003/p1795178512399859"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slack",
+              "text": "#security: Jordan agreed on owners for the remaining work.",
+              "url": "https://acme.slack.com/archives/C0000000005/p1795100344896269"
+            },
+            {
+              "date": "2026-11-18",
+              "source": "granola",
+              "text": "Casey scheduled a review for next Tuesday.",
+              "url": "https://docs.example.com/doc-7"
+            },
+            {
+              "date": "2026-11-16",
+              "source": "linear",
+              "text": "Jamie posted a status update; the next milestone is on track.",
+              "url": "https://linear.app/acme/project/secrets-rotation-8774c88ac5d5/activity#project-update-dc4e2b67"
+            },
+            {
+              "date": "2026-11-16",
+              "source": "linear",
+              "text": "Robin flagged a blocker waiting on review.",
+              "url": "https://linear.app/acme/project/mentoring-circle-fc0871656fd7/activity#project-update-4eb6b264"
+            },
+            {
+              "date": "2026-11-10",
+              "source": "linear",
+              "text": "Morgan confirmed the rollout plan with the team.",
+              "url": "https://linear.app/acme/project/observability-revamp-f09c32e256af"
+            }
+          ],
+          "trend": {
+            "direction": "same",
+            "change": null,
+            "since": "2026-11-17"
+          }
+        }
+      ]
+    },
+    {
+      "goalId": "speed-up-delivery",
+      "personal": false,
+      "verdict": "Casey wrote up notes from the planning session.",
+      "lastWeek": {
+        "date": "2026-11-17",
+        "status": "moving"
+      },
+      "status": "moving",
+      "progress": 50,
+      "successMet": {
+        "done": 0,
+        "total": 2
+      },
+      "counts": {
+        "moving": 2,
+        "slow": 0,
+        "stalled": 0,
+        "quiet": 0
+      },
+      "todoist": [
+        {
+          "date": "2027-11-08",
+          "text": "Jordan flagged a blocker waiting on review.",
+          "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60005"
+        }
+      ],
+      "tasks": [
+        {
+          "text": "Morgan shipped the first slice to staging.",
+          "due": "2027-11-08",
+          "overdue": false,
+          "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60005"
+        }
+      ],
+      "projects": [
+        {
+          "projectId": "deploy-pipeline",
+          "status": "moving",
+          "stallReason": null,
+          "summary": "Riley asked for a decision on scope by Friday.",
+          "steer": null,
+          "linear": [
+            {
+              "slug": "family-dinners-c50cc7f69841",
+              "name": "Design Reviews",
+              "url": "https://linear.app/acme/project/family-dinners-c50cc7f69841",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Robin Park",
+              "startDate": "2026-06-11",
+              "targetDate": null,
+              "lastUpdate": "2026-11-23",
+              "issues": null,
+              "update": "Casey closed three issues and opened one follow-up."
+            }
+          ],
+          "lastUpdate": {
+            "date": "2026-11-23",
+            "health": "onTrack",
+            "url": "https://linear.app/acme/project/family-dinners-c50cc7f69841/activity#project-update-45390efe"
+          },
+          "progress": 50,
+          "progressBasis": "steps",
+          "progressReason": "Held at 50 (no new step Nov 21 to 24). Taylor shared a draft plan for feedback.",
+          "owner": null,
+          "url": "https://linear.app/acme/project/family-dinners-c50cc7f69841",
+          "evidence": [
+            {
+              "date": "2026-11-23",
+              "source": "linear",
+              "text": "Taylor agreed on owners for the remaining work.",
+              "url": "https://linear.app/acme/project/family-dinners-c50cc7f69841/activity#project-update-45390efe"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slack",
+              "text": "#platform (Priya): Alex noted no progress since last week.",
+              "url": "https://acme.slack.com/archives/C0000000006/p1795116964844089"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slack",
+              "text": "Sam posted a status update; the next milestone is on track.",
+              "url": "https://acme.slack.com/archives/C0000000007/p1795118849791399"
+            },
+            {
+              "date": "2026-11-18",
+              "source": "granola",
+              "text": "Jordan shipped the first slice to staging.",
+              "url": "https://docs.example.com/doc-6"
+            },
+            {
+              "date": "2026-11-18",
+              "source": "slack",
+              "text": "#platform (Jordan): Morgan asked for a decision on scope by Friday.",
+              "url": "https://acme.slack.com/archives/C0000000006/p1795028033344249"
+            },
+            {
+              "date": "2026-11-18",
+              "source": "slack",
+              "text": "#eng-leads (Morgan): Riley closed three issues and opened one follow-up.",
+              "url": "https://acme.slack.com/archives/C0000000008/p1795037969792329"
+            },
+            {
+              "date": "2026-11-16",
+              "source": "linear",
+              "text": "Casey shared a draft plan for feedback.",
+              "url": "https://linear.app/acme/project/family-dinners-c50cc7f69841/activity#project-update-ddd11cc6"
+            }
+          ],
+          "trend": {
+            "direction": "same",
+            "change": null,
+            "since": "2026-11-17"
+          }
+        },
+        {
+          "projectId": "observability-revamp",
+          "status": "moving",
+          "stallReason": null,
+          "summary": "Jamie moved the target date out a week.",
+          "steer": null,
+          "linear": [
+            {
+              "slug": "running-habit-9562f07d24eb",
+              "name": "Incident Drills",
+              "url": "https://linear.app/acme/project/running-habit-9562f07d24eb",
+              "state": "In Progress",
+              "health": "onTrack",
+              "lead": "Avery Stone",
+              "startDate": "2026-11-09",
+              "targetDate": null,
+              "lastUpdate": "2026-11-23",
+              "issues": {
+                "done": 7,
+                "total": 12
+              },
+              "update": "Robin confirmed the rollout plan with the team."
+            }
+          ],
+          "lastUpdate": {
+            "date": "2026-11-23",
+            "health": "onTrack",
+            "url": "https://linear.app/acme/project/running-habit-9562f07d24eb/activity#project-update-ef6f5e44"
+          },
+          "progress": 50,
+          "progressBasis": "steps",
+          "progressReason": "Avery paired on the failing tests and fixed two.",
+          "owner": null,
+          "url": "https://linear.app/acme/project/running-habit-9562f07d24eb",
+          "evidence": [
+            {
+              "date": "2026-11-23",
+              "source": "linear",
+              "text": "Jamie reported the error rate is down since the fix.",
+              "url": "https://linear.app/acme/project/running-habit-9562f07d24eb/activity#project-update-ef6f5e44"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "granola",
+              "text": "Priya flagged a blocker waiting on review.",
+              "url": "https://docs.example.com/doc-5"
+            },
+            {
+              "date": "2026-11-16",
+              "source": "linear",
+              "text": "Taylor moved the target date out a week.",
+              "url": "https://linear.app/acme/project/family-dinners-c50cc7f69841/activity#project-update-ddd11cc6"
+            },
+            {
+              "date": "2026-11-10",
+              "source": "linear",
+              "text": "Jamie confirmed the rollout plan with the team.",
+              "url": "https://linear.app/acme/project/running-habit-9562f07d24eb"
+            }
+          ],
+          "trend": {
+            "direction": "same",
+            "change": null,
+            "since": "2026-11-17"
+          }
+        }
+      ]
+    },
+    {
+      "goalId": "harden-security",
+      "personal": false,
+      "verdict": "Robin paired on the failing tests and fixed two.",
+      "lastWeek": {
+        "date": "2026-11-17",
+        "status": "moving"
+      },
+      "status": "moving",
+      "progress": 10,
+      "successMet": {
+        "done": 0,
+        "total": 3
+      },
+      "counts": {
+        "moving": 1,
+        "slow": 0,
+        "stalled": 0,
+        "quiet": 0
+      },
+      "todoist": [
+        {
+          "date": "2026-11-12",
+          "text": "Alex wrote up notes from the planning session.",
+          "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60006"
+        }
+      ],
+      "tasks": [
+        {
+          "text": "Sam agreed on owners for the remaining work.",
+          "due": null,
+          "overdue": false,
+          "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60006"
+        }
+      ],
+      "projects": [
+        {
+          "projectId": "onboarding-docs",
+          "status": "moving",
+          "stallReason": null,
+          "summary": "Priya reported the error rate is down since the fix.",
+          "steer": null,
+          "linear": [
+            {
+              "slug": "api-cleanup-db23cc7fc4ee",
+              "name": "Access Reviews",
+              "url": "https://linear.app/acme/project/api-cleanup-db23cc7fc4ee",
+              "state": "In Progress",
+              "health": null,
+              "lead": "Taylor Nguyen",
+              "startDate": "2026-11-19",
+              "targetDate": "2027-05-31",
+              "lastUpdate": null,
+              "issues": {
+                "done": 0,
+                "total": 0
+              },
+              "update": null
+            }
+          ],
+          "lastUpdate": null,
+          "progress": 10,
+          "progressBasis": "steps",
+          "progressReason": "Held at 10 (no new step Nov 21 to 24). Jordan proposed splitting the project into two phases.",
+          "owner": null,
+          "url": "https://linear.app/acme/project/api-cleanup-db23cc7fc4ee",
+          "evidence": [
+            {
+              "date": "2026-11-24",
+              "source": "todoist",
+              "text": "Avery wrote up notes from the planning session.",
+              "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60003"
+            },
+            {
+              "date": "2026-11-20",
+              "source": "linear",
+              "text": "Sam reported the error rate is down since the fix.",
+              "url": "https://linear.app/acme/project/api-cleanup-db23cc7fc4ee"
+            },
+            {
+              "date": "2026-11-20",
+              "source": "slack",
+              "text": "#qa: Priya proposed splitting the project into two phases.",
+              "url": "https://acme.slack.com/archives/C0000000009/p1795100795778089?thread_ts=1795037996.871629&cid=C0000000009"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "granola",
+              "text": "Jordan scheduled a review for next Tuesday.",
+              "url": "https://docs.example.com/doc-13"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slack",
+              "text": "#qa: Morgan noted no progress since last week.",
+              "url": "https://acme.slack.com/archives/C0000000009/p1795103369071299"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slack",
+              "text": "#qa: Riley posted a status update; the next milestone is on track.",
+              "url": "https://acme.slack.com/archives/C0000000009/p1795104998465969"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "slack",
+              "text": "Casey flagged a blocker waiting on review.",
+              "url": "https://acme.slack.com/archives/C0000000009/p1795100795778089?thread_ts=1795037996.871629&cid=C0000000009"
+            }
+          ],
+          "trend": {
+            "direction": "same",
+            "change": null,
+            "since": "2026-11-17"
+          }
+        }
+      ]
+    },
+    {
+      "goalId": "grow-as-a-leader",
+      "personal": true,
+      "verdict": null,
+      "lastWeek": null,
+      "status": null,
+      "progress": null,
+      "successMet": null,
+      "counts": null,
+      "todoist": [],
+      "tasks": [
+        {
+          "text": "Morgan scheduled a review for next Tuesday.",
+          "due": "2026-11-18",
+          "overdue": true,
+          "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60004"
+        }
+      ],
+      "projects": [
+        {
+          "projectId": "access-reviews",
+          "status": null,
+          "stallReason": null,
+          "summary": "Riley noted no progress since last week.",
+          "steer": null,
+          "linear": [],
+          "lastUpdate": null,
+          "progress": null,
+          "progressBasis": null,
+          "progressReason": null,
+          "owner": null,
+          "url": "https://notes.example.com/page-14",
+          "evidence": [
+            {
+              "date": "2026-11-19",
+              "source": "vault",
+              "text": "Robin closed three issues and opened one follow-up.",
+              "url": "https://notes.example.com/page-17"
+            },
+            {
+              "date": "2026-11-18",
+              "source": "todoist",
+              "text": "Avery shared a draft plan for feedback.",
+              "url": "https://app.todoist.com/app/task/a1b2c3d4e5f60004"
+            },
+            {
+              "date": "2026-11-12",
+              "source": "granola",
+              "text": "Sam confirmed the rollout plan with the team.",
+              "url": "https://docs.example.com/doc-18"
+            }
+          ],
+          "trend": null
+        },
+        {
+          "projectId": "secrets-rotation",
+          "status": null,
+          "stallReason": null,
+          "summary": "Casey posted a status update; the next milestone is on track.",
+          "steer": null,
+          "linear": [],
+          "lastUpdate": null,
+          "progress": null,
+          "progressBasis": null,
+          "progressReason": null,
+          "owner": null,
+          "url": null,
+          "evidence": [],
+          "trend": null
+        },
+        {
+          "projectId": "threat-model",
+          "status": null,
+          "stallReason": null,
+          "summary": "Taylor flagged a blocker waiting on review.",
+          "steer": null,
+          "linear": [],
+          "lastUpdate": null,
+          "progress": null,
+          "progressBasis": null,
+          "progressReason": null,
+          "owner": null,
+          "url": "https://notes.example.com/page-15",
+          "evidence": [
+            {
+              "date": "2026-11-22",
+              "source": "vault",
+              "text": "Jamie asked for a decision on scope by Friday.",
+              "url": "https://notes.example.com/page-16"
+            },
+            {
+              "date": "2026-11-14",
+              "source": "vault",
+              "text": "Alex moved the target date out a week.",
+              "url": "https://notes.example.com/page-16"
+            }
+          ],
+          "trend": null
+        }
+      ]
+    }
+  ]
+}

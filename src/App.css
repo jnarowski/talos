@@ -1,0 +1,899 @@
+/* Colour tokens live in index.css (shadcn names). These two are layout/type, not colour. */
+:root {
+  --serif: ui-serif, "New York", Georgia, serif;
+  --pad: 20px;
+}
+html, body, #root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+}
+.widget {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--background) 20%, transparent), 0 14px 36px color-mix(in srgb, var(--background) 28%, transparent);
+  transition: box-shadow 0.2s;
+}
+.kind-note {
+  background: #f7eebb;
+  color: #33301f;
+}
+.kind-panel {
+  background: color-mix(in srgb, var(--background) 74%, transparent);
+  color: var(--foreground);
+  backdrop-filter: blur(28px) saturate(1.3);
+  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+}
+/* Scrolling a long list under the blur shifts the panel's tint in WKWebView, so skip the blur here. */
+.kind-panel:has(.todoist) {
+  background: color-mix(in srgb, var(--background) 90%, transparent);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* Hairline edge so dark panels don't dissolve into dark backgrounds. */
+.kind-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  pointer-events: none;
+}
+/* The blur can't see other apps' windows, so in edit mode go nearly opaque instead of showing them through. */
+.kind-panel.editing { background: color-mix(in srgb, var(--background) 95%, transparent); }
+/* Warnings stay as text in the title bar; only a real alert may ring the widget. */
+.attention-alert { box-shadow: 0 0 0 2px #ff5a52, 0 0 24px rgba(255, 90, 82, 0.4); }
+.widget-bar {
+  flex: none;
+  height: 40px;
+  padding: 6px var(--pad) 0;
+  box-sizing: border-box;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: grab;
+}
+.widget-title { flex-shrink: 0; max-width: 60%; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.widget-attention {
+  min-width: 0;
+  flex-shrink: 100; /* the title keeps its room; the message truncates first */
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.attention-warn .widget-attention { color: var(--warning); }
+.attention-alert .widget-attention { color: #ff5a52; }
+.widget-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.widget-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, rgba(127, 127, 127, 0.35) 50%);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.widget:hover .widget-resize, .widget.editing .widget-resize { opacity: 1; }
+.clock { flex: 1; min-height: 0; container-type: inline-size; padding: 0 var(--pad) var(--pad); box-sizing: border-box; }
+.clock-main {
+  font-family: var(--serif);
+  font-size: clamp(40px, 26cqw, 132px);
+  font-weight: 300;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.clock-period { margin-left: 0.15em; font-size: 0.26em; letter-spacing: 0; color: var(--muted-foreground); }
+.clock-date { margin: 6px 0 16px; color: var(--muted-foreground); }
+.clock-zone { display: flex; justify-content: space-between; padding-top: 4px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+/* The landscape is opaque, so the panel's blur would cost GPU time for nothing. */
+.kind-panel:has(.quote) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.kind-panel:has(.quote) .widget-bar { position: relative; z-index: 1; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
+.kind-panel:has(.quote) .widget-title { opacity: 0.8; }
+.quote {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 var(--pad) var(--pad);
+  box-sizing: border-box;
+  color: var(--foreground);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), 0 2px 18px rgba(0, 0, 0, 0.55);
+  cursor: grab;
+  animation: quote-fade 0.9s ease-out;
+}
+.widget:not(:has(.widget-bar)) .quote { padding-top: var(--pad); }
+/* Painted on the whole widget, so the landscape runs behind the title bar too. The scrim keeps text readable over bright skies. */
+.quote::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(color-mix(in srgb, var(--background) 24%, transparent), color-mix(in srgb, var(--background) 46%, transparent)), var(--landscape) center / cover;
+}
+.quote-box { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; overflow: hidden; }
+.quote-text { margin: 0; width: 100%; font-family: var(--serif); font-weight: 300; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+.quote-foot { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quote-author { min-width: 0; opacity: 0.8; }
+.quote-next {
+  flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px;
+  background: color-mix(in srgb, var(--background) 45%, transparent); color: inherit; font-size: 16px; line-height: 1; cursor: pointer;
+  opacity: 0; transition: opacity 0.15s;
+}
+.widget:hover .quote-next, .widget.editing .quote-next, .quote-next:focus-visible { opacity: 1; }
+.quote-next:hover { background: color-mix(in srgb, var(--background) 70%, transparent); }
+@keyframes quote-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .quote { animation: none; } }
+/* Rendered embers behind the theme. Opaque, so skip the blur like the quote widget. */
+.kind-panel:has(.focus) {
+  background: #17151c url("./assets/focus-embers.jpg") center / cover;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.focus { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 2px var(--pad) var(--pad); overflow: hidden; cursor: grab; }
+.widget:not(:has(.widget-bar)) .focus { padding-top: var(--pad); }
+.focus button { display: block; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.focus-eyebrow { color: var(--muted-foreground); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.focus .focus-theme { margin-top: 2px; font-family: var(--serif); font-size: 28px; font-weight: 300; line-height: 1.2; letter-spacing: -0.01em; }
+.focus .focus-theme:hover { color: var(--primary); }
+.status { padding: 2px var(--pad) var(--pad); overflow-y: auto; }
+.status-headline { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 18px; line-height: 1.3; }
+.status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.status-dot.none { background: #8fc9a3; }
+.status-dot.major, .status-dot.critical { background: #ff5a52; }
+.status-row { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; color: var(--muted-foreground); }
+.status-row > span:last-child { color: var(--warning); text-transform: capitalize; }
+.status-msg { padding: 2px var(--pad); color: var(--muted-foreground); }
+.cal .status-msg, .todoist-list .status-msg { padding: 0; }
+.todoist { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.todoist.dragging, .todoist.dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+.todoist-group { border-radius: 8px; margin: 0 -8px 20px; padding: 0 8px; transition: background 0.1s; }
+.todoist-group.drop-target { background: rgba(255, 255, 255, 0.1); outline: 1px dashed rgba(255, 255, 255, 0.35); }
+.todoist.dragging .todoist-group:not(:has(.todoist-task)) .todoist-day { padding: 4px 0; }
+.todoist-day { display: flex; align-items: center; }
+.todoist-day-add {
+  margin-left: auto; border: 0; background: none; color: inherit; font-size: 14px; line-height: 1;
+  padding: 0 2px; cursor: pointer; opacity: 0; transition: opacity 0.1s;
+}
+.todoist-group:hover .todoist-day-add { opacity: 1; }
+.todoist-task.drag-source { opacity: 0.35; }
+.todoist-ghost {
+  position: absolute; z-index: 10; pointer-events: none; max-width: 70%; padding: 4px 8px; border-radius: 6px;
+  background: rgba(40, 40, 44, 0.95); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.todoist-list { flex: 1; overflow-y: auto; padding: 4px var(--pad) 0; }
+.todoist-day { font-size: 12px; color: var(--muted-foreground); margin-bottom: 6px; }
+.todoist-group.overdue .todoist-day { color: var(--warning); }
+.todoist-day .todoist-day { margin: 0; }
+.todoist-task { --prio: 238, 236, 230; display: flex; align-items: flex-start; gap: 12px; padding: 7px 0; line-height: 1.35; }
+.todoist-task.p1 { --prio: 236, 134, 120; }
+.todoist-task.p2 { --prio: 220, 182, 126; }
+.todoist-task.p3 { --prio: 138, 167, 207; }
+/* One text line tall so the box centers on the first line of the task. */
+.todoist-check { display: flex; align-items: center; height: 1.35em; flex: none; }
+.todoist-check input {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid rgba(var(--prio), 0.5);
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  display: grid;
+  place-content: center;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.todoist-check input:hover { border-color: rgb(var(--prio)); background: rgba(var(--prio), 0.18); }
+.todoist-check input::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: #fff;
+  clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 24%, 86% 10%, 37% 72%);
+  transform: scale(0);
+  transition: transform 0.12s ease-out;
+}
+.todoist-check input:checked { background: rgba(var(--prio), 0.8); border-color: transparent; }
+.todoist-check input:checked::after { transform: scale(1); }
+.todoist-body { flex: 1; min-width: 0; }
+.todoist-content { cursor: pointer; }
+.todoist-content code {
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.todoist-content a { color: #7fb2ff; }
+.todoist-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 12px; }
+.todoist-label { color: var(--muted-foreground); }
+.todoist-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); }
+.todoist-tag-icon { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.todoist-deadline { color: var(--muted-foreground); }
+.todoist-deadline.soon { color: var(--warning); }
+.todoist-deadline.late { color: #ec8678; }
+.todoist-time { font-size: 12px; color: var(--muted-foreground); flex: none; font-variant-numeric: tabular-nums; }
+.todoist-repeat { opacity: 0; transition: opacity 0.1s; }
+.todoist-task:hover .todoist-repeat { opacity: 1; }
+/* The next event's title scales with the panel, as in .cal. */
+.agenda .todoist-list {
+  container-type: inline-size;
+  padding-bottom: 20px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+.todoist-day-link { cursor: pointer; }
+/* Size, shape and hover come from the shadcn Button; this only places and reveals it. */
+.agenda-refresh { position: absolute; right: 16px; bottom: 18px; opacity: 0; transition: opacity 0.15s; }
+.widget:hover .agenda-refresh, .widget.editing .agenda-refresh, .agenda-refresh:focus-visible { opacity: 1; }
+.agenda-refresh.spinning { animation: agenda-spin 0.8s linear infinite; }
+@keyframes agenda-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .agenda-refresh.spinning { animation: none; } }
+/* Events and tasks share one row shape: a 16px marker column, so every title starts at the same x. */
+.agenda .cal-event, .agenda .todoist-task { gap: 10px; padding: 6px 0; line-height: 1.35; }
+.agenda .cal-title { line-height: inherit; }
+.agenda .cal-event.next .cal-title { font-family: inherit; font-size: inherit; font-weight: 500; white-space: nowrap; }
+.agenda .cal-time, .agenda .todoist-time { line-height: calc(14px * 1.35); }
+/* The Overdue row already says this; keep the title bar's copy for when that row is filtered out. */
+.widget:has(.agenda .todoist-group.overdue) .widget-attention { display: none; }
+.agenda-filters { flex: none; display: flex; justify-content: space-between; gap: 8px; padding: 2px var(--pad) 10px; }
+.agenda-segmented { display: flex; gap: 12px; }
+.agenda-segmented button { padding: 0; border: 0; background: none; color: var(--muted-foreground); font: inherit; font-size: 12px; cursor: pointer; }
+.agenda-segmented button:hover, .agenda-segmented button[data-state="active"] { color: var(--foreground); }
+.agenda-free { margin-left: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.agenda-free:hover, .agenda-free.open { text-decoration: underline; }
+.agenda-free-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.agenda-free-slot { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 6px; background: rgba(127, 178, 255, 0.14); }
+.agenda-free-len { font-weight: 600; }
+.agenda-free-busy { display: flex; align-items: center; gap: 6px; padding: 0 8px; opacity: 0.55; }
+.agenda-free-busy-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agenda .todoist-day-add { margin-left: 6px; }
+.agenda-now { display: flex; align-items: center; gap: 8px; margin: 2px 0; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.agenda-now::after { content: ""; flex: 1; height: 1px; background: var(--accent); }
+.agenda .cal-dot { margin: 6.5px 4.5px 0; }
+.agenda .cal-event.next { padding-top: 6px; padding-bottom: 12px; }
+.agenda .cal-event.next .cal-dot { margin-top: 6.5px; }
+.cal { container-type: inline-size; flex: 1; overflow-y: auto; padding: 4px var(--pad) var(--pad); }
+.cal-group + .cal-group { margin-top: 20px; }
+.cal-day { font-size: 12px; color: var(--muted-foreground); margin-bottom: 6px; cursor: pointer; }
+.cal-event { display: flex; align-items: flex-start; gap: 12px; padding: 6px 0; cursor: pointer; }
+.cal-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 7px; flex: none; }
+.cal-time { flex: none; font-size: 12px; line-height: 1.6; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+/* The one event to get ready for. */
+.cal-event.next { padding: 2px 0 14px; }
+.cal-event.next .cal-title { font-family: var(--serif); font-size: clamp(16px, 5.5cqw, 20px); white-space: normal; }
+.cal-event.next .cal-dot { margin-top: 10px; }
+.cal-event.next .cal-meta { margin-top: 4px; font-size: 12px; opacity: 1; color: var(--primary); }
+.cal-body { flex: 1; min-width: 0; }
+.cal-title { line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-title:hover { text-decoration: underline; }
+.cal-meta { font-size: 11px; opacity: 0.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-event.open { background: var(--accent); border-radius: 8px; margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+.todoist-task.open { background: var(--accent); border-radius: 8px; margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+.popover {
+  position: fixed; z-index: 1000; width: 400px; max-height: 60vh; overflow-y: auto; box-sizing: border-box;
+  padding: 12px 14px; border-radius: 10px; color: #f2f2f2;
+  /* Opaque and a step lighter than dark widgets, with a light ring, so it lifts off them. */
+  background: #30333c; border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  font: 13px/1.4 -apple-system, sans-serif;
+}
+.popover-close {
+  position: absolute; z-index: 2; top: 6px; right: 8px; border: 0; background: none; color: inherit;
+  opacity: 0.5; font-size: 16px; cursor: pointer;
+}
+.popover-close:hover { opacity: 1; }
+.popover a { color: #7fb2ff; text-decoration: none; }
+.popover a:hover { text-decoration: underline; }
+.cal-details { display: flex; flex-direction: column; gap: 5px; }
+.cal-details-title { font-family: var(--serif); font-size: 17px; line-height: 1.3; padding-right: 16px; overflow-wrap: anywhere; }
+.cal-details .cal-dot { display: inline-block; margin: 0 2px 0 0; vertical-align: middle; }
+.cal-detail-line { font-size: 12px; opacity: 0.8; overflow-wrap: anywhere; }
+.cal-notes {
+  font-size: 12px; opacity: 0.75; white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 200px; overflow-y: auto; -webkit-user-select: text; user-select: text;
+}
+.cal-actions { display: flex; gap: 6px; margin-top: 2px; }
+/* Prep marker: sits beside the time so the title keeps its full width. */
+.cal-prep { flex: none; align-self: center; color: var(--primary); }
+.cal-prep-details { display: flex; flex-direction: column; gap: 6px; -webkit-user-select: text; user-select: text; }
+.cal-prep-details .cal-actions { flex-wrap: wrap; margin-top: 8px; }
+.cal-prep-section-heading { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; }
+.cal-prep-summary { font-size: 13px; line-height: 1.4; }
+.cal-prep-section ul { margin: 2px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.4; }
+.cal-prep-section li + li { margin-top: 2px; }
+.cal-prep-details a { color: inherit; }
+.cal-actions button, .cal-join {
+  font: 11px -apple-system, sans-serif; border: 0; border-radius: 5px; padding: 3px 8px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.12); color: inherit;
+}
+.cal-actions button { display: inline-flex; align-items: center; gap: 4px; }
+.cal-join { background: var(--primary); color: var(--background); font-weight: 600; flex: none; align-self: center; }
+.todoist-add {
+  margin: 0 12px 12px;
+  width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 8px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  transition: background-color 0.15s;
+}
+.todoist-add::placeholder { color: var(--muted-foreground); }
+.todoist-add:hover, .todoist-add:focus { background: var(--accent); }
+.todoist-day-input { margin: 2px 0 4px; width: 100%; }
+.todoist-pending-toggle { width: 100%; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
+.todoist-pending-edit { display: flex; flex-direction: column; gap: 6px; padding: 7px 0; }
+.todoist-pending-edit input, .todoist-pending-edit textarea, .todoist-pending-edit select {
+  font: 12px -apple-system, sans-serif; color: inherit; background: rgba(127, 127, 127, 0.15);
+  border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 6px; padding: 4px 8px; outline: none; resize: vertical;
+  -webkit-user-select: text; user-select: text;
+}
+.todoist-pending-edit :focus { border-color: #6ea8fe; }
+.html-frame { flex: 1; border: 0; width: 100%; background: transparent; }
+.note-body {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+  /* "More below" hint without a scrollbar: the note-colored cover (scrolls with content) hides the
+     shadow (stays at the bottom edge) once you reach the end. */
+  background:
+    linear-gradient(transparent, var(--note-bg, #f7eebb) 40%) local center bottom / 100% 24px no-repeat,
+    radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.16), transparent) scroll center bottom / 100% 10px no-repeat;
+}
+/* Scrollbar visible only while hovering or editing the note. WebKit won't repaint custom
+   scrollbar styles on :hover, but it does repaint an inherited border-color: the thumb is filled by
+   a huge border that inherits the scroller's (otherwise undrawn) border-color. */
+.note-body {
+  border-color: transparent;
+  transition: border-color 0.2s;
+}
+.note-body:hover,
+.note-body:focus-within { border-color: rgba(0, 0, 0, 0.25); }
+.note-body::-webkit-scrollbar { width: 6px; }
+.note-body::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  border-right-style: inset;
+  border-right-width: calc(100vw + 100vh);
+  border-color: inherit;
+}
+.note-body .tiptap {
+  min-height: 100%;
+  box-sizing: border-box; /* otherwise padding makes every note overflow and the scroll shadow never clears */
+  padding: 4px var(--pad) var(--pad);
+  outline: none;
+  line-height: 1.55;
+}
+.tiptap > :first-child { margin-top: 0; }
+.tiptap p { margin: 0 0 10px; }
+.tiptap h1, .tiptap h2, .tiptap h3 { margin: 18px 0 6px; font-family: var(--serif); font-weight: 500; line-height: 1.25; }
+.tiptap h1 { font-size: 24px; }
+.tiptap h2 { font-size: 19px; }
+.tiptap h3 { font-size: 16px; }
+.tiptap .fold-hidden { display: none; }
+.tiptap .fold-heading { position: relative; }
+/* Sits in the note's left padding so headings keep their alignment. */
+.fold-toggle {
+  position: absolute;
+  left: -20px;
+  top: 0;
+  width: 20px;
+  height: 1.25em; /* the heading's line height, so the arrow centers on its first line */
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, transform 0.15s;
+}
+/* Drawn, not a text glyph: glyphs sit off-center in their box, so rotating one shifts it. */
+.fold-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 12px;
+  height: 9px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.fold-heading:hover .fold-toggle { opacity: 0.5; }
+.fold-heading .fold-toggle:hover { opacity: 0.9; }
+.fold-collapsed .fold-toggle { opacity: 0.5; transform: rotate(-90deg); }
+.tiptap ul, .tiptap ol { margin: 0 0 10px; padding-left: 20px; }
+.tiptap li > p { margin-bottom: 2px; }
+.tiptap code {
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(0, 0, 0, 0.08);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+.tiptap pre {
+  background: rgba(0, 0, 0, 0.08);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin: 0 0 6px;
+  overflow-x: auto;
+}
+.tiptap pre code { background: none; padding: 0; }
+.tiptap blockquote {
+  margin: 0 0 6px;
+  padding-left: 10px;
+  border-left: 3px solid rgba(0, 0, 0, 0.2);
+}
+.tiptap hr { border: none; border-top: 1px solid rgba(0, 0, 0, 0.14); margin: 16px 0; }
+.tiptap a { color: #1d5fbf; cursor: pointer; }
+.tiptap ul[data-type="taskList"] { list-style: none; padding-left: 2px; }
+.tiptap ul[data-type="taskList"] li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.4; }
+/* Label is one text line tall so the box centers on the first line of the item. */
+.tiptap ul[data-type="taskList"] li > label { display: flex; align-items: center; height: 1.4em; flex-shrink: 0; }
+.tiptap ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
+.tiptap ul[data-type="taskList"] li > div > p { margin-bottom: 4px; }
+.tiptap ul[data-type="taskList"] input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  display: grid;
+  place-content: center;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.tiptap ul[data-type="taskList"] input[type="checkbox"]:hover { border-color: color-mix(in srgb, currentColor 65%, transparent); }
+.tiptap ul[data-type="taskList"] input[type="checkbox"]::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: #fff;
+  clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 24%, 86% 10%, 37% 72%);
+  transform: scale(0);
+  transition: transform 0.12s ease-out;
+}
+.tiptap ul[data-type="taskList"] input[type="checkbox"]:checked {
+  background: color-mix(in srgb, currentColor 70%, transparent);
+  border-color: transparent;
+}
+.tiptap ul[data-type="taskList"] input[type="checkbox"]:checked::after { transform: scale(1); }
+.tiptap ul[data-type="taskList"] li[data-checked="true"] > div { opacity: 0.45; text-decoration: line-through; }
+.canvas-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.35) 1px, transparent 1.5px);
+  background-position: -8px -8px;
+}
+.ghost {
+  position: absolute;
+  border: 2px dashed rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: #fff;
+  font-size: 11px;
+  padding: 4px 10px;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.edit-scrim { position: fixed; inset: 0; z-index: 9; }
+.edit-bar {
+  position: fixed;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 540px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(28, 28, 32, 0.88);
+  color: #e8e8ea;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  z-index: 10;
+}
+.edit-brand { display: flex; align-items: center; gap: 8px; margin-right: 8px; font-weight: 600; font-size: 13px; }
+.edit-brand img { width: 36px; height: 36px; border-radius: 8px; }
+.edit-spacer { flex: 1; }
+.edit-label { font-size: 12px; opacity: 0.6; }
+.edit-menu-anchor { position: relative; }
+.edit-menu {
+  position: absolute;
+  top: calc(100% + 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(28, 28, 32, 0.96);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.profile-menu { left: 0; width: 320px; }
+.arrange-menu { right: 0; width: 140px; gap: 2px; padding: 6px; }
+.arrange-menu .edit-label { padding: 2px 9px 4px; }
+.edit-field { display: flex; flex-direction: column; gap: 4px; }
+.edit-bar button.active { background: rgba(255, 255, 255, 0.25); }
+.edit-bar button, .toast button {
+  font: 13px -apple-system, sans-serif;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.edit-bar button:hover, .toast button:hover { background: rgba(255, 255, 255, 0.2); }
+.edit-bar .arrange-menu button { background: none; border-color: transparent; text-align: left; }
+.edit-bar .arrange-menu button:hover { background: rgba(255, 255, 255, 0.14); }
+.edit-bar input {
+  font: 13px -apple-system, sans-serif;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 3px 8px;
+  outline: none;
+}
+.edit-bar input:focus { border-color: #6ea8fe; }
+.profile-list { display: flex; flex-direction: column; gap: 6px; }
+.profile-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; }
+.toast {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(28, 28, 32, 0.9);
+  color: #e8e8ea;
+  font-size: 13px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  z-index: 5;
+}
+.arrange-toast { position: fixed; top: 116px; left: 50%; transform: translateX(-50%); }
+.settings {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.settings label, .settings-field { display: flex; flex-direction: column; gap: 4px; }
+.settings label > span, .settings-field > span { font-weight: 600; opacity: 0.8; }
+.settings small { opacity: 0.6; }
+.settings-toggle { flex-direction: row !important; align-items: center; justify-content: space-between; }
+.settings input:not([type="checkbox"]), .settings textarea, .settings select {
+  font: 13px -apple-system, sans-serif;
+  color: inherit;
+  background: rgba(127, 127, 127, 0.15);
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 6px;
+  padding: 4px 8px;
+  outline: none;
+  resize: vertical;
+}
+.settings textarea.code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.settings :focus { border-color: #6ea8fe; }
+.settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; }
+.settings-actions button {
+  font: 12px -apple-system, sans-serif;
+  color: inherit;
+  background: rgba(127, 127, 127, 0.2);
+  border: none;
+  border-radius: 6px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.settings-actions button.primary { background: #3b82f6; color: #fff; }
+.error-banner {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #b42318;
+  color: #fff;
+  font-size: 13px;
+  z-index: 20;
+}
+.widget-menu-button {
+  all: unset;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 16px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.widget-menu-button:hover { opacity: 1; background: rgba(127, 127, 127, 0.2); }
+.gallery-panel {
+  position: fixed;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(680px, calc(100vw - 48px));
+  height: 34vh; /* fixed, so filtering by search doesn't resize the sheet */
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(30, 30, 34, 0.9);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  color: #e8e8ea;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  z-index: 30;
+}
+.gallery-title { font-size: 18px; font-weight: 700; display: flex; justify-content: space-between; }
+.gallery-title button { font-size: 16px; color: inherit; background: none; border: none; cursor: pointer; opacity: 0.7; }
+.gallery-search {
+  font: 13px -apple-system, sans-serif;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 6px 10px;
+  outline: none;
+}
+.gallery-search:focus { border-color: #6ea8fe; }
+.gallery-hint { font-size: 12px; opacity: 0.55; }
+.gallery-list { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); align-content: start; gap: 8px; overflow-y: auto; }
+.gallery-item {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: grab;
+}
+.gallery-item:hover { background: rgba(255, 255, 255, 0.11); }
+.gallery-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 18px;
+}
+.gallery-text { display: flex; flex-direction: column; min-width: 0; }
+.gallery-name { font-weight: 600; font-size: 13px; }
+.gallery-desc { font-size: 11px; opacity: 0.6; }
+.gallery-item button {
+  font: 12px -apple-system, sans-serif;
+  color: #fff;
+  background: #3b82f6;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.edit-bar button.primary { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+.md-empty { padding: 4px var(--pad) var(--pad); display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.md-empty-actions { display: flex; gap: 8px; }
+.md-bar { display: flex; align-items: center; gap: 6px; padding: 6px var(--pad); font-size: 12px; background: rgba(0, 0, 0, 0.08); }
+.md-error { color: #b42318; }
+.settings-file { display: flex; gap: 6px; }
+.settings-checklist { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.settings-checklist-group { font-size: 11px; font-weight: 600; opacity: 0.6; margin: 6px 0 2px; }
+.settings-checklist-item { display: flex !important; flex-direction: row !important; align-items: center; gap: 6px; }
+.settings-checklist-item .cal-dot { margin-top: 0; }
+.settings-file input { flex: 1; min-width: 0; }
+.web-frame { flex: 1; border: 0; width: 100%; background: #fff; }
+.embed-host { flex: 1; width: 100%; min-height: 0; }
+.widget-crash { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.widget-crash code { font-size: 11px; opacity: 0.7; white-space: pre-wrap; word-break: break-word; }
+.widget-crash button {
+  align-self: flex-start;
+  font: 12px -apple-system, sans-serif;
+  color: inherit;
+  background: rgba(127, 127, 127, 0.2);
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  border-radius: 6px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+@keyframes pulse-ring {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(110, 168, 254, 0), 0 6px 20px rgba(0, 0, 0, 0.25); }
+  50% { box-shadow: 0 0 0 6px rgba(110, 168, 254, 0.9), 0 6px 20px rgba(0, 0, 0, 0.25); }
+}
+@keyframes pop-in {
+  0% { transform: scale(0.85); opacity: 0.4; }
+  60% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.widget.pulse { animation: pop-in 0.35s ease-out, pulse-ring 0.8s ease-in-out 0.35s 3; z-index: 4; }
+.widget-fresh { min-width: 0; flex-shrink: 1000; overflow: hidden; font-size: 10px; opacity: 0; transition: opacity 0.15s; white-space: nowrap; margin-left: auto; }
+.widget:hover .widget-fresh, .widget-fresh.problem { opacity: 0.7; }
+.widget-fresh.problem { color: var(--warning); }
+.widget.stale .widget-body { opacity: 0.55; transition: opacity 0.3s; }
+
+/* HabitHerd: cells are filled in the habit's own color; everything else stays quiet. */
+.habits { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.widget:not(:has(.widget-bar)) .habits { padding-top: var(--pad); }
+.habits-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--pad) var(--pad); }
+.habits .status-msg { padding: 4px 0; }
+.habit-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.habit-row .habit-cell { flex: none; width: 18px; height: 18px; border-radius: 50%; }
+.habit-row.done .habit-name { color: var(--muted-foreground); }
+.habit-icon { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--habit); color: #111827; }
+.habit-icon.dark { color: #fff; }
+.habit-title { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.habit-label { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.habit-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.habit-level { color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.habit-grid.month .habit-label { flex-direction: row; align-items: baseline; gap: 6px; }
+.habit-grid.month .habit-level { flex: none; }
+.habit-progress, .habit-streak { flex: none; color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.habit-add { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: var(--accent); color: var(--foreground); cursor: pointer; }
+.habit-cell {
+  position: relative; display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 4px;
+  background: var(--accent); cursor: pointer;
+}
+.habit-cell.off { background: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
+.habit-cell.done { background: var(--habit); }
+.habit-cell.today:not(.done) { box-shadow: inset 0 0 0 1px var(--muted-foreground); }
+.habit-cell:disabled { opacity: 0.45; cursor: default; }
+.habit-cell.readonly { cursor: default; }
+.habit-cell:not(:disabled):not(.readonly):hover { filter: brightness(1.25); }
+.habit-cell.noted::after { content: ""; position: absolute; top: 2px; right: 2px; width: 4px; height: 4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--background) 60%, transparent); }
+.habit-grid { display: flex; flex-direction: column; gap: 6px; }
+.habit-grid-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 28px; align-items: center; gap: 8px; }
+.habit-grid .habit-progress { text-align: right; }
+.habit-cells { display: grid; grid-template-columns: repeat(var(--days), minmax(0, 1fr)); gap: 3px; }
+.habit-grid-head .habit-cells { color: var(--muted-foreground); font-size: 11px; text-align: center; }
+.habit-grid-head .today { color: var(--foreground); }
+.habit-grid.month { gap: 10px; }
+.habit-grid.month .habit-grid-row { grid-template-columns: minmax(0, 1fr) 28px; row-gap: 4px; }
+.habit-grid.month .habit-cells { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
+.habit-grid.month .habit-cell { border-radius: 2px; }
+.habit-grid.month .habit-cell.noted::after { display: none; }
+.habit-details { display: flex; flex-direction: column; gap: 8px; }
+.habit-details-title { padding-right: 16px; font-family: var(--serif); font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.habit-count { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.habit-count button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: rgba(255, 255, 255, 0.1); color: inherit; cursor: pointer; }
+.habit-details textarea {
+  box-sizing: border-box; width: 100%; min-height: 64px; padding: 6px 8px; border: 0; border-radius: 6px; outline: none; resize: vertical;
+  background: rgba(255, 255, 255, 0.08); color: inherit; font: inherit; -webkit-user-select: text; user-select: text;
+}
+.habit-clear { align-self: flex-start; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 12px; opacity: 0.6; cursor: pointer; }
+.habit-clear:hover { opacity: 1; }
+
+/* Focus mode: the clock is the one thing to look at. Layout follows the widget's own size, dropping
+   the least important things first. Must stay usable at MIN_W x MIN_H. */
+.focus-mode { flex: 1; min-height: 0; container: focus-mode / size; }
+.focus-mode-body { box-sizing: border-box; height: 100%; display: flex; flex-direction: column; gap: 10px; padding: 2px var(--pad) var(--pad); overflow: hidden; }
+.widget:not(:has(.widget-bar)) .focus-mode-body { padding-top: var(--pad); }
+.focus-mode button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 10px; border: 0; border-radius: 8px; background: var(--accent); color: var(--foreground); font: inherit; font-size: 13px; cursor: pointer; }
+.focus-mode button:hover:not(:disabled) { background: rgba(238, 236, 230, 0.16); }
+.focus-mode button:disabled { opacity: 0.45; cursor: default; }
+.focus-mode-ring { position: relative; flex: 1; min-height: 0; container-type: size; }
+.focus-mode-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.focus-mode-ring circle { fill: none; stroke-width: 3; }
+.focus-mode-ring-track { stroke: var(--accent); }
+.focus-mode-ring-left { stroke: var(--primary); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+.focus-mode-ring.paused .focus-mode-ring-left { stroke: var(--muted-foreground); }
+@media (prefers-reduced-motion: reduce) { .focus-mode-ring-left { transition: none; } }
+.focus-mode-clock {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-family: var(--serif); font-size: clamp(18px, 24cqmin, 48px); font-weight: 300; font-variant-numeric: tabular-nums;
+}
+.focus-mode-note { color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
+.focus-mode-body.session .focus-mode-note { text-align: center; }
+.focus-mode-actions { display: flex; gap: 8px; }
+.focus-mode-actions button { flex: 1; }
+.focus-mode-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.focus-mode-presets button { padding: 6px 0; }
+/* Same columns as the presets, so Start sits under the last one. */
+.focus-mode-custom { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.focus-mode-custom button { padding: 6px 0; }
+.focus-mode-minutes { grid-column: span 3; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; background: var(--accent); color: var(--muted-foreground); font-size: 13px; cursor: text; }
+.focus-mode-minutes:focus-within { background: rgba(238, 236, 230, 0.16); }
+.focus-mode-minutes input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--foreground); font: inherit; -webkit-user-select: text; user-select: text; }
+.focus-mode-minutes input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.focus-mode-stats { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.focus-mode-day { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.focus-mode-body.session .focus-mode-day { text-align: center; }
+
+@container focus-mode (max-width: 250px) {
+  .focus-mode-body { padding-left: 14px; padding-right: 14px; }
+  .focus-mode-presets button { font-size: 12px; }
+}
+/* Short: one row, with the clock beside a small ring. */
+@container focus-mode (max-height: 240px) { .focus-mode-body.session .focus-mode-day { display: none; } }
+/* Short: the stats matter more than the custom length and the app list. */
+@container focus-mode (max-height: 260px) { .focus-mode-body:not(.session) :is(.focus-mode-custom, .focus-mode-note) { display: none; } }
+@container focus-mode (max-height: 160px) { .focus-mode-chart { display: none; } .focus-mode-stats { flex: none; } }
+@container focus-mode (max-height: 170px) {
+  .focus-mode-body { gap: 8px; padding-bottom: 12px; }
+  .widget:not(:has(.widget-bar)) .focus-mode-body { padding-top: 12px; }
+  /* Even padding keeps the row centered, with or without a title bar. */
+  .widget .focus-mode-body.session { flex-direction: row; align-items: center; padding-top: 6px; padding-bottom: 6px; }
+  .focus-mode-body.session .focus-mode-note { display: none; }
+  .focus-mode-body.session .focus-mode-ring { display: flex; align-items: center; gap: 10px; height: 100%; max-height: 72px; min-width: 0; container-type: normal; }
+  .focus-mode-body.session .focus-mode-ring svg { position: static; flex: none; width: auto; aspect-ratio: 1; }
+  .focus-mode-body.session .focus-mode-clock { position: static; font-size: 26px; line-height: 1; }
+  .focus-mode-actions { flex: none; }
+  .focus-mode-actions button { flex: none; }
+  .focus-mode-actions button span { display: none; }
+  .focus-mode-body:not(.session) .focus-mode-note { display: none; }
+  .focus-mode-body.finishing .focus-mode-ring { display: none; }
+  .focus-mode-body.finishing .focus-mode-note { display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+  .focus-mode-body.finishing .focus-mode-actions button span { display: inline; }
+}
+@container focus-mode (max-height: 120px) { .focus-mode-custom { display: none; } }
+/* Short and narrow: everything shrinks so both buttons fit. */
+@container focus-mode (max-height: 170px) and (max-width: 260px) {
+  .focus-mode-body.session .focus-mode-ring { gap: 6px; }
+  .focus-mode-body.session .focus-mode-ring svg { height: 36px; }
+  .focus-mode-body.session .focus-mode-clock { font-size: 20px; }
+  .focus-mode-actions { gap: 4px; }
+  .focus-mode-actions button { padding: 5px; }
+}
+@container focus-mode (max-height: 170px) and (max-width: 190px) {
+  .focus-mode-body { padding-left: 10px; padding-right: 10px; }
+  .focus-mode-body.session { gap: 4px; }
+  /* Too small for a ring to show progress; the clock says it all. */
+  .focus-mode-body.session .focus-mode-ring svg { display: none; }
+  .focus-mode-body.session .focus-mode-clock { font-size: 24px; }
+}
+@container focus-mode (max-width: 190px) {
+  .focus-mode-actions button span { display: none; }
+}
+/* Smallest height, at any width: just the clock and buttons. */
+@container focus-mode (max-height: 80px) {
+  .focus-mode-body { padding-top: 0; padding-bottom: 8px; }
+  .widget:not(:has(.widget-bar)) .focus-mode-body:not(.session) { justify-content: center; padding-top: 8px; padding-bottom: 8px; }
+  .focus-mode-stats, .focus-mode-day { display: none; }
+  .focus-mode-body.session .focus-mode-ring svg { display: none; }
+  .focus-mode-body.session .focus-mode-clock { font-size: min(34px, 60cqh); }
+}
+@container focus-mode (max-height: 80px) and (max-width: 190px) {
+  .focus-mode-body.session .focus-mode-clock { font-size: min(28px, 60cqh); }
+}

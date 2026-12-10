@@ -1,0 +1,42 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it } from "vitest";
+import { useOverlayRects } from "../sdk/overlays";
+import { Popover, placePopover } from "./Popover";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe("Popover", () => {
+  it("reports its hit rect without re-render loops, and removes it on close", () => {
+    const errors: unknown[] = [];
+    let rects: unknown[] = [];
+    // Like App: re-renders the popover (with new children) whenever overlay rects change.
+    function Host({ open }: { open: boolean }) {
+      rects = useOverlayRects();
+      return open ? (
+        <Popover frame={{ x: 100, y: 100, w: 200, h: 300 }} anchor={{ x: 100, y: 150, w: 200, h: 30 }} onClose={() => {}}>
+          <span>details</span>
+        </Popover>
+      ) : null;
+    }
+    const root = createRoot(document.body.appendChild(document.createElement("div")), {
+      onUncaughtError: (e) => errors.push(e),
+    });
+    act(() => root.render(<Host open />));
+    expect(errors).toEqual([]);
+    expect(document.querySelector(".popover")?.textContent).toContain("details");
+    expect(rects).toHaveLength(1);
+    act(() => root.render(<Host open={false} />));
+    expect(rects).toEqual([]);
+  });
+
+  it("stays above the Dock when opened low on the screen", () => {
+    const frame = { x: 100, y: 0, w: 300, h: 900 };
+    const anchor = { x: 100, y: 700, w: 300, h: 30 };
+    // 1000px window, usable area ends at 920 (Dock below): a 500px popover moves up to end at 912.
+    expect(placePopover(frame, anchor, { w: 400, h: 500 }, { w: 1600, bottom: 920 })).toEqual({ left: 408, top: 412 });
+    // Too tall to fit: pinned to the top margin rather than pushed off screen.
+    expect(placePopover(frame, anchor, { w: 400, h: 1200 }, { w: 1600, bottom: 920 }).top).toBe(8);
+  });
+});

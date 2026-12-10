@@ -1,0 +1,369 @@
+{
+  "version": 1,
+  "generated_at": "2026-11-20T09:06:20-07:00",
+  "source": "plan/quarter.md",
+  "theme": {
+    "title": "Steady Hands",
+    "note": "year.md"
+  },
+  "quarter": {
+    "name": "Q4 2026",
+    "start_date": "2026-10-01",
+    "end_date": "2026-12-31"
+  },
+  "goals": [
+    {
+      "id": "ship-a-reliable-product",
+      "title": "Ship a reliable product",
+      "vto_project": "Quality first",
+      "summary": "Jamie shipped the first slice to staging.",
+      "target_date": "2026-12-31",
+      "projects": [
+        {
+          "id": "bug-bash-program",
+          "label": "Bug Bash Program",
+          "target": null,
+          "owner": "Riley, Casey, Taylor",
+          "linear": [
+            "bug-bash-program-154a682b08d5",
+            "flaky-test-hunt-dbbf32fcfdd6",
+            "access-reviews-d05052764927",
+            "test-automation-eb41a0071798",
+            "release-train-8ea6e0940c67"
+          ],
+          "linear_links": [
+            {
+              "label": "Hiring Loop",
+              "url": "https://linear.app/acme/project/bug-bash-program-154a682b08d5"
+            },
+            {
+              "label": "Bug Bash Program 20",
+              "url": "https://linear.app/acme/project/flaky-test-hunt-dbbf32fcfdd6"
+            },
+            {
+              "label": "Release Train 21",
+              "url": "https://linear.app/acme/project/access-reviews-d05052764927"
+            },
+            {
+              "label": "Test Automation 22",
+              "url": "https://linear.app/acme/project/test-automation-eb41a0071798"
+            },
+            {
+              "label": "Review Bot 23",
+              "url": "https://linear.app/acme/project/release-train-8ea6e0940c67"
+            }
+          ],
+          "slack": [
+            "deploys"
+          ],
+          "docs": [
+            {
+              "label": "Deploy Pipeline 24",
+              "url": "https://docs.example.com/doc-1"
+            }
+          ],
+          "slite": [
+            "bb7d6e5e93e712"
+          ],
+          "success": "Error rate under 0.5% for four straight weeks"
+        },
+        {
+          "id": "release-train",
+          "label": "Test Automation",
+          "target": "notes/bug-bash-program",
+          "owner": "Jamie",
+          "linear": [
+            "weekly-writing-fe1ccb0500db"
+          ],
+          "linear_links": [
+            {
+              "label": "Observability Revamp 25",
+              "url": "https://linear.app/acme/project/weekly-writing-fe1ccb0500db"
+            }
+          ],
+          "slack": [],
+          "docs": [],
+          "slite": [],
+          "success": "Every service deploys on merge"
+        },
+        {
+          "id": "test-automation",
+          "label": "Review Bot",
+          "target": "notes/release-train",
+          "owner": "Priya",
+          "linear": [
+            "deploy-pipeline-e5d6986e7665"
+          ],
+          "linear_links": [
+            {
+              "label": "Family Dinners",
+              "url": "https://linear.app/acme/project/deploy-pipeline-e5d6986e7665"
+            }
+          ],
+          "slack": [
+            "release-train",
+            "incidents"
+          ],
+          "docs": [],
+          "slite": [],
+          "success": "Median PR review time under 4 hours"
+        },
+        {
+          "id": "review-bot",
+          "label": "Deploy Pipeline",
+          "target": "notes/test-automation",
+          "owner": "Robin",
+          "linear": [
+            "observability-revamp-f09c32e256af",
+            "secrets-rotation-8774c88ac5d5",
+            "mentoring-circle-fc0871656fd7"
+          ],
+          "linear_links": [
+            {
+              "label": "Running Habit",
+              "url": "https://linear.app/acme/project/observability-revamp-f09c32e256af"
+            },
+            {
+              "label": "API Cleanup",
+              "url": "https://linear.app/acme/project/secrets-rotation-8774c88ac5d5"
+            },
+            {
+              "label": "Flaky Test Hunt",
+              "url": "https://linear.app/acme/project/mentoring-circle-fc0871656fd7"
+            }
+          ],
+          "slack": [
+            "eng-reliability",
+            "security"
+          ],
+          "docs": [],
+          "slite": [],
+          "success": "All critical findings closed"
+        }
+      ],
+      "docs": [
+        {
+          "label": "Onboarding Docs 26",
+          "target": "notes/review-bot"
+        }
+      ],
+      "todoist": [
+        {
+          "label": "Access Reviews 27",
+          "url": "https://app.todoist.com/app/project/f0e1d2c3b4a50001"
+        }
+      ],
+      "success": [
+        {
+          "text": "Robin asked for a decision on scope by Friday.",
+          "done": false
+        },
+        {
+          "text": "Avery closed three issues and opened one follow-up.",
+          "done": false
+        },
+        {
+          "text": "Alex shared a draft plan for feedback.",
+          "done": false
+        },
+        {
+          "text": "Sam moved the target date out a week.",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "speed-up-delivery",
+      "title": "Speed up delivery",
+      "vto_project": "Faster feedback loops",
+      "summary": "Priya confirmed the rollout plan with the team.",
+      "target_date": "2026-12-31",
+      "projects": [
+        {
+          "id": "deploy-pipeline",
+          "label": "Observability Revamp",
+          "target": "notes/deploy-pipeline",
+          "owner": "Avery",
+          "linear": [
+            "family-dinners-c50cc7f69841"
+          ],
+          "linear_links": [
+            {
+              "label": "Design Reviews",
+              "url": "https://linear.app/acme/project/family-dinners-c50cc7f69841"
+            }
+          ],
+          "slack": [
+            "eng-leads",
+            "platform"
+          ],
+          "docs": [],
+          "slite": [],
+          "success": "Two teammates lead projects on their own"
+        },
+        {
+          "id": "observability-revamp",
+          "label": "Onboarding Docs",
+          "target": null,
+          "owner": "Alex",
+          "linear": [
+            "running-habit-9562f07d24eb"
+          ],
+          "linear_links": [
+            {
+              "label": "Incident Drills",
+              "url": "https://linear.app/acme/project/running-habit-9562f07d24eb"
+            }
+          ],
+          "slack": [],
+          "docs": [
+            {
+              "label": "Secrets Rotation 28",
+              "url": "https://docs.example.com/doc-19"
+            }
+          ],
+          "slite": [
+            "59a32af1d97cdd"
+          ],
+          "success": "Flaky tests under 1%"
+        }
+      ],
+      "docs": [],
+      "todoist": [
+        {
+          "label": "Access Reviews 27",
+          "url": "https://app.todoist.com/app/project/f0e1d2c3b4a50001"
+        }
+      ],
+      "success": [
+        {
+          "text": "Jordan paired on the failing tests and fixed two.",
+          "done": false
+        },
+        {
+          "text": "Morgan wrote up notes from the planning session.",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "harden-security",
+      "title": "Harden security",
+      "vto_project": "Security by default",
+      "summary": "Riley agreed on owners for the remaining work.",
+      "target_date": "2026-12-31",
+      "projects": [
+        {
+          "id": "onboarding-docs",
+          "label": "Access Reviews",
+          "target": "notes/observability-revamp",
+          "owner": "Robin",
+          "linear": [
+            "api-cleanup-db23cc7fc4ee"
+          ],
+          "linear_links": [
+            {
+              "label": "Access Reviews",
+              "url": "https://linear.app/acme/project/api-cleanup-db23cc7fc4ee"
+            }
+          ],
+          "slack": [
+            "qa",
+            "team-growth"
+          ],
+          "docs": [],
+          "slite": [],
+          "success": "Release notes ship with every deploy"
+        }
+      ],
+      "docs": [
+        {
+          "label": "Threat Model 29",
+          "target": "notes/onboarding-docs"
+        },
+        {
+          "label": "Mentoring Circle 30",
+          "target": "notes/access-reviews"
+        }
+      ],
+      "todoist": [
+        {
+          "label": "Access Reviews 27",
+          "url": "https://app.todoist.com/app/project/f0e1d2c3b4a50001"
+        },
+        {
+          "label": "Weekly Writing 31",
+          "url": "https://app.todoist.com/app/project/f0e1d2c3b4a50002"
+        }
+      ],
+      "success": [
+        {
+          "text": "Casey reported the error rate is down since the fix.",
+          "done": false
+        },
+        {
+          "text": "Taylor proposed splitting the project into two phases.",
+          "done": false
+        },
+        {
+          "text": "Jamie scheduled a review for next Tuesday.",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "grow-as-a-leader",
+      "title": "Grow as a leader",
+      "vto_project": "Core values",
+      "summary": "Robin noted no progress since last week.",
+      "target_date": "2026-12-31",
+      "projects": [
+        {
+          "id": "access-reviews",
+          "label": "Secrets Rotation",
+          "target": "notes/secrets-rotation",
+          "owner": "Priya",
+          "linear": [],
+          "linear_links": [],
+          "slack": [],
+          "docs": [],
+          "slite": [],
+          "success": "Access reviewed for every system"
+        },
+        {
+          "id": "secrets-rotation",
+          "label": "Threat Model",
+          "target": null,
+          "owner": "Priya",
+          "linear": [],
+          "linear_links": [],
+          "slack": [],
+          "docs": [],
+          "slite": [],
+          "success": null
+        },
+        {
+          "id": "threat-model",
+          "label": "Mentoring Circle",
+          "target": "notes/threat-model",
+          "owner": "Priya",
+          "linear": [],
+          "linear_links": [],
+          "slack": [],
+          "docs": [],
+          "slite": [],
+          "success": "One talk given at a meetup"
+        }
+      ],
+      "docs": [],
+      "todoist": [
+        {
+          "label": "Access Reviews 27",
+          "url": "https://app.todoist.com/app/project/f0e1d2c3b4a50001"
+        }
+      ],
+      "success": []
+    }
+  ],
+  "not_right_now": []
+}

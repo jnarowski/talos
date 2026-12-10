@@ -1,0 +1,264 @@
+import { httpJson, httpText } from "../sdk/http";
+
+const API = "https://api.todoist.com/api/v1";
+const AUTH = { Authorization: "Bearer env:TODOIST_TOKEN" };
+
+export type Due = { date: string; string?: string; is_recurring?: boolean; timezone?: string | null };
+
+export type Task = {
+  id: string;
+  content: string;
+  /** 4 = p1 (most urgent) … 1 = p4. */
+  priority: number;
+  /** `date` is YYYY-MM-DD, or YYYY-MM-DDTHH:MM:SS[Z] when the task has a time. */
+  due: Due | null;
+  /** Hard deadline, separate from the due date. */
+  deadline?: { date: string } | null;
+  labels?: string[];
+  /** Markdown notes. */
+  description?: string;
+  checked?: boolean;
+};
+
+/** Preset views; "custom" uses the widget's own filter. */
+export const VIEWS: Record<string, { label: string; filter: string }> = {
+  today: { label: "Today & overdue", filter: "today | overdue" },
+  week: { label: "Overdue + next 7 days", filter: "overdue | 7 days" },
+  upcoming: { label: "Upcoming (7 days)", filter: "7 days & !today" },
+  custom: { label: "Custom filter", filter: "" },
+};
+
+export function viewFilter(view: string, custom: string): string {
+  return view === "custom" ? custom.trim() : (VIEWS[view] ?? VIEWS.today).filter;
+}
+
+export async function fetchTasks(filter: string): Promise<Task[]> {
+  const url = `${API}/tasks/filter?limit=200&query=${encodeURIComponent(filter)}`;
+  // No proxy cache: after closing a task, the next refresh must not return the stale list.
+  const res = await httpJson<{ results: Task[] }>(url, { headers: AUTH, cacheSec: 0 });
+  return res.results;
+}
+
+/** Todoist's named colors (labels, projects). */
+export const TODOIST_COLORS: Record<string, string> = {
+  berry_red: "#b8256f",
+  red: "#db4035",
+  orange: "#ff9933",
+  yellow: "#fad000",
+  olive_green: "#afb83b",
+  lime_green: "#7ecc49",
+  green: "#299438",
+  mint_green: "#6accbc",
+  teal: "#158fad",
+  sky_blue: "#14aaf5",
+  light_blue: "#96c3eb",
+  blue: "#4073ff",
+  grape: "#884dff",
+  violet: "#af38eb",
+  lavender: "#eb96eb",
+  magenta: "#e05194",
+  salmon: "#ff8d85",
+  charcoal: "#808080",
+  grey: "#b8b8b8",
+  taupe: "#ccac93",
+};
+
+/** Label name → hex color. Unknown colors (and shared labels you don't own) are left out. */
+export function labelColors(labels: { name: string; color: string }[]): Record<string, string> {
+  return Object.fromEntries(labels.filter((l) => TODOIST_COLORS[l.color]).map((l) => [l.name, TODOIST_COLORS[l.color]]));
+}
+
+export async function fetchLabelColors(): Promise<Record<string, string>> {
+  // Labels rarely change; share one fetch across widgets for 5 minutes.
+  const res = await httpJson<{ results: { name: string; color: string }[] }>(`${API}/labels?limit=200`, {
+    headers: AUTH,
+    cacheSec: 300,
+  });
+  return labelColors(res.results);
+}
+
+export const closeTask = (id: string) => httpText(`${API}/tasks/${id}/close`, { method: "POST", headers: AUTH });
+
+export const reopenTask = (id: string) => httpText(`${API}/tasks/${id}/reopen`, { method: "POST", headers: AUTH });
+
+export const taskUrl = (id: string) => `todoist://task?id=${encodeURIComponent(id)}`;
+
+/** Up to `limit` active tasks matching `query` (today's and overdue when empty), for pickers. */
+export async function searchTasks(query: string, limit = 6): Promise<Task[]> {
+  // Filter syntax characters would turn the search into a different filter.
+  const q = query.replace(/[&|!(),\\]/g, " ").trim();
+  const filter = q ? `search: ${q}` : "today | overdue";
+  const url = `${API}/tasks/filter?limit=${limit}&query=${encodeURIComponent(filter)}`;
+  const res = await httpJson<{ results: Task[] }>(url, { headers: AUTH, cacheSec: 0 });
+  return res.results;
+}
+
+/** The active tasks among `ids`; completed or deleted ones are left out. */
+export async function fetchTasksById(ids: string[]): Promise<Task[]> {
+  const url = `${API}/tasks?limit=200&ids=${ids.map(encodeURIComponent).join(",")}`;
+  const res = await httpJson<{ results: Task[] }>(url, { headers: AUTH, cacheSec: 0 });
+  return res.results;
+}
+
+/**
+ * Reschedule a task to `day`. Uses the Sync API with a full due object because the REST
+ * `due_date` update drops recurrence.
+ */
+export async function rescheduleTask(t: Task, day: string): Promise<void> {
+  const uuid = crypto.randomUUID();
+  const res = await httpJson<{ sync_status: Record<string, unknown> }>(`${API}/sync`, {
+    method: "POST",
+    headers: { ...AUTH, "Content-Type": "application/x-www-form-urlencoded" },
+    body: `commands=${encodeURIComponent(
+      JSON.stringify([{ type: "item_update", uuid, args: { id: t.id, due: movedDue(t.due, day) } }]),
+    )}`,
+    cacheSec: 0,
+  });
+  // Sync answers 200 even when the command fails; the per-command status says.
+  const status = res.sync_status[uuid];
+  if (status !== "ok") throw new Error(`Reschedule failed: ${JSON.stringify(status)}`);
+}
+
+/** `due` moved to `day`, keeping its time (and timezone) and, for recurring tasks, the recurrence. */
+export function movedDue(due: Due | null, day: string): Due {
+  if (!due) return { date: day };
+  let date = day;
+  if (due.date.endsWith("Z")) {
+    // Fixed-timezone times are UTC: keep the local time of day on the new local day.
+    const t = new Date(due.date);
+    const local = new Date(`${day}T00:00`);
+    local.setHours(t.getHours(), t.getMinutes());
+    date = local.toISOString().replace(/\.\d{3}Z$/, "Z");
+  } else if (due.date.length > 10) date = day + due.date.slice(10);
+  const moved: Due = { date };
+  if (due.timezone) moved.timezone = due.timezone;
+  if (due.is_recurring) Object.assign(moved, { string: due.string, is_recurring: true });
+  return moved;
+}
+
+/** Create a task from exact fields; unlike quick-add, the content isn't parsed for dates or tags. */
+export const addTask = (task: { content: string; description?: string; due_string?: string; priority?: number }) =>
+  httpJson<Task>(`${API}/tasks`, {
+    method: "POST",
+    headers: { ...AUTH, "Content-Type": "application/json" },
+    body: JSON.stringify(task),
+    cacheSec: 0,
+  });
+
+export type Project = { id: string; name: string; inbox_project?: boolean };
+
+export async function fetchProjects(): Promise<Project[]> {
+  // Projects rarely change; share one fetch across widgets for 5 minutes.
+  const res = await httpJson<{ results: Project[] }>(`${API}/projects?limit=200`, { headers: AUTH, cacheSec: 300 });
+  return res.results;
+}
+
+/** Set a task's description and, when given, move it to `projectId`, in one Sync call. */
+export async function describeAndMove(id: string, description: string, projectId?: string): Promise<void> {
+  const commands: { type: string; uuid: string; args: Record<string, string> }[] = [
+    { type: "item_update", uuid: crypto.randomUUID(), args: { id, description } },
+  ];
+  if (projectId) commands.push({ type: "item_move", uuid: crypto.randomUUID(), args: { id, project_id: projectId } });
+  const res = await httpJson<{ sync_status: Record<string, unknown> }>(`${API}/sync`, {
+    method: "POST",
+    headers: { ...AUTH, "Content-Type": "application/x-www-form-urlencoded" },
+    body: `commands=${encodeURIComponent(JSON.stringify(commands))}`,
+    cacheSec: 0,
+  });
+  // Sync answers 200 even when a command fails; the per-command status says.
+  const failed = commands.map((c) => res.sync_status[c.uuid]).filter((st) => st !== "ok");
+  if (failed.length) throw new Error(`Task update failed: ${JSON.stringify(failed)}`);
+}
+
+/** Replace a task's labels and complete it, in one Sync call. */
+export async function resolveTask(id: string, labels: string[]): Promise<void> {
+  const commands = [
+    { type: "item_update", uuid: crypto.randomUUID(), args: { id, labels } },
+    { type: "item_close", uuid: crypto.randomUUID(), args: { id } },
+  ];
+  const res = await httpJson<{ sync_status: Record<string, unknown> }>(`${API}/sync`, {
+    method: "POST",
+    headers: { ...AUTH, "Content-Type": "application/x-www-form-urlencoded" },
+    body: `commands=${encodeURIComponent(JSON.stringify(commands))}`,
+    cacheSec: 0,
+  });
+  // Sync answers 200 even when a command fails; the per-command status says.
+  const failed = commands.map((c) => res.sync_status[c.uuid]).filter((st) => st !== "ok");
+  if (failed.length) throw new Error(`Task update failed: ${JSON.stringify(failed)}`);
+}
+
+/** Create a task from natural language, e.g. "call mom tomorrow 5pm p1 #Home". */
+export const quickAdd = (text: string) =>
+  httpText(`${API}/tasks/quick`, {
+    method: "POST",
+    headers: { ...AUTH, "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+
+/** Quick-add a task (natural language, as above) and return it. */
+export const createTask = async (text: string): Promise<Task> => JSON.parse(await quickAdd(text)) as Task;
+
+/** Local calendar date as YYYY-MM-DD. */
+export const isoDay = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** The `count` local days starting today, as YYYY-MM-DD. */
+export const nextDays = (now: Date, count = 7) =>
+  Array.from({ length: count }, (_, i) => isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)));
+
+/** Words to append to a quick-add so the task lands on `day`. */
+export function dayPhrase(day: string, now: Date): string {
+  const label = dayLabel(day, now);
+  return label === "Today" || label === "Tomorrow" ? label.toLowerCase() : day;
+}
+
+/** "Today", "Tomorrow", else e.g. "Fri, Nov 6", for a YYYY-MM-DD day. */
+export function dayLabel(day: string, now: Date): string {
+  if (day === isoDay(now)) return "Today";
+  if (day === isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))) return "Tomorrow";
+  return new Date(`${day}T00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** Deadline display: label plus whether it's passed ("late") or is today ("soon"). */
+export function deadlineInfo(t: Task, now: Date): { label: string; state: "late" | "soon" | "" } | null {
+  const day = t.deadline?.date.slice(0, 10);
+  if (!day) return null;
+  const today = isoDay(now);
+  return { label: dayLabel(day, now), state: day < today ? "late" : day === today ? "soon" : "" };
+}
+
+export type Group = { key: string; label: string; overdue: boolean; tasks: Task[] };
+
+/**
+ * Group tasks by day: Overdue, Today, Tomorrow, then dated days, then No date. Within a day,
+ * higher priority first, then by time.
+ */
+export function groupTasks(tasks: Task[], now: Date): Group[] {
+  const today = isoDay(now);
+  const groups = new Map<string, Group>();
+  for (const t of tasks) {
+    const day = t.due?.date.slice(0, 10);
+    const [key, label] = !day
+      ? ["~", "No date"] // sorts after all dates
+      : day < today
+        ? ["0", "Overdue"]
+        : [day, dayLabel(day, now)];
+    if (!groups.has(key)) groups.set(key, { key, label, overdue: key === "0", tasks: [] });
+    groups.get(key)!.tasks.push(t);
+  }
+  const byUrgency = (a: Task, b: Task) => b.priority - a.priority || (a.due?.date ?? "").localeCompare(b.due?.date ?? "");
+  return [...groups.values()]
+    .sort((a, b) => (a.key < b.key ? -1 : 1))
+    .map((g) => ({ ...g, tasks: g.tasks.sort(byUrgency) }));
+}
+
+/** `groups` plus empty groups for any of `days` that have none, in order (drop targets while dragging). */
+export function withEmptyDays(groups: Group[], days: string[], now: Date): Group[] {
+  const have = new Set(groups.map((g) => g.key));
+  const empty = days.filter((d) => !have.has(d)).map((d) => ({ key: d, label: dayLabel(d, now), overdue: false, tasks: [] }));
+  return [...groups, ...empty].sort((a, b) => (a.key < b.key ? -1 : 1));
+}
+
+/** Local "2:30 PM" for timed tasks, else "". Date-times without a Z are already local. */
+export const dueTime = (t: Task) =>
+  t.due && t.due.date.length > 10 ? new Date(t.due.date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";

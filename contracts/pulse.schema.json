@@ -1,0 +1,658 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "talos/pulse.schema.json",
+  "title": "pulse.json",
+  "description": "~/.config/talos/pulse.json. Producer: the /pulse skill (system/skills/pulse), via its scripts/pulse_json.py. Consumers: Talos quarterly focus widget, the /daily-brief skill. Status only: structure (labels, owners, success lines, links) lives in quarterly-focus.json, joined by goalId and projectId.",
+  "type": "object",
+  "required": [
+    "version",
+    "date",
+    "generatedAt",
+    "quarterElapsed",
+    "sourceIssues",
+    "attention",
+    "attentionOverflow",
+    "goals"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "note": {
+      "type": "string"
+    },
+    "quarterElapsed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "sourceIssues": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "attention": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "projectId",
+          "text",
+          "url"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "checkpoint",
+              "waiting",
+              "stalled",
+              "overdue",
+              "slow",
+              "success",
+              "owner"
+            ]
+          },
+          "goalId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The goal the item belongs to. Set it for every item, including goal-level ones with no projectId (an overdue task in the goal's Todoist section)."
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "$ref": "#/$defs/url"
+          }
+        }
+      }
+    },
+    "attentionOverflow": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "goals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/goal"
+      }
+    }
+  },
+  "$defs": {
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^(https|obsidian)://"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "progress": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "date",
+        "text",
+        "url"
+      ],
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/date"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "$ref": "#/$defs/url"
+        }
+      }
+    },
+    "goal": {
+      "type": "object",
+      "required": [
+        "goalId",
+        "personal",
+        "status",
+        "progress",
+        "successMet",
+        "counts",
+        "todoist",
+        "projects"
+      ],
+      "properties": {
+        "goalId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "personal": {
+          "type": "boolean"
+        },
+        "verdict": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Two sentences on whether the goal is on track and why, written from that day's facts. Null for the personal goal. Optional so files written before it existed still validate."
+        },
+        "lastWeek": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "date",
+            "status"
+          ],
+          "description": "The goal's status on the newest day at least 7 days old in plan/history.jsonl, or null when there is none. Optional.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/date"
+            },
+            "status": {
+              "enum": [
+                "moving",
+                "slow",
+                "stalled",
+                "quiet",
+                null
+              ]
+            }
+          }
+        },
+        "status": {
+          "enum": [
+            "moving",
+            "slow",
+            "stalled",
+            "quiet",
+            "paused",
+            null
+          ],
+          "description": "Worst status among the goal's projects (stalled > slow > moving > quiet/paused); null for the personal goal."
+        },
+        "progress": {
+          "$ref": "#/$defs/progress"
+        },
+        "successMet": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "done",
+            "total"
+          ],
+          "properties": {
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "counts": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "moving",
+            "slow",
+            "stalled",
+            "quiet"
+          ],
+          "properties": {
+            "moving": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "slow": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "stalled": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "quiet": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "todoist": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "maxItems": 3,
+          "description": "Up to 3 open tasks from the goal's Quarterly Focus Todoist section: overdue first, then due soonest, then undated.",
+          "items": {
+            "type": "object",
+            "required": [
+              "text",
+              "due",
+              "overdue",
+              "url"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "due": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "overdue": {
+                "type": "boolean"
+              },
+              "url": {
+                "$ref": "#/$defs/url"
+              }
+            }
+          }
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/project"
+          }
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "projectId",
+        "status",
+        "stallReason",
+        "summary",
+        "steer",
+        "linear",
+        "lastUpdate",
+        "progress",
+        "progressBasis",
+        "progressReason",
+        "owner",
+        "url",
+        "evidence"
+      ],
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "moving",
+            "slow",
+            "stalled",
+            "quiet",
+            "paused",
+            null
+          ]
+        },
+        "stallReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The one-liner: where the project stands."
+        },
+        "steer": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "date",
+            "text"
+          ],
+          "description": "The owner's newest dated note on this project, within the last 30 days. Optional; the /pulse skill's pulse_json.py doesn't set it.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/date"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "linear": {
+          "type": "array",
+          "description": "Each Linear project behind this project, as Linear reports it. Empty when it has none.",
+          "items": {
+            "$ref": "#/$defs/linearProject"
+          }
+        },
+        "lastUpdate": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "date",
+            "health",
+            "url"
+          ],
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/date"
+            },
+            "health": {
+              "enum": [
+                "onTrack",
+                "atRisk",
+                "offTrack",
+                null
+              ]
+            },
+            "url": {
+              "$ref": "#/$defs/url"
+            }
+          }
+        },
+        "progress": {
+          "$ref": "#/$defs/progress"
+        },
+        "progressBasis": {
+          "enum": [
+            "linear",
+            "steps",
+            null
+          ]
+        },
+        "progressReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set only when the pulse fell back from the doc's owner (Linear lead or meetings); otherwise null."
+        },
+        "url": {
+          "$ref": "#/$defs/url"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "date",
+              "source",
+              "text",
+              "url"
+            ],
+            "properties": {
+              "date": {
+                "$ref": "#/$defs/date"
+              },
+              "source": {
+                "enum": [
+                  "jp",
+                  "linear",
+                  "granola",
+                  "todoist",
+                  "slack",
+                  "slite",
+                  "vault"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "$ref": "#/$defs/url"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "description": "The source item's own name: the Linear project's exact name, the Slack channel (#name), the meeting title, the task or the doc title."
+              },
+              "who": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "description": "Who it came from: the status update's author, the Slack poster, the meeting's other attendees."
+              },
+              "health": {
+                "enum": [
+                  "onTrack",
+                  "atRisk",
+                  "offTrack",
+                  null
+                ],
+                "description": "A Linear status update's health. Null for everything else."
+              },
+              "theme": {
+                "type": "boolean",
+                "description": "Personal goals only: this evidence is the person living, or struggling with, the year's theme."
+              }
+            }
+          }
+        },
+        "trend": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "direction",
+            "change",
+            "since"
+          ],
+          "description": "How the project moved against the newest snapshot at least 7 days old, computed by the build script: a status change first, then a progress change, then Linear issues closed. Null without a snapshot or for the personal goal. Optional.",
+          "properties": {
+            "direction": {
+              "enum": [
+                "up",
+                "down",
+                "same"
+              ]
+            },
+            "change": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What moved, short: \"slow → moving\", \"progress 25 → 50\", \"+21 issues closed\". Null when nothing did."
+            },
+            "since": {
+              "$ref": "#/$defs/date"
+            }
+          }
+        }
+      }
+    },
+    "linearProject": {
+      "type": "object",
+      "required": [
+        "slug",
+        "name",
+        "url",
+        "state",
+        "health",
+        "lead",
+        "startDate",
+        "targetDate",
+        "lastUpdate",
+        "issues",
+        "update"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "state": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Linear project status name, e.g. Backlog, Planned, In Progress, Paused, Completed."
+        },
+        "health": {
+          "enum": [
+            "onTrack",
+            "atRisk",
+            "offTrack",
+            null
+          ],
+          "description": "From the latest status update; null when there is none."
+        },
+        "lead": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "targetDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "lastUpdate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date of the latest status update."
+        },
+        "issues": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "done",
+            "total"
+          ],
+          "properties": {
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "Completed vs all issues that aren't canceled or duplicate; null when not counted."
+        },
+        "update": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The first one or two sentences of the latest status update, in its own words; null when there is none."
+        },
+        "milestone": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The Linear project's next open milestone: the earliest-dated one under 100% (a passed one comes first). Null when it has none. Optional.",
+          "required": [
+            "name",
+            "targetDate",
+            "progress"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "targetDate": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/date"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        }
+      }
+    }
+  }
+}

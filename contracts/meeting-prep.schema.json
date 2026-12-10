@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "talos/meeting-prep.schema.json",
+  "title": "meeting-prep.json",
+  "description": "~/.config/talos/meeting-prep.json. Producer: the /meeting-prep skill (run by /daily-brief). Consumer: the Agenda widget's event popover (src/widgets/meetingPrep.ts).",
+  "type": "object",
+  "required": ["date", "meetings"],
+  "properties": {
+    "date": {
+      "type": "string",
+      "format": "date",
+      "description": "YYYY-MM-DD the prep is for; any other day's file is stale."
+    },
+    "briefNote": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Obsidian note holding the full brief, opened by the popover's \"Open full brief\". Leave out unless the brief lives in an Obsidian vault."
+    },
+    "meetings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/meeting" }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "meeting": {
+      "type": "object",
+      "required": ["title", "start", "sections", "links"],
+      "properties": {
+        "seriesId": { "$ref": "#/$defs/text", "description": "The calendar's recurring event id (or the event id for a one-off); matched first." },
+        "title": { "$ref": "#/$defs/text", "description": "Copied from the calendar event." },
+        "start": { "type": "string", "format": "date-time", "description": "ISO datetime with offset." },
+        "tier": { "$ref": "#/$defs/text" },
+        "summary": { "$ref": "#/$defs/text", "description": "The goal, or a one-line gist." },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["heading", "items"],
+            "properties": {
+              "heading": { "$ref": "#/$defs/text" },
+              "items": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+            }
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "url"],
+            "properties": {
+              "label": { "$ref": "#/$defs/text" },
+              "url": { "type": "string", "pattern": "^https?://" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

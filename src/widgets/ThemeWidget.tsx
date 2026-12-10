@@ -1,0 +1,85 @@
+import { invoke } from "@tauri-apps/api/core";
+import { ChevronRight } from "lucide-react";
+import { useState } from "react";
+import { cn } from "@/lib/utils";
+import { useSource } from "../sdk/useSource";
+import { readConfigFile } from "./configFiles";
+import { type FeedActivity, parseFeed, shortDate } from "./feed";
+import { parseFocus, type QuarterlyFocus } from "./quarterlyFocus";
+import type { WidgetModule, WidgetProps } from "./types";
+
+// The year's theme from quarterly-focus.json: its title, the theme note's opening paragraphs, and a link to the note.
+// Below it, the year's theme moments from feed.json (pulse evidence marked `theme: true`), collapsed until opened.
+
+const loadFocus = async (): Promise<QuarterlyFocus> => {
+  const file = await readConfigFile("quarterly-focus.json");
+  if (!file) throw new Error("~/.config/talos/quarterly-focus.json not found");
+  return parseFocus(file.content);
+};
+
+/** This year's theme moments, newest first. Empty when feed.json is missing or malformed. */
+const loadMoments = async (): Promise<FeedActivity[]> => parseFeed((await readConfigFile("feed.json"))?.content)?.themeMoments ?? [];
+
+function ThemeWidget(_: WidgetProps) {
+  const { data: focus, error } = useSource<QuarterlyFocus>(loadFocus, { intervalSec: 300, key: "quarterly-focus" });
+  const { data: moments } = useSource<FeedActivity[]>(loadMoments, { intervalSec: 300, key: "theme-moments" });
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  if (!focus) return <div className="theme p-5 text-sm text-muted-foreground">{error ? `⚠︎ ${error}` : "Loading…"}</div>;
+
+  const open = () => invoke("open_wikilink", { from: focus.source, target: focus.theme.note }).catch((e) => setOpenError(String(e)));
+  return (
+    <div className="focus theme">
+      <div className="focus-eyebrow">{focus.quarter.start_date.slice(0, 4)} theme</div>
+      <button className="focus-theme" title="Open in Obsidian" onClick={open}>
+        {focus.theme.title}
+      </button>
+      {/* The summary and moments scroll; the title and the note link stay put. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {focus.theme.summary
+          ?.split("\n\n")
+          .slice(0, 2)
+          .map((p) => (
+            <p key={p} className="theme-summary m-0 mt-3 text-[13px] leading-relaxed text-foreground/80">
+              {p}
+            </p>
+          ))}
+        {!!moments?.length && (
+          <div className="theme-moments mt-4">
+            <button className="text-[12px] font-medium text-foreground/85 hover:text-primary" onClick={() => setExpanded(!expanded)}>
+              <span className="flex items-center gap-1">
+                <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")} />
+                Theme moments · {moments.length}
+                <span className="ml-1 font-normal text-muted-foreground">latest {shortDate(moments[0].date)}</span>
+              </span>
+            </button>
+            {expanded && (
+              <ul className="m-0 mt-2 list-none p-0 pl-[18px]">
+                {moments.map((m) => (
+                  <li key={m.id} className="theme-moment py-1 text-[12.5px] leading-snug text-foreground/80">
+                    <span className="mr-1.5 text-[11px] text-muted-foreground tabular-nums">{shortDate(m.date)}</span>
+                    {m.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+      <button className="theme-open shrink-0 pt-3 text-[12px] text-muted-foreground hover:text-primary" onClick={open}>
+        Open the theme note ↗
+      </button>
+      {openError && <div className="mt-1.5 text-xs text-warning">⚠︎ {openError}</div>}
+    </div>
+  );
+}
+
+export const themeWidget: WidgetModule = {
+  type: "theme",
+  name: "Theme",
+  icon: "🔥",
+  description: "The year's theme from quarterly-focus.json, what it means, and a link to the theme note",
+  look: "panel",
+  defaults: { title: "Theme", w: 340, h: 380, config: {} },
+  component: ThemeWidget,
+};

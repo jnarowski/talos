@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#26304a"/>
+      <stop offset="1" stop-color="#0b0f19"/>
+    </linearGradient>
+    <linearGradient id="bronze" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#f6cf8a"/>
+      <stop offset="0.45" stop-color="#c8833f"/>
+      <stop offset="1" stop-color="#6e3b19"/>
+    </linearGradient>
+    <linearGradient id="crest" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d9493a"/>
+      <stop offset="1" stop-color="#7d2018"/>
+    </linearGradient>
+    <radialGradient id="eye">
+      <stop offset="0" stop-color="#fff3c4"/>
+      <stop offset="0.35" stop-color="#ffb23e"/>
+      <stop offset="1" stop-color="#ff7a00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+
+  <!-- crest -->
+  <path d="M488 262 L462 158 Q512 128 562 158 L536 262 Z" fill="url(#crest)"/>
+
+  <!-- helmet -->
+  <path d="M512 250 C650 250 740 350 740 500 L740 650 C740 745 695 805 620 835 L404 835 C329 805 284 745 284 650 L284 500 C284 350 374 250 512 250 Z" fill="url(#bronze)"/>
+  <!-- dome highlight -->
+  <path d="M360 430 C370 340 430 290 500 282 C440 310 400 360 392 440 Z" fill="#fff" opacity="0.28"/>
+  <!-- brow ridge -->
+  <path d="M330 492 C400 452 470 462 512 486 C554 462 624 452 694 492" fill="none" stroke="#5a2f13" stroke-width="10" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- face opening -->
+  <path d="M350 520 C392 490 452 488 494 508 L494 640 Q512 668 530 640 L530 508 C572 488 632 490 674 520 C640 560 590 575 560 590 L585 835 L439 835 L464 590 C434 575 384 560 350 520 Z" fill="#0d1220"/>
+
+  <!-- glowing eyes -->
+  <ellipse cx="428" cy="532" rx="70" ry="34" fill="url(#eye)"/>
+  <ellipse cx="596" cy="532" rx="70" ry="34" fill="url(#eye)"/>
+</svg>

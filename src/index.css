@@ -1,0 +1,58 @@
+/* Tailwind without preflight for now: App.css still hand-styles buttons, inputs and Tiptap content, and a global
+   reset would break them. Turn preflight on (`@import "tailwindcss";`) once App.css is gone. */
+@import "tailwindcss/theme" layer(theme);
+@import "tailwindcss/utilities" layer(utilities);
+/* custom-widgets/ is gitignored, so Tailwind skips it unless named here. */
+@source "../custom-widgets";
+
+/* talos is always dark, so shadcn's dark: variants always apply (not only under macOS dark mode). */
+@custom-variant dark (&);
+
+/* The one set of colour tokens, in shadcn's names. App.css reads these too while it migrates.
+   One accent (primary, brass) marks the single thing to look at; everything else stays quiet. */
+:root {
+  --background: rgb(22 25 36);
+  --foreground: #eeece6;
+  --muted: rgba(238, 236, 230, 0.08);
+  --muted-foreground: rgba(238, 236, 230, 0.56);
+  --accent: rgba(238, 236, 230, 0.08);
+  --accent-foreground: #eeece6;
+  --primary: #dcb67e;
+  --primary-foreground: rgb(22 25 36);
+  --secondary: rgba(255, 255, 255, 0.12);
+  --secondary-foreground: #eeece6;
+  --popover: #30333c;
+  --popover-foreground: #f2f2f2;
+  --border: rgba(255, 255, 255, 0.12);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: #dcb67e;
+  --destructive: #e5674e;
+  --warning: #e6b566;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --font-serif: var(--serif);
+  --radius: 6px;
+}
+
+/* The focus reminder settles in slowly (FocusReminder.tsx). */
+@keyframes focus-reminder-in {
+  from { opacity: 0; transform: scale(1.01); }
+}

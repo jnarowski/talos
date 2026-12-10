@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "talos/feed.schema.json",
+  "title": "feed.json",
+  "description": "~/.config/talos/feed.json. Producer: scripts/build-feed.mjs, run by the /pulse skill's pulse_json.py after each run. Consumer: Talos Feed widget. Self-contained: each goal carries its own labels, so the widget reads nothing else.",
+  "type": "object",
+  "required": ["version", "date", "generatedAt", "theme", "themeMoments", "goals"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "date": { "type": "string", "format": "date" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "theme": { "type": ["string", "null"], "description": "The year's theme title, from quarterly-focus.json." },
+    "themeMoments": { "type": "array", "items": { "$ref": "#/$defs/activity" }, "description": "Every theme moment this year from the pulse snapshots, newest first. The Theme widget lists them." },
+    "goals": { "type": "array", "items": { "$ref": "#/$defs/goal" } }
+  },
+  "$defs": {
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "url": { "type": ["string", "null"], "minLength": 1 },
+    "goal": {
+      "type": "object",
+      "required": ["goalId", "title", "personal", "progress", "summary", "projects", "activity"],
+      "additionalProperties": false,
+      "properties": {
+        "goalId": { "type": "string", "minLength": 1, "description": "Matches the goal id in quarterly-focus.json." },
+        "title": { "type": "string", "minLength": 1 },
+        "personal": { "type": "boolean" },
+        "progress": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Null for the personal goal." },
+        "summary": { "type": "string", "description": "Two sentences on where things stand overall." },
+        "projects": { "type": "array", "items": { "$ref": "#/$defs/project" } },
+        "activity": { "type": "array", "items": { "$ref": "#/$defs/activity" }, "description": "Newest first." }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": ["projectId", "label", "url", "health", "lastUpdate", "progress", "linear"],
+      "additionalProperties": false,
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "url": { "$ref": "#/$defs/url", "description": "The project's own page: Linear project, or its note." },
+        "health": {
+          "enum": ["onTrack", "atRisk", "offTrack", "none"],
+          "description": "Linear's health from the latest status update; none without a Linear project or update."
+        },
+        "lastUpdate": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "Date of the latest Linear status update." },
+        "progress": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "linear": { "type": "array", "items": { "$ref": "#/$defs/linear" }, "description": "The project's Linear projects. The widget lists them under the project when there are several." }
+      }
+    },
+    "linear": {
+      "type": "object",
+      "required": ["name", "url", "health", "lastUpdate", "targetDate", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Linear's own name, with the team in parentheses when names repeat." },
+        "url": { "$ref": "#/$defs/url" },
+        "health": { "enum": ["onTrack", "atRisk", "offTrack", "none"] },
+        "lastUpdate": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "Date of its latest status update." },
+        "targetDate": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "Linear's target date." },
+        "state": { "type": ["string", "null"], "description": "Linear's project state: Backlog, Planned, In Progress, Completed…" }
+      }
+    },
+    "activity": {
+      "type": "object",
+      "required": ["id", "date", "type", "projectId", "title", "who", "health", "theme", "text", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Stable across regenerations: a short hash of date + type + text." },
+        "date": { "$ref": "#/$defs/date" },
+        "type": { "enum": ["linear", "meeting", "slack", "email", "task", "slite", "note", "journal"] },
+        "projectId": { "type": ["string", "null"], "description": "One of the goal's projects, or null for goal-level items." },
+        "title": { "type": ["string", "null"], "description": "The source item's own name: Linear project, #channel, meeting title, task or doc." },
+        "who": { "type": ["string", "null"], "description": "Who it came from: update author, Slack poster, meeting attendees." },
+        "health": { "enum": ["onTrack", "atRisk", "offTrack", null], "description": "A Linear status update's health; null otherwise." },
+        "theme": { "type": "boolean", "description": "The personal goal only: a moment of living, or struggling with, the year's theme." },
+        "text": { "type": "string", "minLength": 1, "description": "The fact itself, without the title or who." },
+        "url": { "$ref": "#/$defs/url" }
+      }
+    }
+  }
+}

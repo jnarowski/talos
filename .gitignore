@@ -1,0 +1,36 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Separate git repo for custom widget experiments
+/custom-widgets/
+
+.claude/settings.local.json
+
+__pycache__/
+
+# Personal planning system: your docs and installed skills (rendered by /setup from system/)
+/plan
+.claude/skills/*
+!.claude/skills/setup/
