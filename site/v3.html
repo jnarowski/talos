@@ -1729,6 +1729,12 @@
     .stack-name { font-family: var(--font-serif); font-size: 30px; line-height: 34px; color: var(--ink-heading); letter-spacing: -0.01em; }
     .stack-req { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass); }
     @media (max-width: 720px) { .stack-list { justify-content: flex-start; } .stack-name { font-size: 24px; line-height: 28px; } }
+    .picker-demo { width: 300px; margin: -6px 0 0 40px; padding: 4px; border-radius: 8px; color: #f2f2f2; background: rgb(28 30 36); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); font: 13px/1.3 -apple-system, BlinkMacSystemFont, sans-serif; }
+    .picker-demo .picker-query { padding: 7px 8px 6px; margin-bottom: 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-family: var(--font-mono); font-size: 12px; color: var(--brass); }
+    .picker-demo .picker-group { padding: 6px 8px 2px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.5; }
+    .picker-demo .picker-item { padding: 5px 8px; border-radius: 5px; }
+    .picker-demo .picker-item.is-selected { background: rgba(127, 178, 255, 0.25); }
+    .picker-demo .picker-detail { font-size: 11px; opacity: 0.55; }
   </style>
 </head>
 <body>
@@ -1881,7 +1887,7 @@
             <div class="feature-copy" data-stage="1">
               <span class="eyebrow">01 · Scratch pad</span>
               <h2 class="section-heading">Notes that stay <em>live</em>.</h2>
-              <p class="chapter-line">Drop a Todoist task, a Linear project, or an Obsidian note straight into a sticky.</p>
+              <p class="chapter-line">Type @@ to pull in a live Todoist task, a Linear project or an Obsidian note, or create a new task on the spot. [[ searches your Obsidian vault.</p>
             </div>
 
             <div class="feature-visual has-pins" data-stage="2">
@@ -1921,9 +1927,20 @@
                   Background in <span class="obsidian-link">Search rewrite RFC</span>
                 </p>
               </div>
+              <div class="picker-demo" role="img" aria-label="The @@ picker: matching tasks, projects and notes, and a New task row">
+                <div class="picker-query">@@load test</div>
+                <div class="picker-group">Tasks</div>
+                <div class="picker-item is-selected"><div class="picker-label">Ask Sam to scope the nightly load test</div><div class="picker-detail">Friday</div></div>
+                <div class="picker-group">Projects</div>
+                <div class="picker-item"><div class="picker-label">Search load tests</div><div class="picker-detail">Planned</div></div>
+                <div class="picker-group">Notes</div>
+                <div class="picker-item"><div class="picker-label">Load test plan</div><div class="picker-detail">work/search</div></div>
+                <div class="picker-group">Create</div>
+                <div class="picker-item is-create"><div class="picker-label">＋ New task "load test"</div></div>
+              </div>
 
               
-            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".todoist-chip" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Todoist task: check it off here</span></div><div class="pin" data-target=".linear-embed" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg></span><span>Linear project: live health</span></div><div class="pin" data-target=".obsidian-link" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></span><span>Obsidian note</span></div></div>
+            <svg class="pin-lines" aria-hidden="true"></svg><div class="pin" data-target=".todoist-chip" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Todoist task: check it off here</span></div><div class="pin" data-target=".linear-embed" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg></span><span>Linear project: live health</span></div><div class="pin" data-target=".obsidian-link" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></span><span>Obsidian link: opens the note</span></div><div class="pin" data-target=".picker-query" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span><span>Type @@ to search Todoist, Linear and Obsidian</span></div><div class="pin" data-target=".picker-group" data-n="2"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></span><span>Or [[ to search only your vault</span></div><div class="pin" data-target=".picker-item.is-create" data-n="0"><span class="anno-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Create a Todoist task right from the note</span></div></div>
           </div>
         </section>
 
