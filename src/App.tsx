@@ -104,7 +104,7 @@ export default function App() {
   const overlays = useOverlayRects();
   // Popovers render only in the top layer, so they float above other apps.
   const [popover, closePopover] = useShownPopover(myDisplay, myLayer === "top");
-  const PopoverContent = popover && registry[popover.type]?.popover;
+  const PopoverContent = myLayer === "top" && popover && registry[popover.type]?.popover;
 
   // Tell Rust which regions are interactive so everything else clicks through to the desktop.
   // While dragging, the whole window stays interactive so a fast drag can't escape its widget.
@@ -274,6 +274,7 @@ export default function App() {
           onFillColumn={() => fillToDock(id)}
           editing={raised}
           pulse={pulseId === id}
+          dimmed={!!popover?.widget && popover.widget !== id}
         />
       ))}
       {!desktop && <FocusReminder />}

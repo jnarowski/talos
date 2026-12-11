@@ -39,3 +39,22 @@ describe("useShownPopover", () => {
     expect(emit).toHaveBeenCalledWith("popover-close", "w1");
   });
 });
+
+describe("useShownPopover outside the top layer", () => {
+  it("tracks the open popover but leaves closing it to the top layer", async () => {
+    vi.mocked(emit).mockClear();
+    let shown: PopoverRequest | null = null;
+    function Host() {
+      [shown] = useShownPopover("d1", false);
+      return null;
+    }
+    await act(async () => createRoot(document.createElement("div")).render(<Host />));
+
+    await act(async () => handlers.get("popover")!({ ...request, widget: "a" }));
+    expect(shown).toMatchObject({ widget: "a" });
+
+    await act(async () => handlers.get("raised")!(false));
+    expect(shown).toBeNull();
+    expect(emit).not.toHaveBeenCalled();
+  });
+});
