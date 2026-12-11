@@ -1,5 +1,7 @@
 # Talos
 
+**Website: [usetalos.dev](https://www.usetalos.dev)**
+
 A desktop widget dashboard for macOS. Widgets (notes, Todoist, calendar, web pages, status checks, markdown files…) live on the desktop behind your windows. Press **Ctrl+Alt+Space** to raise them above everything to use or edit them; **Escape** sends them back. Talos runs from the menu bar (no Dock icon), supports multiple displays, and remembers a separate layout for each combination of connected displays.
 
 Built with Tauri 2 (Rust) + React 19 + Vite + TypeScript. **macOS only.**
