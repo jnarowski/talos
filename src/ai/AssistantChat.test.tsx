@@ -50,7 +50,7 @@ const settle = (ms = 400) => act(async () => new Promise((r) => setTimeout(r, ms
 async function render(run = vi.fn(async () => {})) {
   const el = document.body.appendChild(document.createElement("div"));
   root = createRoot(el);
-  await act(async () => root!.render(<AssistantChat threadId="task-1" title="Update minutes" context="Due: today" action={{ label: "Mark complete", run }} />));
+  await act(async () => root!.render(<AssistantChat threadId="task-1" title="Update minutes" context="Due: today" actions={[{ label: "Mark complete", run, finishes: true }, { label: "Dismiss", run }]} />));
   await settle(100);
   return el;
 }
@@ -81,9 +81,16 @@ describe("AssistantChat", () => {
     turns[0].status = "replied";
     await settle();
     expect(button(el, "Mark complete").dataset.variant).toBe("default");
+    expect(button(el, "Dismiss").dataset.variant).toBe("secondary");
     expect(button(el, "Open in terminal").disabled).toBe(false);
     await act(async () => button(el, "Mark complete").click());
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("is ready to type when it opens", async () => {
+    const el = await render();
+    expect(document.activeElement).toBe(el.querySelector("textarea"));
+    expect(el.textContent).toContain("Works in notes");
   });
 
   it("reopens mid-reply without repeating anything, and stops reading when closed", async () => {

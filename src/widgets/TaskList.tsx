@@ -4,13 +4,13 @@ import { emit } from "@tauri-apps/api/event";
 import { Check, Pencil, Plus, SquareArrowOutUpRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { AssistantChat } from "../ai/AssistantChat";
+import { AssistantChat, type ChatAction } from "../ai/AssistantChat";
 import { AssistantStatus } from "../ai/AssistantStatus";
 import { useAssistantThreads } from "../ai/useAssistantThreads";
 import { subscribe } from "../sdk/events";
 import { usePopover } from "../sdk/popover";
 import { inlineMarkdown } from "./inlineMarkdown";
-import { type PendingTask, approvePending, dismissPending, donePending } from "./pendingTasks";
+import { type PendingTask, SUGGESTED, approvePending, dismissPending, donePending } from "./pendingTasks";
 import {
   type Due,
   type Group,
@@ -234,7 +234,7 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
       {!hidden && pending.map((t) => (
         <div
           key={t.id}
-          className={cn("todoist-task flex-col gap-0! cursor-pointer", popover.openKey === t.id && "open")}
+          className={cn("todoist-task group/suggestion flex-col gap-0! cursor-pointer", popover.openKey === t.id && "open")}
           title="Details"
           onClick={(e) => !(e.target as HTMLElement).closest("button") && toggleTask(t.task, e.currentTarget, {}, t)}
         >
@@ -245,8 +245,8 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
               {t.meeting}
               {t.due ? ` · ${t.due}` : ""}
             </span>
-            <AssistantStatus status={chatStatus(t.id)} />
-            <div className="-mr-1.5 flex flex-none">
+            {/* Shortcuts for the popover's actions, kept out of the way until the row is pointed at. */}
+            <div className="flex flex-none opacity-0 transition-opacity group-hover/suggestion:opacity-100 focus-within:opacity-100">
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -288,6 +288,7 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
                 <X className="size-3.5" />
               </Button>
             </div>
+            <AssistantStatus status={chatStatus(t.id)} />
           </div>
         </div>
       ))}
@@ -452,18 +453,35 @@ export function TaskPopover({ data, close }: PopoverProps) {
   const { task: t, colors, pending } = data as TaskData;
   const [openError, setOpenError] = useState<string | null>(null);
   const onOpenUrl = (url: string) => invoke("open_external", { url }).then(close).catch((err) => setOpenError(String(err)));
-  const complete = async () => {
-    await (pending ? donePending(pending) : closeTask(t.id));
+  const then = (change: () => Promise<unknown>) => async () => {
+    await change();
     await emit("tasks-changed");
     close();
   };
+  const actions: ChatAction[] = pending
+    ? [
+        { label: "Add", icon: <Plus className="text-emerald-400" />, run: then(() => approvePending(pending)) },
+        { label: "Already done", icon: <Check className="text-sky-400" />, run: then(() => donePending(pending)), finishes: true },
+        { label: "Dismiss", icon: <X className="text-destructive" />, run: then(() => dismissPending(pending)) },
+      ]
+    : [{ label: "Mark complete", icon: <Check />, run: then(() => closeTask(t.id)), finishes: true }];
   const now = new Date();
   const day = t.due?.date.slice(0, 10);
   const deadline = deadlineInfo(t, now);
-  const labels = t.labels ?? [];
+  const labels = (t.labels ?? []).filter((l) => !pending || l !== SUGGESTED);
   return (
     <div className="cal-details">
-      <div className="cal-details-title">{inlineMarkdown(t.content, onOpenUrl)}</div>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="absolute top-1.5 right-8 cursor-pointer appearance-none border-0 bg-transparent text-muted-foreground hover:text-foreground"
+        title="Open in Todoist"
+        aria-label="Open in Todoist"
+        onClick={() => onOpenUrl(taskUrl(t.id))}
+      >
+        <SquareArrowOutUpRight className="size-3.5" />
+      </Button>
+      <div className="cal-details-title pr-11!">{inlineMarkdown(t.content, onOpenUrl)}</div>
       {day && (
         <div className="cal-detail-line">
           {[dayLabel(day, now), dueTime(t)].filter(Boolean).join(", ")}
@@ -478,16 +496,13 @@ export function TaskPopover({ data, close }: PopoverProps) {
         </div>
       )}
       {t.description && <div className="cal-notes">{inlineMarkdown(t.description, onOpenUrl)}</div>}
-      <div className="cal-actions">
-        <button onClick={() => onOpenUrl(taskUrl(t.id))}>Open in Todoist</button>
-      </div>
       {openError && <div className="cal-detail-line">⚠︎ {openError}</div>}
       <AssistantChat
         key={t.id}
         threadId={threadOf(t.id)}
         title={t.content}
         context={taskContext(t, pending)}
-        action={{ label: "Mark complete", run: complete }}
+        actions={actions}
       />
     </div>
   );

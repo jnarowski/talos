@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useChat } from "@ai-sdk/react";
 import { ArrowUp, Check, FolderOpen, LoaderCircle, MessageCirclePlus, Square, SquareTerminal, X } from "lucide-react";
 import { Streamdown } from "streamdown";
@@ -21,10 +22,16 @@ import { stepLabel } from "./steps";
 import { type AssistantMessage, assistantTransport, loadThread, messageText } from "./transport";
 import { useAssistantThreads } from "./useAssistantThreads";
 
-/** What finishes the item this chat is about, such as completing a task. */
-export type ChatAction = { label: string; run: () => Promise<unknown> };
+/** Something to do with the item this chat is about, such as completing a task. */
+export type ChatAction = {
+  label: string;
+  icon?: ReactNode;
+  run: () => Promise<unknown>;
+  /** Finishes the item, so it becomes the main button once Claude has replied. */
+  finishes?: boolean;
+};
 
-type Props = ThreadSubject & { action?: ChatAction };
+type Props = ThreadSubject & { actions?: ChatAction[] };
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -80,7 +87,7 @@ function Chat({
   threadId,
   title,
   context,
-  action,
+  actions = [],
   loaded,
   folder,
   blocked,
@@ -111,6 +118,17 @@ function Chat({
   const stopRef = useRef(stop);
   stopRef.current = stop;
   useEffect(() => () => void stopRef.current(), []);
+
+  // Ready to type as soon as it opens. The click that opened it may have gone to another window.
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const ready = !blocked;
+  useEffect(() => {
+    if (!ready) return;
+    const focusWindow = async () => getCurrentWindow().setFocus();
+    focusWindow()
+      .catch(() => {})
+      .then(() => inputRef.current?.focus({ preventScroll: true }));
+  }, [ready]);
 
   useEffect(() => {
     if (!working) setStopping(false);
@@ -165,8 +183,9 @@ function Chat({
       {/* The popover scrolls when it's long; the box to type in stays in view. */}
       <div className="sticky -bottom-3 -mb-3 flex flex-col gap-2 bg-popover pb-3">
         {blocked ?? (
-          <InputGroup className="rounded-lg">
+          <InputGroup className="rounded-lg has-[[data-slot=input-group-control]:focus-visible]:ring-0">
             <InputGroupTextarea
+              ref={inputRef}
               className="assistant-input max-h-32 min-h-9 px-3 py-2 font-[inherit] text-[13px] leading-5 text-foreground md:text-[13px]"
               rows={1}
               value={draft}
@@ -212,29 +231,33 @@ function Chat({
           </InputGroup>
         )}
         <div className="flex flex-wrap items-center gap-1">
-          {action && (
+          {actions.map((a) => (
             <Button
+              key={a.label}
               size="xs"
-              variant={replied ? "default" : "secondary"}
-              className="assistant-action cursor-pointer appearance-none border-0 font-[inherit] text-xs font-medium"
-              onClick={() => attempt(action.run)}
+              variant={replied && a.finishes ? "default" : "secondary"}
+              className={cn(
+                "assistant-action cursor-pointer appearance-none border-0 font-[inherit] text-xs font-medium",
+                replied && a.finishes && "[&_svg]:text-current!",
+              )}
+              onClick={() => attempt(a.run)}
             >
-              <Check />
-              {action.label}
+              {a.icon}
+              {a.label}
             </Button>
-          )}
+          ))}
           <span className="flex-1" />
           {messages.length > 0 ? (
             <>
-              <FooterButton icon={<MessageCirclePlus />} label="New chat" disabled={working} onClick={() => attempt(startOver)} />
-              <FooterButton icon={<SquareTerminal />} label="Open in terminal" disabled={working} onClick={() => attempt(() => openInTerminal(threadId))} />
+              <FooterButton icon={<MessageCirclePlus />} label="New chat" iconOnly disabled={working} onClick={() => attempt(startOver)} />
+              <FooterButton icon={<SquareTerminal />} label="Open in terminal" iconOnly disabled={working} onClick={() => attempt(() => openInTerminal(threadId))} />
             </>
           ) : (
             folder &&
             !blocked && (
               <FooterButton
                 icon={<FolderOpen />}
-                label={folder.split("/").pop() || folder}
+                label={`Works in ${folder.split("/").pop() || folder}`}
                 title={`Claude starts in ${folder}. Click to change it.`}
                 onClick={() => attempt(chooseFolder)}
               />
@@ -246,18 +269,19 @@ function Chat({
   );
 }
 
-function FooterButton({ icon, label, title, disabled, onClick }: { icon: ReactNode; label: string; title?: string; disabled?: boolean; onClick: () => void }) {
+function FooterButton({ icon, label, title, iconOnly, disabled, onClick }: { icon: ReactNode; label: string; title?: string; iconOnly?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
     <Button
-      size="xs"
+      size={iconOnly ? "icon-xs" : "xs"}
       variant="ghost"
       className="cursor-pointer appearance-none border-0 bg-transparent font-[inherit] text-xs font-normal text-muted-foreground hover:text-foreground"
-      title={title}
+      title={title ?? (iconOnly ? label : undefined)}
+      aria-label={iconOnly ? label : undefined}
       disabled={disabled}
       onClick={onClick}
     >
       {icon}
-      {label}
+      {!iconOnly && label}
     </Button>
   );
 }
