@@ -6,16 +6,23 @@ import { type Rect, setOverlayRect } from "../sdk/overlays";
 
 const GAP = 8;
 const MARGIN = 8;
+/** How far the arrow's middle stays from the popover's top and bottom, clear of the rounded corners. */
+const ARROW_INSET = 18;
+
+type Placement = { left: number; top: number; arrow: { side: "left" | "right"; y: number } };
 
 /**
  * Where the popover goes: right of `frame` if it fits, else its left; top aligned with `anchor`, pushed
  * up so the bottom stays above `bottom` (the usable area's bottom, i.e. the top of the Dock).
+ * The arrow sits on the edge facing the widget, level with the middle of `anchor` (y is from the popover's top).
  */
-export function placePopover(frame: Rect, anchor: Rect, size: { w: number; h: number }, view: { w: number; bottom: number }) {
+export function placePopover(frame: Rect, anchor: Rect, size: { w: number; h: number }, view: { w: number; bottom: number }): Placement {
   const right = frame.x + frame.w + GAP;
-  const left = right + size.w + MARGIN <= view.w ? right : Math.max(MARGIN, frame.x - GAP - size.w);
+  const fitsRight = right + size.w + MARGIN <= view.w;
+  const left = fitsRight ? right : Math.max(MARGIN, frame.x - GAP - size.w);
   const top = Math.max(MARGIN, Math.min(anchor.y, view.bottom - size.h - MARGIN));
-  return { left, top };
+  const y = Math.min(Math.max(anchor.y + anchor.h / 2 - top, ARROW_INSET), size.h - ARROW_INSET);
+  return { left, top, arrow: { side: fitsRight ? "left" : "right", y } };
 }
 
 /** Bottom of the display's usable area in window coordinates: above the Dock. The window height until known. */
@@ -49,15 +56,19 @@ export function Popover({
 }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<(Placement & { w: number }) | null>(null);
   const bottom = useUsableBottom();
 
   useLayoutEffect(() => {
     const el = ref.current!;
     const place = () => {
       const { width: w, height: h } = el.getBoundingClientRect();
-      const { left, top } = placePopover(frame, anchor, { w, h }, { w: window.innerWidth, bottom });
-      setPos((p) => (p?.left === left && p.top === top ? p : { left, top }));
+      const { left, top, arrow } = placePopover(frame, anchor, { w, h }, { w: window.innerWidth, bottom });
+      setPos((p) =>
+        p?.left === left && p.top === top && p.w === w && p.arrow.side === arrow.side && p.arrow.y === arrow.y
+          ? p
+          : { left, top, w, arrow },
+      );
       setOverlayRect(id, { x: left, y: top, w, h });
     };
     place();
@@ -79,6 +90,13 @@ export function Popover({
   useLayoutEffect(() => () => setOverlayRect(id, null), [id]);
 
   return (
+    <>
+    {pos && (
+      <div
+        className={`popover-arrow popover-arrow-${pos.arrow.side}`}
+        style={{ left: pos.arrow.side === "left" ? pos.left : pos.left + pos.w, top: pos.top + pos.arrow.y }}
+      />
+    )}
     <div
       ref={ref}
       className="popover"
@@ -98,5 +116,6 @@ export function Popover({
       </Button>
       {children}
     </div>
+    </>
   );
 }

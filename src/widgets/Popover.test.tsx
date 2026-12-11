@@ -35,8 +35,20 @@ describe("Popover", () => {
     const frame = { x: 100, y: 0, w: 300, h: 900 };
     const anchor = { x: 100, y: 700, w: 300, h: 30 };
     // 1000px window, usable area ends at 920 (Dock below): a 500px popover moves up to end at 912.
-    expect(placePopover(frame, anchor, { w: 400, h: 500 }, { w: 1600, bottom: 920 })).toEqual({ left: 408, top: 412 });
+    expect(placePopover(frame, anchor, { w: 400, h: 500 }, { w: 1600, bottom: 920 })).toMatchObject({ left: 408, top: 412 });
     // Too tall to fit: pinned to the top margin rather than pushed off screen.
     expect(placePopover(frame, anchor, { w: 400, h: 1200 }, { w: 1600, bottom: 920 }).top).toBe(8);
+  });
+
+  it("points its arrow at the anchor from the side facing the widget", () => {
+    const frame = { x: 100, y: 0, w: 300, h: 900 };
+    const anchor = { x: 100, y: 200, w: 300, h: 40 };
+    // Right of the widget: arrow on the popover's left edge, level with the anchor's middle.
+    expect(placePopover(frame, anchor, { w: 400, h: 300 }, { w: 1600, bottom: 920 }).arrow).toEqual({ side: "left", y: 20 });
+    // No room on the right: placed left of the widget, arrow on its right edge.
+    expect(placePopover(frame, anchor, { w: 400, h: 300 }, { w: 700, bottom: 920 }).arrow.side).toBe("right");
+    // Pushed up above the Dock: the arrow still points at the anchor, but stays clear of the corners.
+    const low = { ...anchor, y: 890 };
+    expect(placePopover(frame, low, { w: 400, h: 300 }, { w: 1600, bottom: 920 }).arrow.y).toBe(282);
   });
 });
