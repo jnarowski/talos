@@ -1,4 +1,4 @@
-// Types for the two files the quarterly focus widget reads. contracts/*.schema.json is the source of truth;
+// Types for quarterly-focus.json and pulse.json. contracts/*.schema.json is the source of truth;
 // src/widgets/contracts.test.ts keeps the fixtures, these types and the schemas in step.
 
 /** ~/.config/talos/quarterly-focus.json, generated from quarterly-focus.md in the Obsidian vault. Structure only. */
@@ -101,7 +101,6 @@ export type LinearProject = {
 };
 
 export const PULSE_VERSION = 1;
-const DAY_MS = 86_400_000;
 
 export function parseFocus(text: string): QuarterlyFocus {
   const f = JSON.parse(text);
@@ -118,61 +117,4 @@ export function parsePulse(text: string | null | undefined): Pulse | null {
   } catch {
     return null;
   }
-}
-
-export const pulseGoal = (pulse: Pulse | null, goalId: string) => pulse?.goals.find((g) => g.goalId === goalId) ?? null;
-
-export const pulseProject = (goal: PulseGoal | null, projectId: string) => goal?.projects.find((p) => p.projectId === projectId) ?? null;
-
-/** Attention items for the goal: tagged with its id, or belonging to one of its projects. */
-export function goalAttention(pulse: Pulse | null, goal: FocusGoal) {
-  const ids = new Set(goal.projects.map((p) => p.id));
-  return (pulse?.attention ?? []).filter((a) => a.goalId === goal.id || (a.projectId != null && ids.has(a.projectId)));
-}
-
-/** The pulse's progress for the goal; null without a pulse, or for the personal goal. */
-export const goalProgress = (pulse: Pulse | null, goal: FocusGoal) => pulseGoal(pulse, goal.id)?.progress ?? null;
-
-/** Whole calendar days since the pulse ran. */
-export function pulseAgeDays(pulse: Pulse, now: Date) {
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  return Math.round((day(now) - day(new Date(pulse.generatedAt))) / DAY_MS);
-}
-
-// Date-only strings parse as UTC, which is the previous day in US timezones.
-const localDay = (date: string) => new Date(`${date}T00:00:00`).getTime();
-
-/** Calendar days from a YYYY-MM-DD date to now. */
-export const daysSince = (date: string, now: Date) =>
-  Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - localDay(date)) / DAY_MS);
-
-/** The newest dated thing behind a project: evidence, your note, or a Linear update. */
-export function lastActivity(p: PulseProject): string | null {
-  const dates = [
-    ...(p.evidence ?? []).map((e) => e.date),
-    p.steer?.date,
-    p.lastUpdate?.date,
-    ...(p.linear ?? []).map((l) => l.lastUpdate),
-  ].filter((d): d is string => !!d);
-  return dates.length ? dates.reduce((a, b) => (b > a ? b : a)) : null;
-}
-
-/** "Nov 16" for a YYYY-MM-DD date, or "Nov 8, 2027" outside the current year. */
-export function shortDate(date: string, now = new Date()) {
-  const d = new Date(localDay(date));
-  const year = d.getFullYear() !== now.getFullYear() ? "numeric" : undefined;
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
-}
-
-/** How much of the quarter has passed, from its dates. Rounding absorbs daylight-saving days. */
-export function quarterProgress(quarter: QuarterlyFocus["quarter"], now: Date) {
-  const start = localDay(quarter.start_date);
-  const end = localDay(quarter.end_date);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const totalDays = Math.round((end - start) / DAY_MS) + 1;
-  const elapsedDays = Math.round((today - start) / DAY_MS);
-  return {
-    percent: Math.min(100, Math.max(0, Math.round((elapsedDays / totalDays) * 100))),
-    daysLeft: Math.max(0, Math.round((end - today) / DAY_MS)),
-  };
 }

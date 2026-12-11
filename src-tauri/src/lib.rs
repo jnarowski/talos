@@ -123,11 +123,6 @@ fn js_log(webview: Webview, message: String) {
 }
 
 #[tauri::command]
-fn raise(app: AppHandle) {
-    set_raised(&app, true);
-}
-
-#[tauri::command]
 fn lower(app: AppHandle) {
     set_raised(&app, false);
 }
@@ -353,7 +348,6 @@ fn spawn_clickthrough_loop(app: AppHandle) {
     });
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(debug_assertions)]
     macos::relaunch_as_responsible();
@@ -407,7 +401,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             set_hit_rects,
-            raise,
             lower,
             js_log,
             get_displays,
@@ -416,7 +409,6 @@ pub fn run() {
             set_state,
             files::read_text_file,
             files::read_config_file,
-            files::write_config_file,
             files::write_text_file,
             files::file_mtime,
             files::check_embeddable,

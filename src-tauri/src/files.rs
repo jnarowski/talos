@@ -67,12 +67,6 @@ pub fn read_config_file(name: String) -> Result<Option<TextFile>, String> {
     read_text_at(&config_file_path(&crate::proxy::config_dir(), &name)?)
 }
 
-/// Atomic write of a config data file, with the same conflict check as `write_text_file`.
-#[tauri::command]
-pub fn write_config_file(name: String, content: String, expected_mtime: Option<u64>) -> Result<u64, String> {
-    write_text_at(&config_file_path(&crate::proxy::config_dir(), &name)?, &content, expected_mtime)
-}
-
 /// Current modification time, or None if the file doesn't exist (e.g. deleted/moved).
 #[tauri::command]
 pub fn file_mtime(path: String) -> Result<Option<u64>, String> {

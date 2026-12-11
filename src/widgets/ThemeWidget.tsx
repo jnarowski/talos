@@ -39,9 +39,9 @@ function ThemeWidget(_: WidgetProps) {
 
   const open = () => invoke("open_wikilink", { from: focus.source, target: focus.theme.note }).catch((e) => setOpenError(String(e)));
   return (
-    <div className="focus theme">
-      <div className="focus-eyebrow">{focus.quarter.start_date.slice(0, 4)} theme</div>
-      <button className="focus-theme" title="Open in Obsidian" onClick={open}>
+    <div className="theme">
+      <div className="theme-eyebrow">{focus.quarter.start_date.slice(0, 4)} theme</div>
+      <button className="theme-title" title="Open in Obsidian" onClick={open}>
         {focus.theme.title}
       </button>
       {/* The summary and moments scroll; the title and the note link stay put. */}
