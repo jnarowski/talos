@@ -148,17 +148,17 @@ html, body, #root {
 @keyframes quote-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .quote { animation: none; } }
 /* Rendered embers behind the theme. Opaque, so skip the blur like the quote widget. */
-.kind-panel:has(.focus) {
+.kind-panel:has(.theme) {
   background: #17151c url("./assets/focus-embers.jpg") center / cover;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-.focus { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 2px var(--pad) var(--pad); overflow: hidden; cursor: grab; }
-.widget:not(:has(.widget-bar)) .focus { padding-top: var(--pad); }
-.focus button { display: block; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.focus-eyebrow { color: var(--muted-foreground); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
-.focus .focus-theme { margin-top: 2px; font-family: var(--serif); font-size: 28px; font-weight: 300; line-height: 1.2; letter-spacing: -0.01em; }
-.focus .focus-theme:hover { color: var(--primary); }
+.theme { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 2px var(--pad) var(--pad); overflow: hidden; cursor: grab; }
+.widget:not(:has(.widget-bar)) .theme { padding-top: var(--pad); }
+.theme button { display: block; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.theme-eyebrow { color: var(--muted-foreground); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.theme .theme-title { margin-top: 2px; font-family: var(--serif); font-size: 28px; font-weight: 300; line-height: 1.2; letter-spacing: -0.01em; }
+.theme .theme-title:hover { color: var(--primary); }
 .status { padding: 2px var(--pad) var(--pad); overflow-y: auto; }
 .status-headline { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 18px; line-height: 1.3; }
 .status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }

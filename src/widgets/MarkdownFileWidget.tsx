@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Extensions } from "@tiptap/core";
@@ -103,14 +103,16 @@ export function FileNoteEditor({ config, setConfig, setTitle, extensions, emptyT
     }
   };
 
-  // Load on open / when the file changes; flush unsaved edits on unmount.
+  const loadLatest = useEffectEvent(load);
+
+  // Load on open / when the file changes (a new path makes a new editor); flush unsaved edits on unmount.
   useEffect(() => {
-    load();
+    loadLatest();
     const [ed, file] = [editor, path];
     return () => {
       if (dirty.current) saveNow(ed, file);
     };
-  }, [editor]);
+  }, [editor, path]);
 
   // Watch the file for external changes.
   useEffect(() => {
@@ -121,7 +123,7 @@ export function FileNoteEditor({ config, setConfig, setTitle, extensions, emptyT
         if (m === null) return setError("File not found — it may have been moved or deleted.");
         if (m === mtime.current) return;
         if (dirty.current) setConflict(true);
-        else load();
+        else loadLatest();
       } catch (e) {
         setError(String(e));
       }

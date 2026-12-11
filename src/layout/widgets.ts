@@ -1,8 +1,10 @@
 import type { Box } from "./grid";
-import { type TalosState, type Display, type Placement, clampToDisplay, defaultPlacement, profileLabel } from "./profiles";
+import { type TalosState, type Display, type Placement, type Profile, clampToDisplay, defaultPlacement, profileLabel } from "./profiles";
 import { freeSpot } from "./arrange";
 import { registry } from "../widgets/registry";
 import type { WidgetDef } from "../widgets/types";
+
+export const newWidgetId = (type: string) => `${type}-${crypto.randomUUID().slice(0, 8)}`;
 
 /** Where a new widget of `type` lands: title bar centered under `at` (display-local), kept on-screen. */
 export function newWidgetPlacement(type: string, display: Display, at: { x: number; y: number }): Placement {
@@ -21,7 +23,7 @@ export function addWidget(
   type: string,
   display: Display,
   at: { x: number; y: number } | "free",
-  id = `${type}-${crypto.randomUUID().slice(0, 8)}`,
+  id = newWidgetId(type),
 ): { state: TalosState; id: string } {
   const d = registry[type].defaults;
   const def: WidgetDef = { id, type, title: d.title, config: structuredClone(d.config) };
@@ -43,7 +45,9 @@ export function addWidget(
 /** Everything needed to undo a delete: the widget and where it sat in every profile. */
 export type Removed = { def: WidgetDef; placements: Record<string, Placement> };
 
-export function removeWidget(state: TalosState, id: string): { state: TalosState; removed: Removed } {
+/** `removed` is null if the widget was already gone. */
+export function removeWidget(state: TalosState, id: string): { state: TalosState; removed: Removed | null } {
+  if (!state.widgets[id]) return { state, removed: null };
   const { [id]: def, ...widgets } = state.widgets;
   const placements: Record<string, Placement> = {};
   const profiles = Object.fromEntries(
@@ -91,4 +95,31 @@ export function deleteProfile(state: TalosState, key: string): TalosState {
   if (key === state.active) return state;
   const { [key]: _, ...profiles } = state.profiles;
   return { ...state, profiles };
+}
+
+// The updaters below leave state as is when their widget or profile is gone: update() re-applies
+// them to newer state after a conflict, and another window may have deleted it meanwhile.
+
+export function updateWidget(state: TalosState, id: string, fn: (def: WidgetDef) => WidgetDef): TalosState {
+  const def = state.widgets[id];
+  return def ? { ...state, widgets: { ...state.widgets, [id]: fn(def) } } : state;
+}
+
+export function updateLayout(
+  state: TalosState,
+  key: string,
+  fn: (layout: Record<string, Placement>, displays: Profile["displays"]) => Record<string, Placement>,
+): TalosState {
+  const p = state.profiles[key];
+  return p ? { ...state, profiles: { ...state.profiles, [key]: { ...p, layout: fn(p.layout, p.displays) } } } : state;
+}
+
+export function updatePlacement(state: TalosState, key: string, id: string, fn: (p: Placement) => Placement): TalosState {
+  if (!state.profiles[key]?.layout[id]) return state;
+  return updateLayout(state, key, (layout) => ({ ...layout, [id]: fn(layout[id]) }));
+}
+
+export function renameProfile(state: TalosState, key: string, name: string): TalosState {
+  const p = state.profiles[key];
+  return p ? { ...state, profiles: { ...state.profiles, [key]: { ...p, name } } } : state;
 }

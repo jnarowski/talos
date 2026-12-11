@@ -162,7 +162,8 @@ pub struct TurnPage {
 
 /// Thread ids become folder names. The dot is left out so archives (`<id>.<time>`) can't be addressed.
 fn check_thread(id: &str) -> Result<(), String> {
-    let ok = !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let ok =
+        !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     if ok { Ok(()) } else { Err("invalid thread id".into()) }
 }
 
@@ -189,7 +190,9 @@ fn turn_status(dir: &Path, turn: u32, running: bool) -> Status {
 
 /// The JSON lines of a turn's output. A login shell can print other things first; those are skipped.
 fn events(dir: &Path, turn: u32) -> Vec<Value> {
-    let text = fs::read(turn_file(dir, turn, "out.jsonl")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let text = fs::read(turn_file(dir, turn, "out.jsonl"))
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
     text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 
@@ -222,7 +225,11 @@ fn read_lines(path: &Path, offset: u64) -> (Vec<String>, u64) {
     let Some(end) = buf.iter().rposition(|&b| b == b'\n') else { return (vec![], offset) };
     let text = String::from_utf8_lossy(&buf[..end]);
     // System lines only carry setup details (the first lists every tool) that the chat doesn't show.
-    let lines = text.lines().filter(|l| l.starts_with('{') && !l.starts_with(r#"{"type":"system""#)).map(str::to_string).collect();
+    let lines = text
+        .lines()
+        .filter(|l| l.starts_with('{') && !l.starts_with(r#"{"type":"system""#))
+        .map(str::to_string)
+        .collect();
     (lines, offset + end as u64 + 1)
 }
 
@@ -321,13 +328,17 @@ fn settings_path() -> PathBuf {
 /// `/setup` installs the planning skills.
 fn folder() -> PathBuf {
     let saved = fs::read_to_string(settings_path()).ok().and_then(|s| serde_json::from_str::<Settings>(&s).ok());
-    saved.and_then(|s| s.folder).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf())
+    saved
+        .and_then(|s| s.folder)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf())
 }
 
 /// Ask for the folder new chats start in. Blocks until the panel closes; not for the main thread.
 fn pick_folder(app: &AppHandle) -> Result<(), String> {
     let _ = app.run_on_main_thread(crate::macos::activate_app);
-    let Some(picked) = app.dialog().file().set_title("Where should Claude work?").set_directory(folder()).blocking_pick_folder() else {
+    let Some(picked) =
+        app.dialog().file().set_title("Where should Claude work?").set_directory(folder()).blocking_pick_folder()
+    else {
         return Ok(());
     };
     let settings = Settings { folder: Some(picked.into_path().map_err(|e| e.to_string())?) };
@@ -400,7 +411,11 @@ fn read_meta(dir: &Path) -> Result<Meta, String> {
 pub fn resume_watching(app: &AppHandle) {
     let Some(entries) = base_dir(app).ok().and_then(|d| fs::read_dir(d).ok()) else { return };
     for dir in entries.flatten().map(|e| e.path()) {
-        let Some(thread) = dir.file_name().and_then(|n| n.to_str()).filter(|n| check_thread(n).is_ok()).map(str::to_string) else { continue };
+        let Some(thread) =
+            dir.file_name().and_then(|n| n.to_str()).filter(|n| check_thread(n).is_ok()).map(str::to_string)
+        else {
+            continue;
+        };
         let turn = last_turn(&dir);
         if turn == 0 || turn_file(&dir, turn, "status").exists() {
             continue;
@@ -453,7 +468,14 @@ pub fn assistant_choose_folder(app: AppHandle) -> Result<(), String> {
 
 /// Start a turn and return its number.
 #[tauri::command(async)]
-pub fn assistant_send(app: AppHandle, state: State<AssistantState>, thread: String, title: String, context: String, message: String) -> Result<u32, String> {
+pub fn assistant_send(
+    app: AppHandle,
+    state: State<AssistantState>,
+    thread: String,
+    title: String,
+    context: String,
+    message: String,
+) -> Result<u32, String> {
     let dir = thread_dir(&app, &thread)?;
     let message = message.trim();
     if message.is_empty() {
@@ -511,7 +533,13 @@ pub fn assistant_send(app: AppHandle, state: State<AssistantState>, thread: Stri
 
 /// A turn's output from `offset` on, or None if there is no such turn.
 #[tauri::command(async)]
-pub fn assistant_read(app: AppHandle, state: State<AssistantState>, thread: String, turn: u32, offset: u64) -> Result<Option<TurnPage>, String> {
+pub fn assistant_read(
+    app: AppHandle,
+    state: State<AssistantState>,
+    thread: String,
+    turn: u32,
+    offset: u64,
+) -> Result<Option<TurnPage>, String> {
     let dir = thread_dir(&app, &thread)?;
     state.read.lock().unwrap().insert(thread.clone(), Instant::now());
     let Ok(message) = fs::read_to_string(turn_file(&dir, turn, "message.txt")) else { return Ok(None) };
@@ -568,8 +596,14 @@ pub fn assistant_open_terminal(app: AppHandle, state: State<AssistantState>, thr
     let id = session(&dir).ok_or("there's no conversation to open yet")?;
     let script = dir.join("open.command");
     let folder = read_meta(&dir)?.folder;
-    let text = format!("#!/bin/zsh -li\ncd {} && claude --resume {}\n", shell_quote(&folder.to_string_lossy()), shell_quote(&id));
-    fs::write(&script, text).and_then(|_| fs::set_permissions(&script, fs::Permissions::from_mode(0o700))).map_err(|e| e.to_string())?;
+    let text = format!(
+        "#!/bin/zsh -li\ncd {} && claude --resume {}\n",
+        shell_quote(&folder.to_string_lossy()),
+        shell_quote(&id)
+    );
+    fs::write(&script, text)
+        .and_then(|_| fs::set_permissions(&script, fs::Permissions::from_mode(0o700)))
+        .map_err(|e| e.to_string())?;
     // Raised, Talos covers every other window.
     crate::set_raised(&app, false);
     let opened = Command::new("/usr/bin/open").arg(&script).status().map_err(|e| e.to_string())?;
@@ -621,7 +655,11 @@ mod tests {
     #[test]
     fn outcome_uses_the_last_result_line() {
         let d = dir("outcome");
-        turn(&d, 1, "motd from a shell profile\n{\"type\":\"result\",\"is_error\":false,\"result\":\"early\"}\n{\"type\":\"result\",\"is_error\":false,\"result\":\"done\"}\n");
+        turn(
+            &d,
+            1,
+            "motd from a shell profile\n{\"type\":\"result\",\"is_error\":false,\"result\":\"early\"}\n{\"type\":\"result\",\"is_error\":false,\"result\":\"done\"}\n",
+        );
         assert_eq!(outcome(&d, 1), (Status::Replied, "done".into()));
         turn(&d, 2, "{\"type\":\"result\",\"is_error\":true,\"result\":\"Not logged in\"}\n");
         assert_eq!(outcome(&d, 2), (Status::Failed, "Not logged in".into()));
@@ -662,7 +700,11 @@ mod tests {
         turn(&d, 1, SAID);
         archive(&d).unwrap();
         assert!(!d.exists());
-        let kept: Vec<_> = fs::read_dir(d.parent().unwrap()).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        let kept: Vec<_> = fs::read_dir(d.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
         assert_eq!(kept.len(), 1);
         assert!(kept[0].starts_with("task-1.") && check_thread(&kept[0]).is_err());
         archive(&d).unwrap();

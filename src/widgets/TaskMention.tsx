@@ -1,17 +1,17 @@
-import { useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useEffectEvent } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import { inlineMarkdown } from "./inlineMarkdown";
 import { setTaskDone, useLiveTask } from "./taskStore";
 import { dayLabel, isoDay, taskUrl } from "./todoist";
+import { openExternal } from "../sdk/openExternal";
 
 // In markdown a task chip is a plain link, so the file still reads well in Obsidian.
 const TASK_LINK = /^\[((?:\\.|[^\]\\\n])*)\]\(todoist:\/\/task\?id=([\w-]+)\)/;
 const escapeLabel = (s: string) => s.replace(/[\\[\]]/g, "\\$&");
 const unescapeLabel = (s: string) => s.replace(/\\(.)/g, "$1");
 
-const openExternal = (url: string) => void invoke("open_external", { url }).catch(console.error);
+const openLink = (url: string) => void openExternal(url).catch(console.error);
 
 function TaskChipView({ node, updateAttributes }: ReactNodeViewProps) {
   const id = String(node.attrs.id);
@@ -19,9 +19,10 @@ function TaskChipView({ node, updateAttributes }: ReactNodeViewProps) {
   const live = useLiveTask(id);
 
   // Keep the stored title current, so it reads right in the file and when the task is gone.
-  useEffect(() => {
+  const syncSaved = useEffectEvent(() => {
     if (live && live.content !== saved) updateAttributes({ content: live.content });
-  }, [live?.content]);
+  });
+  useEffect(() => syncSaved(), [live?.content]);
 
   const done = live === null || !!live?.checked;
   const day = live?.due?.date.slice(0, 10);
@@ -36,8 +37,8 @@ function TaskChipView({ node, updateAttributes }: ReactNodeViewProps) {
         title={done ? "Reopen in Todoist" : "Complete in Todoist"}
         onChange={() => void setTaskDone(id, !done).catch(console.error)}
       />
-      <span className="task-chip-title" title="Open in Todoist" onClick={() => openExternal(taskUrl(id))}>
-        {inlineMarkdown(live?.content ?? saved, openExternal)}
+      <span className="task-chip-title" title="Open in Todoist" onClick={() => openLink(taskUrl(id))}>
+        {inlineMarkdown(live?.content ?? saved, openLink)}
       </span>
       {day && !done && <span className={`task-chip-due${day < isoDay(now) ? " late" : ""}`}>{dayLabel(day, now)}</span>}
     </NodeViewWrapper>

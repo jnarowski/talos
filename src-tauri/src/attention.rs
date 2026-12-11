@@ -71,12 +71,8 @@ impl Attention {
 
     /// Items currently needing attention (not snoozed/acked), most severe first.
     pub fn active(&self, now: u64) -> Vec<Item> {
-        let mut v: Vec<Item> = self
-            .items
-            .values()
-            .filter(|i| !self.silenced(&i.widget_id, i.level, now))
-            .cloned()
-            .collect();
+        let mut v: Vec<Item> =
+            self.items.values().filter(|i| !self.silenced(&i.widget_id, i.level, now)).cloned().collect();
         v.sort_by(|a, b| b.level.cmp(&a.level).then(a.title.cmp(&b.title)));
         v
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type TalosState, type Display, ensureProfile, profileKey } from "./profiles";
-import { addWidget, deleteProfile, profileChoices, removeWidget, restoreWidget, setProfileVisible } from "./widgets";
+import { addWidget, deleteProfile, profileChoices, removeWidget, renameProfile, restoreWidget, setProfileVisible, updateLayout, updatePlacement, updateWidget } from "./widgets";
 
 const main: Display = { uuid: "MAIN", main: true, x: 0, y: 0, w: 3000, h: 1700 };
 const laptop: Display = { uuid: "LAPTOP", main: true, x: 0, y: 0, w: 1500, h: 1000 };
@@ -37,7 +37,7 @@ describe("widgets", () => {
     expect(removed.widgets.n1).toBeUndefined();
     expect(removed.profiles.MAIN.layout.n1).toBeUndefined();
     expect(removed.profiles.LAPTOP.layout.n1).toBeUndefined();
-    expect(restoreWidget(removed, r)).toEqual(s);
+    expect(restoreWidget(removed, r!)).toEqual(s);
   });
 
   it("each add creates a separate instance with its own id and config", () => {
@@ -92,5 +92,28 @@ describe("widgets", () => {
     const hidden = setProfileVisible(first, "n1", "MAIN", false);
     const { state } = addWidget(hidden, "MAIN", "note", main, "free", "n2");
     expect(state.profiles.MAIN.layout.n2).toMatchObject({ x: spot.x, y: spot.y });
+  });
+});
+
+// update() re-applies these to newer state after a conflict, when the widget or profile may be gone.
+describe("updaters on something deleted meanwhile", () => {
+  const s = addWidget(twoProfiles(), "MAIN", "note", main, { x: 500, y: 500 }, "n1").state;
+
+  it("change a widget that exists", () => {
+    expect(updateWidget(s, "n1", (d) => ({ ...d, title: "T" })).widgets.n1.title).toBe("T");
+    expect(updatePlacement(s, "MAIN", "n1", (p) => ({ ...p, pinned: true })).profiles.MAIN.layout.n1.pinned).toBe(true);
+    expect(renameProfile(s, "MAIN", "Desk").profiles.MAIN.name).toBe("Desk");
+  });
+
+  it("leave state as is", () => {
+    const fail = () => {
+      throw new Error("called");
+    };
+    expect(updateWidget(s, "gone", fail)).toBe(s);
+    expect(updatePlacement(s, "MAIN", "gone", fail)).toBe(s);
+    expect(updatePlacement(s, "GONE", "n1", fail)).toBe(s);
+    expect(updateLayout(s, "GONE", fail)).toBe(s);
+    expect(renameProfile(s, "GONE", "x")).toBe(s);
+    expect(removeWidget(s, "gone")).toEqual({ state: s, removed: null });
   });
 });

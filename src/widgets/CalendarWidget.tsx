@@ -20,6 +20,7 @@ import {
 import { inlineMarkdown } from "./inlineMarkdown";
 import { type LinkKind, type MeetingPrep, linkKind } from "./meetingPrep";
 import type { ConfigField, PopoverProps, WidgetModule, WidgetProps } from "./types";
+import { openExternal } from "../sdk/openExternal";
 
 // Upcoming events from every account in macOS Calendar (via EventKit, so no per-service sync).
 // Click an event for details (Join button for Zoom/Meet/Teams); click a day to open it in Fantastical.
@@ -37,12 +38,12 @@ function CalendarWidget({ config, setAttention }: WidgetProps) {
   useEffect(() => {
     if (error && !data) setAttention("warn", "Calendar unavailable");
     else setAttention("ok");
-  }, [error, data]);
+  }, [error, data, setAttention]);
 
   const now = new Date();
   const groups = data ? groupEvents(data, now) : [];
   const next = groups.flatMap((g) => g.events).find((e) => !e.allDay);
-  const openUrl = (url: string) => invoke("open_external", { url }).catch((e) => setOpenError(String(e)));
+  const openUrl = (url: string) => openExternal(url).catch((e) => setOpenError(String(e)));
   const open = (day: string) => openUrl(fantasticalDayUrl(day));
 
   return (
@@ -133,9 +134,7 @@ function linkify(text: string, onLink: (url: string) => void): ReactNode[] {
 
 /** Event details, rendered by the top-layer window: title, time, calendar, links, notes, actions. */
 export function EventPopover({ data, close }: PopoverProps) {
-  const d = data as EventData;
-  // Keyed so the tab resets to Prep when the popover moves to another event.
-  return <EventDetails key={d.event.id} data={d} close={close} />;
+  return <EventDetails data={data as EventData} close={close} />;
 }
 
 function EventDetails({ data, close }: { data: EventData; close: () => void }) {
@@ -144,7 +143,7 @@ function EventDetails({ data, close }: { data: EventData; close: () => void }) {
   // With prep, the popover splits into Context and Details tabs so it stays short.
   const [tab, setTab] = useState<"context" | "details">("context");
   const showDetails = !prep || tab === "details";
-  const onOpenUrl = (url: string) => invoke("open_external", { url }).then(close).catch((err) => setOpenError(String(err)));
+  const onOpenUrl = (url: string) => openExternal(url).then(close).catch((err) => setOpenError(String(err)));
   const join = meetingLink(e);
   const notes = e.notes ? plainNotes(e.notes) : "";
   return (

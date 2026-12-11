@@ -61,12 +61,14 @@ export function useTalos() {
           return;
         } catch (e) {
           if (String(e) !== "conflict") {
+            setState(cur.current.state); // undo the optimistic change
             setError(String(e));
             return;
           }
           accept(await invoke<Snapshot>("get_state"));
         }
       }
+      setState(cur.current.state);
       setError("Could not save after several retries (too many concurrent writes).");
     },
     [accept],

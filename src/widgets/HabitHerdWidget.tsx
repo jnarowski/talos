@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { usePopover } from "../sdk/popover";
 import { subscribe } from "../sdk/events";
 import { useSource } from "../sdk/useSource";
-import { Segmented } from "./AgendaWidget";
+import { Segmented } from "@/components/Segmented";
 import {
   type Action,
   HABITS_CHANGED,
@@ -239,7 +239,7 @@ function HabitHerdWidget({ config, setConfig, setAttention }: WidgetProps) {
   useEffect(() => {
     if (error && !data) setAttention("warn", "HabitHerd check failed");
     else setAttention("ok");
-  }, [error, data]);
+  }, [error, data, setAttention]);
 
   const act: Act = (habit, date, action) => {
     setActionError(null);
@@ -322,7 +322,8 @@ function CompletionDetails({ data, close }: { data: PopoverData; close: () => vo
     sendAction(data.habit.id, date, "update-note", text).catch((e) => setError(message(e)));
   };
   // Escape and picking another day close without a blur.
-  useEffect(() => saveNote, []);
+  const saveOnClose = useEffectEvent(saveNote);
+  useEffect(() => () => saveOnClose(), []);
 
   // The note goes with the completion, and the server rejects notes on a day with none.
   const remove = (action: Action) => {
@@ -363,10 +364,8 @@ function CompletionDetails({ data, close }: { data: PopoverData; close: () => vo
   );
 }
 
-// The host keeps one popover mounted across requests, so each day needs its own state.
 function HabitPopover({ data, close }: PopoverProps) {
-  const d = data as PopoverData;
-  return <CompletionDetails key={`${d.habit.id}:${d.date}`} data={d} close={close} />;
+  return <CompletionDetails data={data as PopoverData} close={close} />;
 }
 
 export const habitHerdWidget: WidgetModule = {

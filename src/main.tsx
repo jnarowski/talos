@@ -8,12 +8,6 @@ import App from "./App";
 const forward = (message: string) => invoke("js_log", { message }).catch(() => {});
 window.addEventListener("error", (e) => forward(`${e.message} @ ${e.filename}:${e.lineno}`));
 window.addEventListener("unhandledrejection", (e) => forward(`unhandled: ${e.reason}`));
-// Diagnostics: confirms polling pauses when the desktop is covered (see sdk/visibility.ts).
-import("@tauri-apps/api/webviewWindow")
-  .then(({ getCurrentWebviewWindow }) =>
-    getCurrentWebviewWindow().listen<boolean>("canvas-visible", (e) => forward(`canvas visible: ${e.payload}`)),
-  )
-  .catch(() => {});
 const consoleError = console.error;
 console.error = (...args: unknown[]) => {
   consoleError(...args);

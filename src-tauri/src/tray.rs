@@ -22,6 +22,9 @@ const ICON_ALERT: &[u8] = include_bytes!("../icons/tray/tray-alert.png");
 #[derive(Default)]
 pub struct AttentionState(pub Mutex<Attention>);
 
+/// What the menu last showed. Replacing the menu closes it if it's open, so it's only replaced when this changes.
+static MENU_SHOWS: Mutex<String> = Mutex::new(String::new());
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -59,7 +62,13 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     match focus::status(app) {
-        Status::NoWidget => items.push(Box::new(MenuItem::with_id(app, "focus-none", "Add a Focus Widget to Start Focusing", false, None::<&str>)?)),
+        Status::NoWidget => items.push(Box::new(MenuItem::with_id(
+            app,
+            "focus-none",
+            "Add a Focus Widget to Start Focusing",
+            false,
+            None::<&str>,
+        )?)),
         Status::Idle => {
             let times: Vec<MenuItem<Wry>> = [15, 25, 45, 60]
                 .iter()
@@ -69,7 +78,11 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             items.push(Box::new(Submenu::with_items(app, "Start Focus", true, &refs)?));
         }
         status => {
-            let (id, label) = if status == Status::Paused { ("focus-resume", "Resume Focus") } else { ("focus-pause", "Pause Focus") };
+            let (id, label) = if status == Status::Paused {
+                ("focus-resume", "Resume Focus")
+            } else {
+                ("focus-pause", "Pause Focus")
+            };
             items.push(Box::new(MenuItem::with_id(app, id, label, true, None::<&str>)?));
             items.push(Box::new(MenuItem::with_id(app, "focus-end", "End Focus", true, None::<&str>)?));
         }
@@ -90,7 +103,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 /// Dev builds (`pnpm app`, identifier *.dev) say so next to the icon, so they can't be mistaken for release.
 fn title(dev: bool, count: usize, countdown: Option<String>) -> Option<String> {
-    let parts: Vec<String> = [dev.then(|| "DEV".to_string()), (count > 0).then(|| count.to_string()), countdown].into_iter().flatten().collect();
+    let parts: Vec<String> = [dev.then(|| "DEV".to_string()), (count > 0).then(|| count.to_string()), countdown]
+        .into_iter()
+        .flatten()
+        .collect();
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 
@@ -117,8 +133,15 @@ pub fn refresh(app: &AppHandle) {
         let _ = tray.set_icon_as_template(level == Level::Ok);
     }
     update_title(app);
+    let active = app.state::<AttentionState>().0.lock().unwrap().active(now_ms());
+    let shows = format!("{active:?} {:?} {}", focus::status(app), app.autolaunch().is_enabled().unwrap_or(false));
+    let mut last = MENU_SHOWS.lock().unwrap();
+    if *last == shows {
+        return;
+    }
     if let Ok(menu) = build_menu(app) {
         let _ = tray.set_menu(Some(menu));
+        *last = shows;
     }
 }
 
@@ -166,21 +189,19 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     refresh(app);
     // Snoozes expire on their own; re-check periodically.
     let handle = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(60));
-        refresh(&handle);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(60));
+            refresh(&handle);
+        }
     });
     Ok(())
 }
 
 #[tauri::command]
 pub fn report_attention(app: AppHandle, widget_id: String, title: String, level: Level, message: String) {
-    let notify = app
-        .state::<AttentionState>()
-        .0
-        .lock()
-        .unwrap()
-        .report(Item { widget_id, title, level, message }, now_ms());
+    let notify =
+        app.state::<AttentionState>().0.lock().unwrap().report(Item { widget_id, title, level, message }, now_ms());
     if let Some(i) = notify {
         let _ = app
             .notification()

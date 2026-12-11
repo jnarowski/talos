@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { WidgetModule, WidgetProps } from "./types";
+import { openExternal } from "../sdk/openExternal";
 
 // A live web page. Sites that forbid being framed get an "Open in browser" card instead of a blank box.
 function WebPageWidget({ config }: WidgetProps) {
@@ -30,7 +31,7 @@ function WebPageWidget({ config }: WidgetProps) {
       <div className="md-empty">
         <div>{new URL(url).host} doesn't allow being shown inside other apps.</div>
         <div className="md-empty-actions">
-          <button onClick={() => invoke("open_external", { url })}>Open in browser</button>
+          <button onClick={() => openExternal(url).catch(console.error)}>Open in browser</button>
         </div>
       </div>
     );

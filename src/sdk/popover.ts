@@ -8,7 +8,8 @@ import type { Rect } from "./overlays";
  * other apps even for desktop-layer widgets), using the widget type's `popover` component.
  * Rects are window coordinates; both layers' windows cover the same display frame.
  */
-export type PopoverRequest = { owner: string; display: string; type: string; data: unknown; frame: Rect; anchor: Rect };
+/** `key` is the item the popover is for; the host keys the content by owner and key, so each item gets fresh state. */
+export type PopoverRequest = { owner: string; key: string; display: string; type: string; data: unknown; frame: Rect; anchor: Rect };
 
 const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, w: r.width, h: r.height });
 
@@ -40,6 +41,7 @@ export function usePopover(type: string) {
     setOpenKey(key);
     emit("popover", {
       owner,
+      key,
       display: windowDisplay(),
       type,
       data,

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Pause, Play, Square } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { subscribe } from "../sdk/events";
 import { FocusLogContext } from "../sdk/focusLog";
 import {
@@ -127,9 +127,12 @@ function FocusWidget({ config, setConfig }: WidgetProps) {
   // Also re-arms Rust after a restart. Deleting the widget ends the app closing with it.
   const active = session !== null && !finished;
   const appList = apps.join("\n");
+  const startInRust = useEffectEvent(() => {
+    invoke("focus_start", { apps, message: reminder, endsAtMs: endsAt, remainingMs: session!.remainingMs }).catch((e) => console.error("focus_start failed", e));
+  });
   useEffect(() => {
     if (!active) return;
-    invoke("focus_start", { apps, message: reminder, endsAtMs: endsAt, remainingMs: session.remainingMs }).catch((e) => console.error("focus_start failed", e));
+    startInRust();
     return () => void invoke("focus_stop").catch((e) => console.error("focus_stop failed", e));
   }, [active, endsAt, session?.remainingMs, appList, reminder]);
 
@@ -172,8 +175,9 @@ function FocusWidget({ config, setConfig }: WidgetProps) {
     logging.current = false;
   };
 
+  const onFinished = useEffectEvent(() => void finish());
   useEffect(() => {
-    if (finished) finish();
+    if (finished) onFinished();
   }, [finished]);
 
   const start = (m: number) => {

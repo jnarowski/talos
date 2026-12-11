@@ -39,7 +39,7 @@ struct Inner {
 pub struct FocusState(Mutex<Inner>);
 
 /// What the menu should offer.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Status {
     NoWidget,
     Idle,
@@ -103,7 +103,12 @@ pub fn command(app: &AppHandle, action: &str, minutes: Option<u32>) {
 }
 
 /// The running apps on the list that are due a quit request, recording the request.
-fn to_close(running: &[RunningApp], apps: &[String], asked: &mut HashMap<i32, Instant>, now: Instant) -> Vec<RunningApp> {
+fn to_close(
+    running: &[RunningApp],
+    apps: &[String],
+    asked: &mut HashMap<i32, Instant>,
+    now: Instant,
+) -> Vec<RunningApp> {
     let mut closing = Vec::new();
     for a in running.iter().filter(|a| apps.iter().any(|name| name.eq_ignore_ascii_case(&a.name))) {
         if asked.get(&a.pid).is_none_or(|t| now.duration_since(*t) >= RETRY) {
@@ -129,26 +134,28 @@ fn enforce(app: &AppHandle) {
 }
 
 pub fn spawn_focus_loop(app: AppHandle) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(POLL);
-        let state = app.state::<FocusState>();
-        let finished = {
-            let mut inner = state.0.lock().unwrap();
-            let Some(s) = inner.session.as_ref() else { continue };
-            let finished = s.ends_at_ms.is_some_and(|end| now_ms() >= end);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(POLL);
+            let state = app.state::<FocusState>();
+            let finished = {
+                let mut inner = state.0.lock().unwrap();
+                let Some(s) = inner.session.as_ref() else { continue };
+                let finished = s.ends_at_ms.is_some_and(|end| now_ms() >= end);
+                if finished {
+                    inner.session = None;
+                }
+                finished
+            };
             if finished {
-                inner.session = None;
+                let _ = app.notification().builder().title("Focus session complete").show();
+                let _ = app.emit("focus-finished", ());
+                tray::refresh(&app);
+            } else {
+                let app2 = app.clone();
+                let _ = app.run_on_main_thread(move || enforce(&app2));
+                tray::update_title(&app);
             }
-            finished
-        };
-        if finished {
-            let _ = app.notification().builder().title("Focus session complete").show();
-            let _ = app.emit("focus-finished", ());
-            tray::refresh(&app);
-        } else {
-            let app2 = app.clone();
-            let _ = app.run_on_main_thread(move || enforce(&app2));
-            tray::update_title(&app);
         }
     });
 }
@@ -156,7 +163,8 @@ pub fn spawn_focus_loop(app: AppHandle) {
 /// Close `apps` until `ends_at_ms` (or `focus_stop`), replacing any session in progress.
 #[tauri::command]
 pub fn focus_start(app: AppHandle, apps: Vec<String>, message: String, ends_at_ms: Option<u64>, remaining_ms: u64) {
-    app.state::<FocusState>().0.lock().unwrap().session = Some(Session { apps, message, ends_at_ms, remaining_ms, asked: HashMap::new() });
+    app.state::<FocusState>().0.lock().unwrap().session =
+        Some(Session { apps, message, ends_at_ms, remaining_ms, asked: HashMap::new() });
     tray::refresh(&app);
 }
 

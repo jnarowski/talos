@@ -1,7 +1,7 @@
 import { Node } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 
-const WIKILINK = /^(!?)\[\[([^\[\]\n]+?)\]\]/;
+const WIKILINK = /^(!?)\[\[([^[\]\n]+?)\]\]/;
 
 /** What a `[[target#heading|alias]]` shows: the alias, else the target. */
 export const wikilinkLabel = (raw: string) => {

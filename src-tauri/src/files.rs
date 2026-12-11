@@ -67,12 +67,6 @@ pub fn read_config_file(name: String) -> Result<Option<TextFile>, String> {
     read_text_at(&config_file_path(&crate::proxy::config_dir(), &name)?)
 }
 
-/// Atomic write of a config data file, with the same conflict check as `write_text_file`.
-#[tauri::command]
-pub fn write_config_file(name: String, content: String, expected_mtime: Option<u64>) -> Result<u64, String> {
-    write_text_at(&config_file_path(&crate::proxy::config_dir(), &name)?, &content, expected_mtime)
-}
-
 /// Current modification time, or None if the file doesn't exist (e.g. deleted/moved).
 #[tauri::command]
 pub fn file_mtime(path: String) -> Result<Option<u64>, String> {
@@ -191,11 +185,7 @@ fn known_vaults(registry: &Path) -> Vec<PathBuf> {
     let Ok(text) = fs::read_to_string(registry) else { return vec![] };
     let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { return vec![] };
     let Some(vaults) = json.get("vaults").and_then(|v| v.as_object()) else { return vec![] };
-    vaults
-        .values()
-        .filter_map(|v| v.get("path")?.as_str().map(PathBuf::from))
-        .filter(|p| p.is_dir())
-        .collect()
+    vaults.values().filter_map(|v| v.get("path")?.as_str().map(PathBuf::from)).filter(|p| p.is_dir()).collect()
 }
 
 /// Markdown notes under `dir`, as paths relative to `root` without `.md`. Skips dot-folders.
@@ -372,7 +362,11 @@ mod tests {
         assert_eq!(notes, vec!["Home", "sub/Deep Note"]);
 
         let registry = base.join("obsidian.json");
-        let json = format!(r#"{{"vaults":{{"1":{{"path":"{}"}},"2":{{"path":"{}"}},"3":{{"path":"/nope"}}}}}}"#, a.display(), b.display());
+        let json = format!(
+            r#"{{"vaults":{{"1":{{"path":"{}"}},"2":{{"path":"{}"}},"3":{{"path":"/nope"}}}}}}"#,
+            a.display(),
+            b.display()
+        );
         fs::write(&registry, json).unwrap();
         let vaults = known_vaults(&registry);
         assert_eq!(vaults.len(), 2);

@@ -104,7 +104,7 @@ def write(pulse, path=HISTORY, backups=BACKUPS, now=None, tz="UTC"):
     now = now or datetime.now(ZoneInfo(tz))
     day = pulse["date"]
     # Counted from the raw lines, independently of read(), so a bug that loses records can't hide from the guard.
-    old_evidence = sum('"kind": "evidence"' in line for line in path.open()) if path.exists() else 0
+    old_evidence = path.read_text().count('"kind": "evidence"') if path.exists() else 0
     kept, seen = [], set()
     for r in read(path):
         if r["kind"] == "evidence":

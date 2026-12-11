@@ -1,5 +1,4 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useChat } from "@ai-sdk/react";
 import { ArrowUp, Check, FolderOpen, LoaderCircle, MessageCirclePlus, Square, SquareTerminal, X } from "lucide-react";
@@ -21,6 +20,7 @@ import { type ThreadSubject, chooseFolder, newThread, openInTerminal, stopTurn }
 import { stepLabel } from "./steps";
 import { type AssistantMessage, assistantTransport, loadThread, messageText } from "./transport";
 import { useAssistantThreads } from "./useAssistantThreads";
+import { openExternal } from "../sdk/openExternal";
 
 /** Something to do with the item this chat is about, such as completing a task. */
 export type ChatAction = {
@@ -356,7 +356,7 @@ const MARKDOWN = {
       href={href}
       onClick={(e) => {
         e.preventDefault();
-        if (href) invoke("open_external", { url: href }).catch((err) => console.error("open_external:", err));
+        if (href) openExternal(href).catch((err) => console.error("open_external:", err));
       }}
     >
       {children}

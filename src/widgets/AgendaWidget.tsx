@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tabs } from "radix-ui";
 import { cn } from "@/lib/utils";
+import { Segmented } from "@/components/Segmented";
 import { usePopover } from "../sdk/popover";
 import { type Source, useSource } from "../sdk/useSource";
 import { type AgendaDay, RANGES, SHOW, type Slot, agendaRange, durationLabel, freeLabel, freeSlots, mergeAgenda, nowIndex, slotMinutes } from "./agenda";
@@ -14,6 +13,7 @@ import { type PendingTask, loadPending } from "./pendingTasks";
 import { PendingTasks, TaskDayGroup, TaskPanel, claudeFolderField, TaskRow, useTaskActions } from "./TaskList";
 import { type Task, fetchLabelColors, fetchTasks, groupTasks, isoDay, nextDays } from "./todoist";
 import type { PopoverProps, WidgetModule, WidgetProps } from "./types";
+import { openExternal } from "../sdk/openExternal";
 
 type AgendaData = {
   events: CalEvent[];
@@ -64,7 +64,7 @@ function AgendaWidget({ config, setConfig, setAttention }: WidgetProps) {
   const actions = useTaskActions(data?.tasks ?? null, data?.pending ?? [], refresh);
   const popover = usePopover("agenda");
   const [openError, setOpenError] = useState<string | null>(null);
-  const openUrl = (url: string) => invoke("open_external", { url }).catch((e) => setOpenError(String(e)));
+  const openUrl = (url: string) => openExternal(url).catch((e) => setOpenError(String(e)));
 
   const now = new Date();
   // While dragging, empty days in the coming week appear as drop targets.
@@ -83,7 +83,7 @@ function AgendaWidget({ config, setConfig, setAttention }: WidgetProps) {
     else if (overdue) setAttention("warn", `${overdue} overdue task${overdue > 1 ? "s" : ""}`);
     else if (failed.length) setAttention("warn", "Agenda partly unavailable");
     else setAttention("ok");
-  }, [overdue, error, data, failed.length]);
+  }, [overdue, error, data, failed.length, setAttention]);
 
   const rows = (d: AgendaDay) => {
     const out = d.items.map((i) =>
@@ -164,24 +164,6 @@ function AgendaWidget({ config, setConfig, setAttention }: WidgetProps) {
         </TaskDayGroup>
       ))}
     </TaskPanel>
-  );
-}
-
-/**
- * Quiet text-only tabs: unstyled Radix tabs (arrow keys move between options) under the original
- * `.agenda-segmented` CSS, so the look stays pixel-identical. Picking one calls onPick; the caller owns the value.
- */
-export function Segmented({ options, active, onPick }: { options: [string, string][]; active?: string; onPick: (key: string) => void }) {
-  return (
-    <Tabs.Root value={active} onValueChange={onPick} className="contents">
-      <Tabs.List className="agenda-segmented">
-        {options.map(([key, label]) => (
-          <Tabs.Trigger key={key} value={key}>
-            {label}
-          </Tabs.Trigger>
-        ))}
-      </Tabs.List>
-    </Tabs.Root>
   );
 }
 

@@ -213,7 +213,9 @@ mod tests {
         fs::write(dir.join("state.json"), "{truncated").unwrap();
         let s = Store::open(dir.clone()).unwrap();
         assert_eq!(s.get().json.as_deref(), Some(r#"{"a":1}"#));
-        assert!(fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("state.corrupt-")));
+        assert!(
+            fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("state.corrupt-"))
+        );
     }
 
     #[test]

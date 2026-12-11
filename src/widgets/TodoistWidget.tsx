@@ -42,7 +42,7 @@ function TodoistWidget({ config, setConfig, setAttention }: WidgetProps) {
     if (error && !data) setAttention("warn", "Todoist check failed");
     else if (overdue) setAttention("warn", `${overdue} overdue task${overdue > 1 ? "s" : ""}`);
     else setAttention("ok");
-  }, [overdue, error, data]);
+  }, [overdue, error, data, setAttention]);
 
   if (!filter) return <div className="status-msg">Set a filter in this widget's settings.</div>;
 

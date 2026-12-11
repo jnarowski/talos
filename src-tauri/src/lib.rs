@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    ActivationPolicy, AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State,
-    Webview, WebviewUrl, WebviewWindowBuilder, Window,
+    ActivationPolicy, AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Webview, WebviewUrl,
+    WebviewWindowBuilder, Window,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -123,11 +123,6 @@ fn js_log(webview: Webview, message: String) {
 }
 
 #[tauri::command]
-fn raise(app: AppHandle) {
-    set_raised(&app, true);
-}
-
-#[tauri::command]
 fn lower(app: AppHandle) {
     set_raised(&app, false);
 }
@@ -202,19 +197,10 @@ fn toggle_raised(app: &AppHandle) {
 fn sync_canvases(app: &AppHandle) -> tauri::Result<()> {
     let displays = macos::active_displays();
     let state = app.state::<AppState>();
-    let wanted: Vec<String> = displays
-        .iter()
-        .flat_map(|d| [canvas_label(&d.uuid), top_canvas_label(&d.uuid)])
-        .collect();
+    let wanted: Vec<String> =
+        displays.iter().flat_map(|d| [canvas_label(&d.uuid), top_canvas_label(&d.uuid)]).collect();
 
-    let stale: Vec<String> = state
-        .canvases
-        .lock()
-        .unwrap()
-        .keys()
-        .filter(|l| !wanted.contains(l))
-        .cloned()
-        .collect();
+    let stale: Vec<String> = state.canvases.lock().unwrap().keys().filter(|l| !wanted.contains(l)).cloned().collect();
     for label in stale {
         if let Some(w) = app.get_window(&label) {
             w.destroy()?;
@@ -232,22 +218,18 @@ fn sync_canvases(app: &AppHandle) -> tauri::Result<()> {
         let b = d.bounds;
         let w = match app.get_window(&label) {
             Some(w) => w,
-            None => WebviewWindowBuilder::new(
-                app,
-                &label,
-                WebviewUrl::App(url.into()),
-            )
-            .title("talos")
-            .transparent(true)
-            .decorations(false)
-            .shadow(false)
-            .resizable(false)
-            .skip_taskbar(true)
-            .accept_first_mouse(true)
-            .visible(false)
-            .build()?
-            .as_ref()
-            .window(),
+            None => WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
+                .title("talos")
+                .transparent(true)
+                .decorations(false)
+                .shadow(false)
+                .resizable(false)
+                .skip_taskbar(true)
+                .accept_first_mouse(true)
+                .visible(false)
+                .build()?
+                .as_ref()
+                .window(),
         };
         // Set explicitly (also after build): macOS can nudge borderless windows off the menu-bar area.
         w.set_position(LogicalPosition::new(b.origin.x, b.origin.y))?;
@@ -269,12 +251,7 @@ fn sync_canvases(app: &AppHandle) -> tauri::Result<()> {
         // layer from the desktop layer. Both must share one coordinate space (popovers rely on it).
         w.set_position(LogicalPosition::new(b.origin.x, b.origin.y))?;
         let mut canvases = state.canvases.lock().unwrap();
-        let c = canvases.entry(label).or_insert(Canvas {
-            origin: b.origin,
-            top,
-            rects: vec![],
-            ignoring: None,
-        });
+        let c = canvases.entry(label).or_insert(Canvas { origin: b.origin, top, rects: vec![], ignoring: None });
         c.origin = b.origin;
         c.ignoring = None;
     }
@@ -344,26 +321,25 @@ fn set_desktop_hover(app: &AppHandle, label: String, hover: bool) {
 
 /// Click-through: a window ignores the mouse unless the cursor is over one of its widgets.
 fn spawn_clickthrough_loop(app: AppHandle) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(16));
-        let state = app.state::<AppState>();
-        // Raised desktop canvases take all input; the top layer stays click-through around its widgets.
-        let raised = state.raised.load(Ordering::SeqCst);
-        let p = macos::cursor_location();
-        let mut canvases = state.canvases.lock().unwrap();
-        for (label, c) in canvases.iter_mut().filter(|(_, c)| !(raised && !c.top)) {
-            let (lx, ly) = (p.x - c.origin.x, p.y - c.origin.y);
-            let over = c
-                .rects
-                .iter()
-                .any(|r| lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h);
-            let want_ignore = !over;
-            if c.ignoring != Some(want_ignore) {
-                if let Some(w) = app.get_window(label) {
-                    if w.set_ignore_cursor_events(want_ignore).is_ok() {
-                        c.ignoring = Some(want_ignore);
-                        if !c.top {
-                            set_desktop_hover(&app, label.clone(), over);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_millis(16));
+            let state = app.state::<AppState>();
+            // Raised desktop canvases take all input; the top layer stays click-through around its widgets.
+            let raised = state.raised.load(Ordering::SeqCst);
+            let p = macos::cursor_location();
+            let mut canvases = state.canvases.lock().unwrap();
+            for (label, c) in canvases.iter_mut().filter(|(_, c)| !raised || c.top) {
+                let (lx, ly) = (p.x - c.origin.x, p.y - c.origin.y);
+                let over = c.rects.iter().any(|r| lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h);
+                let want_ignore = !over;
+                if c.ignoring != Some(want_ignore) {
+                    if let Some(w) = app.get_window(label) {
+                        if w.set_ignore_cursor_events(want_ignore).is_ok() {
+                            c.ignoring = Some(want_ignore);
+                            if !c.top {
+                                set_desktop_hover(&app, label.clone(), over);
+                            }
                         }
                     }
                 }
@@ -372,7 +348,6 @@ fn spawn_clickthrough_loop(app: AppHandle) {
     });
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(debug_assertions)]
     macos::relaunch_as_responsible();
@@ -426,7 +401,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             set_hit_rects,
-            raise,
             lower,
             js_log,
             get_displays,
@@ -435,7 +409,6 @@ pub fn run() {
             set_state,
             files::read_text_file,
             files::read_config_file,
-            files::write_config_file,
             files::write_text_file,
             files::file_mtime,
             files::check_embeddable,

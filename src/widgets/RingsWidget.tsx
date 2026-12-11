@@ -2,7 +2,7 @@ import { Check, ChevronLeft, ChevronRight, Flame } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useSource } from "../sdk/useSource";
-import { Segmented } from "./AgendaWidget";
+import { Segmented } from "@/components/Segmented";
 import { dayKey } from "./habitherd";
 import {
   type ActivityDay,
@@ -321,7 +321,7 @@ function RingsWidget({ config, setConfig, setAttention }: WidgetProps) {
   useEffect(() => {
     if (error && !data) setAttention("warn", "HabitHerd health check failed");
     else setAttention("ok");
-  }, [error, data]);
+  }, [error, data, setAttention]);
 
   const byDate = new Map([...(older.data ?? []), ...(data ?? [])].map((d) => [d.date, d]));
   const loading = !data || (olderFrom && !older.data);

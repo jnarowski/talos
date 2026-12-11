@@ -28,7 +28,7 @@ function StatusWidget({ config, setAttention }: WidgetProps) {
   useEffect(() => {
     if (data) setAttention(ATTENTION[data.status.indicator], data.status.description);
     else if (error) setAttention("warn", "Status check failed");
-  }, [data, error]);
+  }, [data, error, setAttention]);
 
   if (error && !data) return <div className="status-msg">⚠︎ {error}</div>;
   if (!data) return <div className="status-msg">Loading…</div>;

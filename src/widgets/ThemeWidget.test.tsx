@@ -27,7 +27,7 @@ describe("ThemeWidget", () => {
     await act(async () => createRoot(el).render(<Widget config={{}} setConfig={vi.fn()} setAttention={vi.fn()} setTitle={vi.fn()} />));
     await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
 
-    expect(el.querySelector(".focus-theme")?.textContent).toBe(focusFixture.theme.title);
+    expect(el.querySelector(".theme-title")?.textContent).toBe(focusFixture.theme.title);
     expect(el.querySelectorAll(".theme-summary")).toHaveLength(2);
     expect(el.querySelector(".theme-moment")).toBeNull();
     await act(async () => void el.querySelector<HTMLButtonElement>(".theme-moments button")!.click());

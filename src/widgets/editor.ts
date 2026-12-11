@@ -1,8 +1,8 @@
-import { invoke } from "@tauri-apps/api/core";
 import { Extension } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { openExternal } from "../sdk/openExternal";
 
 /** Clicking a link opens it in the default browser; the webview can't navigate on its own. */
 const OpenLinks = Extension.create({
@@ -13,7 +13,7 @@ const OpenLinks = Extension.create({
         handleClick: (_view, _pos, event) => {
           const link = (event.target as HTMLElement).closest("a[href]");
           if (!link) return false;
-          invoke("open_external", { url: link.getAttribute("href") }).catch(console.error);
+          openExternal(link.getAttribute("href") ?? "").catch(console.error);
           return true;
         },
       },

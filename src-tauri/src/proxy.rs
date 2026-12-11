@@ -126,11 +126,22 @@ impl Cache {
     }
 }
 
+/// Only http(s), and secrets from .env travel only over https.
+fn check_scheme(url: &str, secrets: bool) -> Result<(), String> {
+    if url.starts_with("http://") && secrets {
+        return Err("env: secrets are only sent to https URLs".into());
+    }
+    if url.starts_with("https://") || url.starts_with("http://") {
+        Ok(())
+    } else {
+        Err("only http(s) URLs are allowed".into())
+    }
+}
+
 fn perform(req: &Request, vars: &HashMap<String, String>) -> Result<Response, String> {
     let url = substitute(&req.url, vars)?;
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("only http(s) URLs are allowed".into());
-    }
+    let secrets = std::iter::once(&req.url).chain(req.headers.values()).any(|s| s.contains("env:"));
+    check_scheme(&url, secrets)?;
     let mut r = ureq::request(&req.method.to_uppercase(), &url).timeout(Duration::from_secs(15));
     for (k, v) in &req.headers {
         r = r.set(k, &substitute(v, vars)?);
@@ -165,9 +176,8 @@ pub async fn http_request(
         }
     }
     let req = request.clone();
-    let resp = tauri::async_runtime::spawn_blocking(move || perform(&req, &vars))
-        .await
-        .map_err(|e| e.to_string())??;
+    let resp =
+        tauri::async_runtime::spawn_blocking(move || perform(&req, &vars)).await.map_err(|e| e.to_string())??;
     if cacheable && resp.status < 400 {
         cache.put(key, resp.clone());
     }
@@ -185,8 +195,19 @@ mod tests {
     #[test]
     fn substitutes_placeholders_anywhere_in_the_string() {
         assert_eq!(substitute("Bearer env:GITHUB_TOKEN", &vars()).unwrap(), "Bearer abc123");
-        assert_eq!(substitute("https://x.dev/?k=env:GITHUB_TOKEN&a=1", &vars()).unwrap(), "https://x.dev/?k=abc123&a=1");
+        assert_eq!(
+            substitute("https://x.dev/?k=env:GITHUB_TOKEN&a=1", &vars()).unwrap(),
+            "https://x.dev/?k=abc123&a=1"
+        );
         assert_eq!(substitute("no placeholders", &vars()).unwrap(), "no placeholders");
+    }
+
+    #[test]
+    fn secrets_only_go_over_https() {
+        assert!(check_scheme("https://api.x.dev", true).is_ok());
+        assert!(check_scheme("http://localhost:8080", false).is_ok());
+        assert_eq!(check_scheme("http://api.x.dev", true).unwrap_err(), "env: secrets are only sent to https URLs");
+        assert!(check_scheme("file:///etc/passwd", false).is_err());
     }
 
     #[test]
