@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import { inlineMarkdown } from "./inlineMarkdown";
 import { HEALTH_LABEL, ago, projectSlugId, updateSummary } from "./linear";
 import { useLiveProject } from "./projectStore";
 import { dayLabel, isoDay } from "./todoist";
+import { openExternal } from "../sdk/openExternal";
 
 // In markdown a project card is a link on its own line, so the file still reads well in Obsidian.
 const PROJECT_LINE = /^\[((?:\\.|[^\]\\\n])*)\]\((https:\/\/linear\.app\/[^)\s]+)\)[ \t]*(?:\n|$)/;
 const escapeLabel = (s: string) => s.replace(/[\\[\]]/g, "\\$&");
 const unescapeLabel = (s: string) => s.replace(/\\(.)/g, "$1");
 
-const openExternal = (url: string) => void invoke("open_external", { url }).catch(console.error);
+const openLink = (url: string) => void openExternal(url).catch(console.error);
 
 /** A status update's full text, one line per block: headings bold, list items bulleted, inline markdown kept. */
 function FullUpdate({ body }: { body: string }) {
@@ -29,7 +29,7 @@ function FullUpdate({ body }: { body: string }) {
           return (
             <div key={i} className={heading ? "project-card-line heading" : "project-card-line"}>
               {item && "• "}
-              {inlineMarkdown(text, openExternal)}
+              {inlineMarkdown(text, openLink)}
             </div>
           );
         })}
@@ -58,7 +58,7 @@ function ProjectCardView({ node, updateAttributes }: ReactNodeViewProps) {
   return (
     <NodeViewWrapper className="project-card" data-linear-project={slugId}>
       <div className="project-card-head">
-        <span className="project-card-name" title="Open in Linear" onClick={() => openExternal(live?.url ?? saved.url)}>
+        <span className="project-card-name" title="Open in Linear" onClick={() => openLink(live?.url ?? saved.url)}>
           {live?.name ?? saved.name}
         </span>
         {live?.status && (

@@ -11,6 +11,7 @@ export { useSource, type Source } from "./useSource";
 export { httpJson, httpText, type HttpOptions } from "./http";
 export { subscribe } from "./events";
 export { usePopover } from "./popover";
+export { openExternal } from "./openExternal";
 export { readConfigFile, type ConfigFileName, type TextFile } from "../widgets/configFiles";
-export { Segmented } from "../widgets/AgendaWidget";
+export { Segmented } from "../components/Segmented";
 export type { Attention, ConfigField, PopoverProps, WidgetModule, WidgetProps } from "../widgets/types";

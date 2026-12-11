@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { ArrowUpRight, BookOpen, ChevronRight, CircleCheck, FileText, Flame, Hash, Layers, Mail, Mic, PenLine, SquareKanban, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -32,6 +31,7 @@ import {
   type FeedProject,
 } from "./feed";
 import type { PopoverProps, WidgetModule, WidgetProps } from "./types";
+import { openExternal } from "../sdk/openExternal";
 
 /** null until the first /pulse run writes feed.json. */
 const loadFeed = async (): Promise<Feed | null> => {
@@ -387,7 +387,7 @@ function GoalPanel({ instance, goal, read: initialRead, theme }: PopoverData) {
   const now = new Date();
   // With one project, a heading adds nothing, so its rows go straight under the week.
   const projects = new Map(goal.projects.length > 1 ? goal.projects.map((p) => [p.projectId, p.label]) : []);
-  const openUrl = (url: string) => invoke("open_external", { url }).catch((e) => setOpenError(String(e)));
+  const openUrl = (url: string) => openExternal(url).catch((e) => setOpenError(String(e)));
 
   // Hear marks from the widget's own header too, so this panel never shows stale unread dots.
   useEffect(() => subscribe<ReadEvent>(FEED_READ, (e) => e.instance === instance && setRead((r) => new Set([...r, ...e.ids]))), [instance]);

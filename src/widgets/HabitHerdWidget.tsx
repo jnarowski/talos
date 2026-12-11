@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { usePopover } from "../sdk/popover";
 import { subscribe } from "../sdk/events";
 import { useSource } from "../sdk/useSource";
-import { Segmented } from "./AgendaWidget";
+import { Segmented } from "@/components/Segmented";
 import {
   type Action,
   HABITS_CHANGED,

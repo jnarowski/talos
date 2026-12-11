@@ -27,6 +27,7 @@ import {
   taskUrl,
 } from "./todoist";
 import type { ConfigField, PopoverProps } from "./types";
+import { openExternal } from "../sdk/openExternal";
 
 /** For the settings of widgets that list tasks, since each task has a chat. */
 export const claudeFolderField: ConfigField = {
@@ -151,14 +152,14 @@ export function useTaskActions(data: Task[] | null, pendingData: PendingTask[], 
     wasWorking.current = working;
   }, [working]);
 
-  const openLink = (url: string) => invoke("open_external", { url }).catch((e) => setActionError(String(e)));
+  const openLink = (url: string) => openExternal(url).catch((e) => setActionError(String(e)));
 
   const add = (text: string) => act(() => quickAdd(text));
 
   /** Raised, Talos covers every other window, so it steps back first. */
   const openInTodoist = async (url: string) => {
     await invoke("lower");
-    await invoke("open_external", { url });
+    await openExternal(url);
   };
   const addInTodoist = (text: string) => act(() => openInTodoist(quickAddUrl(text)));
 
@@ -457,7 +458,7 @@ const PRIORITY: Record<number, string> = { 4: "Priority 1", 3: "Priority 2", 2: 
 export function TaskPopover({ data, close }: PopoverProps) {
   const { task: t, colors, pending } = data as TaskData;
   const [openError, setOpenError] = useState<string | null>(null);
-  const onOpenUrl = (url: string) => invoke("open_external", { url }).then(close).catch((err) => setOpenError(String(err)));
+  const onOpenUrl = (url: string) => openExternal(url).then(close).catch((err) => setOpenError(String(err)));
   const then = (change: () => Promise<unknown>) => async () => {
     await change();
     await emit("tasks-changed");

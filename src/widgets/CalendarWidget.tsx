@@ -20,6 +20,7 @@ import {
 import { inlineMarkdown } from "./inlineMarkdown";
 import { type LinkKind, type MeetingPrep, linkKind } from "./meetingPrep";
 import type { ConfigField, PopoverProps, WidgetModule, WidgetProps } from "./types";
+import { openExternal } from "../sdk/openExternal";
 
 // Upcoming events from every account in macOS Calendar (via EventKit, so no per-service sync).
 // Click an event for details (Join button for Zoom/Meet/Teams); click a day to open it in Fantastical.
@@ -42,7 +43,7 @@ function CalendarWidget({ config, setAttention }: WidgetProps) {
   const now = new Date();
   const groups = data ? groupEvents(data, now) : [];
   const next = groups.flatMap((g) => g.events).find((e) => !e.allDay);
-  const openUrl = (url: string) => invoke("open_external", { url }).catch((e) => setOpenError(String(e)));
+  const openUrl = (url: string) => openExternal(url).catch((e) => setOpenError(String(e)));
   const open = (day: string) => openUrl(fantasticalDayUrl(day));
 
   return (
@@ -142,7 +143,7 @@ function EventDetails({ data, close }: { data: EventData; close: () => void }) {
   // With prep, the popover splits into Context and Details tabs so it stays short.
   const [tab, setTab] = useState<"context" | "details">("context");
   const showDetails = !prep || tab === "details";
-  const onOpenUrl = (url: string) => invoke("open_external", { url }).then(close).catch((err) => setOpenError(String(err)));
+  const onOpenUrl = (url: string) => openExternal(url).then(close).catch((err) => setOpenError(String(err)));
   const join = meetingLink(e);
   const notes = e.notes ? plainNotes(e.notes) : "";
   return (
