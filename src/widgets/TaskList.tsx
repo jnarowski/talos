@@ -230,10 +230,7 @@ export function TaskPanel({
 export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; hidden: boolean; onToggle: (hidden: boolean) => void }) {
   const { pending, resolvePending, openInTodoist, popover, toggleTask, chatStatus } = actions;
   if (pending.length === 0) return null;
-  const addAndOpen = async (t: PendingTask) => {
-    const id = await approvePending(t);
-    if (id) await openInTodoist(taskUrl(id));
-  };
+  const addAndOpen = (t: PendingTask) => approvePending(t, (id) => openInTodoist(taskUrl(id)));
   return (
     <div className="todoist-group">
       <button className="todoist-day todoist-pending-toggle" title={hidden ? "Show" : "Hide"} onClick={() => onToggle(!hidden)}>
@@ -259,8 +256,8 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
                 variant="ghost"
                 size="icon-xs"
                 className="todoist-pending-action edit size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-muted-foreground hover:bg-white/15 dark:hover:bg-white/15 hover:text-foreground"
-                title="Add and edit in Todoist"
-                aria-label="Add and edit in Todoist"
+                title="Add, then open in Todoist"
+                aria-label="Add, then open in Todoist"
                 onClick={() => resolvePending(t.id, () => addAndOpen(t))}
               >
                 <Pencil className="size-3.5" />

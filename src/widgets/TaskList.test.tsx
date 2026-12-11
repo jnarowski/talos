@@ -85,10 +85,10 @@ describe("asking Claude", () => {
 
 describe("handing off to Todoist", () => {
   it("the pencil adds the suggestion, then lowers Talos and opens the new task", async () => {
-    vi.mocked(approvePending).mockResolvedValue("t1");
+    vi.mocked(approvePending).mockImplementation(async (_, onCreated) => void (await onCreated?.("t1")));
     const el = await render();
     await act(async () => el.querySelector<HTMLElement>(".todoist-pending-action.edit")!.click());
-    expect(approvePending).toHaveBeenCalledWith(suggestion);
+    expect(approvePending).toHaveBeenCalledWith(suggestion, expect.any(Function));
     expect(sent()).toEqual([["lower"], ["open_external", { url: "todoist://task?id=t1" }]]);
   });
 

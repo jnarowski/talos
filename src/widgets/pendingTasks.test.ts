@@ -65,7 +65,7 @@ describe("deciding", () => {
   const s = (): PendingTask => fromTask(task({ labels: ["suggested", "work"] }));
 
   it("approving creates the task, then closes the suggestion as approved", async () => {
-    expect(await approvePending(s())).toBe("t1");
+    await approvePending(s());
     expect(calls).toEqual(["add", "resolve"]);
     expect(addTask).toHaveBeenCalledWith({
       content: "Send Q4 forecast to Barak",
@@ -87,6 +87,21 @@ describe("deciding", () => {
       description: "Barak asked for it.\nFinance closes Oct 31.\n\nDue: start of next sprint\nFrom [Board](https://x.dev/1)",
       priority: 3,
     });
+  });
+
+  it("hands over the new task before the suggestion has closed", async () => {
+    let close = () => {};
+    vi.mocked(resolveTask).mockReturnValue(new Promise<void>((r) => (close = r)));
+    const onCreated = vi.fn(async () => {});
+    const approving = approvePending(s(), onCreated);
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("t1"));
+    close();
+    await approving;
+  });
+
+  it("still closes the suggestion when opening the new task fails", async () => {
+    await expect(approvePending(s(), async () => Promise.reject(new Error("no Todoist app")))).rejects.toThrow("no Todoist app");
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "approved"]);
   });
 
   it("leaves the suggestion open when creating the task fails", async () => {
