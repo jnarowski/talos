@@ -474,14 +474,14 @@ export function TaskPopover({ data, close }: PopoverProps) {
       <Button
         variant="ghost"
         size="icon-xs"
-        className="absolute top-1.5 right-8 cursor-pointer appearance-none border-0 bg-transparent text-muted-foreground hover:text-foreground"
+        className="absolute top-3 right-[37px] cursor-pointer appearance-none border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground"
         title="Open in Todoist"
         aria-label="Open in Todoist"
         onClick={() => onOpenUrl(taskUrl(t.id))}
       >
         <SquareArrowOutUpRight className="size-3.5" />
       </Button>
-      <div className="cal-details-title pr-11!">{inlineMarkdown(t.content, onOpenUrl)}</div>
+      <div className="cal-details-title pr-14!">{inlineMarkdown(t.content, onOpenUrl)}</div>
       {day && (
         <div className="cal-detail-line">
           {[dayLabel(day, now), dueTime(t)].filter(Boolean).join(", ")}

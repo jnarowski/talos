@@ -303,11 +303,6 @@ html, body, #root {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
   font: 13px/1.4 -apple-system, sans-serif;
 }
-.popover-close {
-  position: absolute; z-index: 2; top: 6px; right: 8px; border: 0; background: none; color: inherit;
-  opacity: 0.5; font-size: 16px; cursor: pointer;
-}
-.popover-close:hover { opacity: 1; }
 .popover a { color: #7fb2ff; text-decoration: none; }
 .popover a:hover { text-decoration: underline; }
 .cal-details { display: flex; flex-direction: column; gap: 5px; }

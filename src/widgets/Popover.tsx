@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { currentMonitor } from "@tauri-apps/api/window";
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { type Rect, setOverlayRect } from "../sdk/overlays";
 
 const GAP = 8;
@@ -83,9 +85,17 @@ export function Popover({
       style={{ width, ...(pos ? { left: pos.left, top: pos.top, maxHeight: `min(60vh, ${bottom - 2 * MARGIN}px)` } : { visibility: "hidden" }) }}
       onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onClose())}
     >
-      <button className="popover-close" onClick={onClose} title="Close">
-        ×
-      </button>
+      {/* Centered on the title's first line, with the icon's edge on the content's right edge. */}
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="popover-close absolute top-3 right-[9px] z-2 cursor-pointer appearance-none border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground"
+        title="Close"
+        aria-label="Close"
+        onClick={onClose}
+      >
+        <X className="size-3.5" />
+      </Button>
       {children}
     </div>
   );
