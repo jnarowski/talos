@@ -274,7 +274,7 @@ export default function App() {
           onFillColumn={() => fillToDock(id)}
           editing={raised}
           pulse={pulseId === id}
-          dimmed={!!popover?.widget && popover.widget !== id}
+          popoverSource={popover?.widget === id}
         />
       ))}
       {!desktop && <FocusReminder />}

@@ -15,7 +15,7 @@ export type PopoverRequest = {
   data: unknown;
   frame: Rect;
   anchor: Rect;
-  /** Id of the widget that opened it; every window dims its other widgets while it's open. */
+  /** Id of the widget that opened it, which every window rings while the popover is open. */
   widget?: string;
 };
 
