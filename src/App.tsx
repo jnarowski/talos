@@ -10,7 +10,21 @@ import { Popover } from "./widgets/Popover";
 import { GRID, type Box } from "./layout/grid";
 import { type Placement, type Profile, displayAt, dropPlacement, visibleOnSpace } from "./layout/profiles";
 import { alignRows, fillColumn } from "./layout/arrange";
-import { type Removed, addWidget, deleteProfile, newWidgetPlacement, profileChoices, removeWidget, restoreWidget, setProfileVisible } from "./layout/widgets";
+import {
+  type Removed,
+  addWidget,
+  deleteProfile,
+  newWidgetId,
+  newWidgetPlacement,
+  profileChoices,
+  removeWidget,
+  renameProfile,
+  restoreWidget,
+  setProfileVisible,
+  updateLayout,
+  updatePlacement,
+  updateWidget,
+} from "./layout/widgets";
 import { myDisplay, myLayer, useTalos } from "./store/useTalos";
 import { FocusReminder } from "./widgets/FocusReminder";
 import { type FocusRecord, addFocusSession } from "./widgets/focus";
@@ -139,21 +153,11 @@ export default function App() {
   };
 
   const setPlacement = (id: string, fn: (p: Placement) => Placement) => {
-    if (!profile) return;
-    const key = profile.key;
-    update((s) => {
-      const layout = s.profiles[key].layout;
-      return { ...s, profiles: { ...s.profiles, [key]: { ...s.profiles[key], layout: { ...layout, [id]: fn(layout[id]) } } } };
-    });
+    if (profile) void update((s) => updatePlacement(s, profile.key, id, fn));
   };
 
   const setLayout = (fn: (layout: Record<string, Placement>, displays: Profile["displays"]) => Record<string, Placement>) => {
-    if (!profile) return;
-    const key = profile.key;
-    update((s) => {
-      const p = s.profiles[key];
-      return { ...s, profiles: { ...s.profiles, [key]: { ...p, layout: fn(p.layout, p.displays) } } };
-    });
+    if (profile) void update((s) => updateLayout(s, profile.key, fn));
   };
 
   const arrange = (fraction: number) => {
@@ -174,32 +178,31 @@ export default function App() {
   const toggleSpace = (id: string) => () =>
     setPlacement(id, ({ space, ...p }) => (space != null || !mySpaces ? p : { ...p, space: mySpaces.current }));
 
-  const toggleTitle = (id: string) => () =>
-    update((s) => ({ ...s, widgets: { ...s.widgets, [id]: { ...s.widgets[id], hideTitle: !s.widgets[id].hideTitle } } }));
+  const toggleTitle = (id: string) => () => update((s) => updateWidget(s, id, (d) => ({ ...d, hideTitle: !d.hideTitle })));
 
   const setConfig = (id: string) => (patch: Record<string, unknown>) =>
-    update((s) => ({
-      ...s,
-      widgets: { ...s.widgets, [id]: { ...s.widgets[id], config: { ...s.widgets[id].config, ...patch } } },
-    }));
+    update((s) => updateWidget(s, id, (d) => ({ ...d, config: { ...d.config, ...patch } })));
 
-  const rename = (id: string) => (title: string) =>
-    update((s) => ({ ...s, widgets: { ...s.widgets, [id]: { ...s.widgets[id], title } } }));
+  const rename = (id: string) => (title: string) => update((s) => updateWidget(s, id, (d) => ({ ...d, title })));
 
   const setVisible = (id: string) => (key: string, visible: boolean) =>
     update((s) => setProfileVisible(s, id, key, visible));
 
-  const remove = (id: string, at: Box) => () =>
-    update((s) => {
-      invoke("forget_attention", { widgetId: id }).catch(() => {});
+  const remove = (id: string, at: Box) => async () => {
+    let removed = null as Removed | null; // assigned inside the updater
+    await update((s) => {
       const r = removeWidget(s, id);
-      setUndo({ removed: r.removed, at });
+      removed = r.removed;
       return r.state;
     });
+    if (!removed) return;
+    invoke("forget_attention", { widgetId: id }).catch(() => {});
+    setUndo({ removed, at });
+  };
 
   const add = (type: string) => {
     if (!me || !profile) return;
-    const id = `${type}-${crypto.randomUUID().slice(0, 8)}`;
+    const id = newWidgetId(type);
     update((s) => addWidget(s, profile.key, type, me, "free", id).state);
     emit("focus-widget", id); // highlight where it landed
   };
@@ -217,7 +220,7 @@ export default function App() {
       return;
     }
     emit("drag-ghost", null);
-    const id = `${type}-${crypto.randomUUID().slice(0, 8)}`;
+    const id = newWidgetId(type);
     update((s) => addWidget(s, profile.key, type, d, at, id).state);
     emit("focus-widget", id);
   };
@@ -235,7 +238,7 @@ export default function App() {
           state={state}
           profile={profile}
           onRenameProfile={(name) =>
-            update((s) => ({ ...s, profiles: { ...s.profiles, [profile.key]: { ...s.profiles[profile.key], name } } }))
+            update((s) => renameProfile(s, profile.key, name))
           }
           onDeleteProfile={(key) => update((s) => deleteProfile(s, key))}
           onArrange={arrange}
@@ -279,7 +282,7 @@ export default function App() {
       {!desktop && <FocusReminder />}
       {popover && PopoverContent && (
         <Popover frame={popover.frame} anchor={popover.anchor} onClose={closePopover} width={registry[popover.type]?.popoverWidth}>
-          <PopoverContent data={popover.data} close={closePopover} />
+          <PopoverContent key={`${popover.owner}:${popover.key}`} data={popover.data} close={closePopover} />
         </Popover>
       )}
       {undo && (

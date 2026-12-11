@@ -476,10 +476,8 @@ function GoalPanel({ instance, goal, read: initialRead, theme }: PopoverData) {
   );
 }
 
-// The host keeps one popover mounted across requests, so each goal gets fresh state.
 function FeedPopover({ data }: PopoverProps) {
-  const d = data as PopoverData;
-  return <GoalPanel key={`${d.instance}:${d.goal.goalId}`} {...d} />;
+  return <GoalPanel {...(data as PopoverData)} />;
 }
 
 export const feedWidget: WidgetModule = {

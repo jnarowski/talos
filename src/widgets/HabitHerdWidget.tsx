@@ -363,10 +363,8 @@ function CompletionDetails({ data, close }: { data: PopoverData; close: () => vo
   );
 }
 
-// The host keeps one popover mounted across requests, so each day needs its own state.
 function HabitPopover({ data, close }: PopoverProps) {
-  const d = data as PopoverData;
-  return <CompletionDetails key={`${d.habit.id}:${d.date}`} data={d} close={close} />;
+  return <CompletionDetails data={data as PopoverData} close={close} />;
 }
 
 export const habitHerdWidget: WidgetModule = {

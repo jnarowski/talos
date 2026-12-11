@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { quoteWidget } from "./QuoteWidget";
+import { registry } from "./registry";
+import type { WidgetProps } from "./types";
 import { WidgetFrame } from "./WidgetFrame";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve()) }));
@@ -79,3 +81,56 @@ describe("Quote next button", () => {
     expect(onDrag).not.toHaveBeenCalled();
   });
 });
+
+describe("widget callbacks", () => {
+  it("stay stable, so a widget can list them as effect deps without looping", () => {
+    let renders = 0;
+    const seen = new Set<unknown>();
+    function Probe({ setAttention, setConfig, setTitle }: WidgetProps) {
+      renders++;
+      seen.add(setAttention).add(setConfig).add(setTitle);
+      useEffect(() => setAttention("warn", "needs you"), [setAttention]);
+      return null;
+    }
+    registry["probe"] = { type: "probe", name: "Probe", icon: "", description: "", look: "panel", defaults: { title: "Probe", w: 1, h: 1, config: {} }, component: Probe };
+    try {
+      const { rerender } = mountWith("probe");
+      // App passes fresh callbacks on every render.
+      rerender();
+      rerender();
+      expect(seen.size).toBe(3);
+      expect(renders).toBeLessThan(10);
+    } finally {
+      delete registry["probe"];
+    }
+  });
+});
+
+function mountWith(type: string) {
+  const el = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(el);
+  const render = () =>
+    act(() =>
+      root.render(
+        <WidgetFrame
+          def={{ id: "w2", type, title: "W", config: {} }}
+          box={{ x: 0, y: 0, w: 360, h: 220 }}
+          onDrag={() => {}}
+          setConfig={() => {}}
+          onRename={() => {}}
+          onDelete={() => {}}
+          pinned={false}
+          onTogglePinned={() => {}}
+          spaceScoped={false}
+          onToggleSpace={() => {}}
+          onToggleTitle={() => {}}
+          profiles={[]}
+          onSetProfileVisible={() => {}}
+          onFillColumn={() => {}}
+          editing={false}
+        />,
+      ),
+    );
+  render();
+  return { el, rerender: render };
+}

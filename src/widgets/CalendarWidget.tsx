@@ -133,9 +133,7 @@ function linkify(text: string, onLink: (url: string) => void): ReactNode[] {
 
 /** Event details, rendered by the top-layer window: title, time, calendar, links, notes, actions. */
 export function EventPopover({ data, close }: PopoverProps) {
-  const d = data as EventData;
-  // Keyed so the tab resets to Prep when the popover moves to another event.
-  return <EventDetails key={d.event.id} data={d} close={close} />;
+  return <EventDetails data={data as EventData} close={close} />;
 }
 
 function EventDetails({ data, close }: { data: EventData; close: () => void }) {

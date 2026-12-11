@@ -15,6 +15,7 @@ export type WidgetDef = {
   hideTitle?: boolean;
 };
 
+/** The callbacks are stable across renders, so they're safe in effect deps. */
 export type WidgetProps = {
   config: Config;
   /** Merge and persist a config patch (e.g. note content). Shared across all profiles. */

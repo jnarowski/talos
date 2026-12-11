@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
 import { type Box, dragBox } from "../layout/grid";
 import { NOTE_COLORS } from "./NoteWidget";
@@ -46,6 +46,17 @@ export function WidgetFrame({ def, box, onDrag, setConfig, onRename, onDelete, p
   const [attention, setAttention] = useState<{ level: Attention; message?: string }>({ level: "ok" });
   const [editingTitle, setEditingTitle] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The widget's callbacks stay the same across renders, so widgets can list them as effect deps.
+  const latest = useRef({ setConfig, onRename });
+  useLayoutEffect(() => {
+    latest.current = { setConfig, onRename };
+  });
+  const widgetSetConfig = useCallback((patch: Config) => latest.current.setConfig(patch), []);
+  const widgetSetTitle = useCallback((title: string) => latest.current.onRename(title), []);
+  const widgetSetAttention = useCallback(
+    (level: Attention, message?: string) => setAttention((a) => (a.level === level && a.message === message ? a : { level, message })),
+    [],
+  );
   // Report attention to the menu bar (aggregated across all widgets and monitors). Deleting a
   // widget clears it explicitly; unmounts don't, since moving monitors remounts it elsewhere.
   useEffect(() => {
@@ -233,9 +244,9 @@ export function WidgetFrame({ def, box, onDrag, setConfig, onRename, onDelete, p
           >
           <mod.component
             config={def.config}
-            setConfig={setConfig}
-            setAttention={(level, message) => setAttention({ level, message })}
-            setTitle={onRename}
+            setConfig={widgetSetConfig}
+            setAttention={widgetSetAttention}
+            setTitle={widgetSetTitle}
           />
           </WidgetErrorBoundary>
           </FreshnessContext.Provider>
