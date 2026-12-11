@@ -10,7 +10,7 @@ Turns the shared templates in `system/` into one person's own system. Everything
 | Installed copy | From template |
 | --- | --- |
 | `plan/year.md`, `plan/quarter.md` | written from the interview; `system/docs/` shows the format |
-| `.claude/skills/<name>/` | `system/skills/<name>/` for pulse, daily-brief, meeting-prep, action-items, talos-assistant. The pulse skill's `scripts/` holds the quarter parser and the pulse rollup scripts, so they can be personalized too. |
+| `.claude/skills/<name>/` | `system/skills/<name>/` for pulse, daily-brief, meeting-prep, action-items. The pulse skill's `scripts/` holds the quarter parser and the pulse rollup scripts, so they can be personalized too. |
 | `plan/setup.json` | the answers (placeholder values), so `update` can re-render |
 
 Run from the Talos repo root. Read `system/method.md` first: the interview follows it. Three modes: **install** (default), **plan** (`/setup plan`: finish or revisit the year and quarter plans) and **update** (`/setup update`). If `plan/setup.json` already exists and no mode was given, ask which they want: finish their plan, update the skills, or a fresh install (a fresh install never overwrites `plan/year.md` or `plan/quarter.md` without asking).
@@ -61,9 +61,9 @@ Show the drafted `plan/year.md` and `plan/quarter.md` and get a yes before writi
 Render each template and stamp it:
 
 1. `SHA=$(git log -1 --format=%H -- system/)`.
-2. For each of `system/skills/{pulse,daily-brief,meeting-prep,action-items,talos-assistant}/` (every file inside, including `types/` and `scripts/`, but not `__pycache__/`), write the same path under `.claude/skills/<name>/`, replacing every `{{placeholder}}` with its value from `plan/setup.json` and `{{template_sha}}` with `$SHA`. A placeholder for an integration they skipped is `none` in `plan/setup.json`, as `system/skills/PLACEHOLDERS.md` says; the skills skip that part.
+2. For each of `system/skills/{pulse,daily-brief,meeting-prep,action-items}/` (every file inside, including `types/` and `scripts/`, but not `__pycache__/`), write the same path under `.claude/skills/<name>/`, replacing every `{{placeholder}}` with its value from `plan/setup.json` and `{{template_sha}}` with `$SHA`. A placeholder for an integration they skipped is `none` in `plan/setup.json`, as `system/skills/PLACEHOLDERS.md` says; the skills skip that part.
 3. Stamp each `.py` file under `scripts/`: add `# template_sha: <SHA>` as its second line (after the shebang, or first if there is none). Markdown files carry it in their frontmatter.
-4. Check nothing is left: `grep -rn '{{' .claude/skills/{pulse,daily-brief,meeting-prep,action-items,talos-assistant}` prints nothing.
+4. Check nothing is left: `grep -rn '{{' .claude/skills/{pulse,daily-brief,meeting-prep,action-items}` prints nothing.
 
 Tell them to restart Claude Code (or open a new session) so the new skills load.
 
@@ -102,7 +102,7 @@ Finish or revisit the plans without touching skills, Todoist projects or `plan/s
 For after `git pull` changes `system/`. It never touches `plan/year.md`, `plan/quarter.md` or `plan/history.jsonl`.
 
 1. Read `plan/setup.json`. If a template now uses a placeholder it lacks (compare with `system/skills/PLACEHOLDERS.md`), ask for that value and add it.
-2. For each installed file under `.claude/skills/{pulse,daily-brief,meeting-prep,action-items,talos-assistant}/`, scripts included:
+2. For each installed file under `.claude/skills/{pulse,daily-brief,meeting-prep,action-items}/`, scripts included:
    - Read its stamped `template_sha` (frontmatter, or a `# template_sha:` line near the top of a script).
    - `git diff <template_sha>..HEAD -- system/<template path>`. Empty: skip it.
    - Otherwise apply that diff to the installed copy yourself, substituting placeholders in the added lines with values from `plan/setup.json`. Keep the person's local edits; where the template change and a local edit touch the same lines, show both and ask.

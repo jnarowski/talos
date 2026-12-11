@@ -34,7 +34,6 @@ Only Claude and the scripts write the other files: `plan/pulse.md`, `plan/brief.
 | `/daily-brief` | The morning run: `/pulse`, then `/meeting-prep` for today's meetings, then `/action-items` for yesterday's. Writes `plan/brief.md` |
 | `/pulse` | Where each quarter project actually stands: status, a one-line read, progress, and what needs you. Facts only, never advice |
 | `/meeting-prep` | Prep for one meeting, or every meeting when the brief calls it. Also pushes an approved agenda into the invite |
-| `/talos-assistant` | Your instructions for "Ask Claude" chats in Talos, which load it for you. Edit it to say where your notes live and how you like things done |
 | `/action-items` | Your commitments from the previous business day's meetings and your own Slack messages, added to Todoist as suggestions |
 | `/setup` | First-time onboarding, and `/setup update` to pull in template changes |
 
