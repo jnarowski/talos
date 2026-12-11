@@ -8,16 +8,7 @@ import type { Rect } from "./overlays";
  * other apps even for desktop-layer widgets), using the widget type's `popover` component.
  * Rects are window coordinates; both layers' windows cover the same display frame.
  */
-export type PopoverRequest = {
-  owner: string;
-  display: string;
-  type: string;
-  data: unknown;
-  frame: Rect;
-  anchor: Rect;
-  /** Id of the widget that opened it, which every window rings while the popover is open. */
-  widget?: string;
-};
+export type PopoverRequest = { owner: string; display: string; type: string; data: unknown; frame: Rect; anchor: Rect };
 
 const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, w: r.width, h: r.height });
 
@@ -45,8 +36,7 @@ export function usePopover(type: string) {
   useEffect(() => () => void emit("popover-close", owner), [owner]);
 
   const open = (key: string, anchor: HTMLElement, data: unknown) => {
-    const widget = anchor.closest<HTMLElement>(".widget");
-    const frame = (widget ?? anchor).getBoundingClientRect();
+    const frame = (anchor.closest(".widget") ?? anchor).getBoundingClientRect();
     setOpenKey(key);
     emit("popover", {
       owner,
@@ -55,7 +45,6 @@ export function usePopover(type: string) {
       data,
       frame: toRect(frame),
       anchor: toRect(anchor.getBoundingClientRect()),
-      widget: widget?.dataset.widget,
     } satisfies PopoverRequest);
   };
   const close = () => {
@@ -65,27 +54,25 @@ export function usePopover(type: string) {
   return { openKey, open, close };
 }
 
-/**
- * The popover currently open on `display`, if any. Every window tracks it (to dim the other
- * widgets); only the top layer, which renders it, passes `host` so lowering closes it once.
- */
-export function useShownPopover(display: string, host: boolean): [PopoverRequest | null, () => void] {
+/** Top-layer side: the popover currently shown on `display`, if any. Pass `enabled` only in the top layer. */
+export function useShownPopover(display: string, enabled: boolean): [PopoverRequest | null, () => void] {
   const [shown, setShown] = useState<PopoverRequest | null>(null);
   const shownRef = useRef(shown);
   shownRef.current = shown;
   useEffect(() => {
+    if (!enabled) return;
     const offs = [
       subscribe<PopoverRequest>("popover", (r) => setShown(r.display === display ? r : null)),
       subscribe<string>("popover-close", (o) => setShown((s) => (s?.owner === o ? null : s))),
       // Lowering the dashboard closes the popover, and tells its widget so it clears its open item.
       subscribe<boolean>("raised", (raised) => {
         if (raised || !shownRef.current) return;
-        if (host) emit("popover-close", shownRef.current.owner);
+        emit("popover-close", shownRef.current.owner);
         setShown(null);
       }),
     ];
     return () => offs.forEach((f) => f());
-  }, [display, host]);
+  }, [display, enabled]);
   const close = () => shown && emit("popover-close", shown.owner);
   return [shown, close];
 }

@@ -26,12 +26,6 @@ html, body, #root {
   box-shadow: 0 1px 2px color-mix(in srgb, var(--background) 20%, transparent), 0 14px 36px color-mix(in srgb, var(--background) 28%, transparent);
   transition: box-shadow 0.2s;
 }
-/* Its popover is open (an alert's red ring wins). */
-.widget.popover-source:not(.attention-alert) {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 75%, transparent),
-    0 0 28px color-mix(in srgb, var(--primary) 22%, transparent),
-    0 14px 36px color-mix(in srgb, var(--background) 28%, transparent);
-}
 .kind-note {
   background: #f7eebb;
   color: #33301f;
@@ -306,12 +300,11 @@ html, body, #root {
   padding: 12px 14px; border-radius: 10px; color: #f2f2f2;
   /*
    * Over a busy wallpaper and translucent widgets: an opaque surface (the webview can't blur other
-   * windows), a step lighter than the widgets because lighter reads as higher in dark UI, a double
-   * edge (dark outside, light hairline inside) that holds on light and dark backgrounds alike, and a
-   * layered shadow: tight contact plus wide ambient.
+   * windows), a step lighter than the widgets because lighter reads as higher in dark UI, a light
+   * edge, and a layered shadow: tight contact plus wide ambient.
    */
-  background: var(--popover); border: 1px solid rgba(0, 0, 0, 0.6);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08),
+  background: var(--popover); border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 1px 3px rgba(0, 0, 0, 0.5), 0 8px 20px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.55);
   font: 13px/1.4 -apple-system, sans-serif;
 }
@@ -319,7 +312,7 @@ html, body, #root {
 .popover-arrow {
   position: fixed; z-index: 1001; width: 10px; height: 10px; margin: -5px 0 0 -5px;
   background: var(--popover); transform: rotate(45deg); pointer-events: none;
-  --edge: 1px solid rgba(0, 0, 0, 0.6);
+  --edge: 1px solid rgba(255, 255, 255, 0.3);
 }
 .popover-arrow-left { border-left: var(--edge); border-bottom: var(--edge); }
 .popover-arrow-right { border-right: var(--edge); border-top: var(--edge); }

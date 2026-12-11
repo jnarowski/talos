@@ -36,14 +36,12 @@ type Props = {
   editing: boolean;
   /** Briefly highlight (e.g. chosen from the menu bar attention list). */
   pulse?: boolean;
-  /** This widget's popover is open: ring it so the two read as a pair. */
-  popoverSource?: boolean;
 };
 
 // Shared chrome for every widget: title bar to move (double-click title to rename), corner to
 // resize (grid-snapped), attention tint. Edit/rename/color/delete live in a native context menu
 // (right-click, or the ⋯ button in edit mode) so widgets stay clean.
-export function WidgetFrame({ def, box, onDrag, setConfig, onRename, onDelete, pinned, onTogglePinned, spaceScoped, onToggleSpace, onToggleTitle, profiles, onSetProfileVisible, onFillColumn, editing, pulse, popoverSource }: Props) {
+export function WidgetFrame({ def, box, onDrag, setConfig, onRename, onDelete, pinned, onTogglePinned, spaceScoped, onToggleSpace, onToggleTitle, profiles, onSetProfileVisible, onFillColumn, editing, pulse }: Props) {
   const drag = useRef<{ mode: "move" | "resize"; px: number; py: number; start: Box } | null>(null);
   const [attention, setAttention] = useState<{ level: Attention; message?: string }>({ level: "ok" });
   const [editingTitle, setEditingTitle] = useState(false);
@@ -170,8 +168,7 @@ export function WidgetFrame({ def, box, onDrag, setConfig, onRename, onDelete, p
 
   return (
     <div
-      className={`widget kind-${look} attention-${attention.level}${pulse ? " pulse" : ""}${stale ? " stale" : ""}${editing ? " editing" : ""}${popoverSource ? " popover-source" : ""}`}
-      data-widget={def.id}
+      className={`widget kind-${look} attention-${attention.level}${pulse ? " pulse" : ""}${stale ? " stale" : ""}${editing ? " editing" : ""}`}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h, background: color, ["--note-bg" as string]: color }}
       onContextMenu={onContextMenu}
     >
