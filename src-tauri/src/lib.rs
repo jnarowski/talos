@@ -1,3 +1,4 @@
+mod assistant;
 mod attention;
 mod calendar;
 mod embed;
@@ -382,6 +383,7 @@ pub fn run() {
         .manage(AppState::default())
         .manage(tray::AttentionState::default())
         .manage(focus::FocusState::default())
+        .manage(assistant::AssistantState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
@@ -410,6 +412,7 @@ pub fn run() {
             app.manage(proxy::Cache::default());
             sync_canvases(&handle)?;
             tray::setup(&handle)?;
+            assistant::resume_watching(&handle);
             app.global_shortcut().register(hotkey)?;
             watch_displays(handle.clone());
             let spaces_handle = handle.clone();
@@ -450,7 +453,14 @@ pub fn run() {
             calendar::calendar_list,
             focus::focus_start,
             focus::focus_stop,
-            focus::focus_widget_ready
+            focus::focus_widget_ready,
+            assistant::assistant_threads,
+            assistant::assistant_choose_folder,
+            assistant::assistant_send,
+            assistant::assistant_read,
+            assistant::assistant_stop,
+            assistant::assistant_new,
+            assistant::assistant_open_terminal
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

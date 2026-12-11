@@ -31,6 +31,7 @@ beforeEach(() => {
 describe("fromTask", () => {
   it("splits the description into context, due and source", () => {
     expect(fromTask(task())).toEqual({
+      task: task(),
       id: "s1",
       content: "Send Q4 forecast to Barak",
       meeting: "Board",

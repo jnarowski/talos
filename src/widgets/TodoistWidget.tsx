@@ -92,4 +92,5 @@ export const todoistWidget: WidgetModule = {
   ],
   component: TodoistWidget,
   popover: TaskPopover,
+  popoverWidth: 420,
 };

@@ -69,7 +69,7 @@ Everything except Todoist is optional, and the skills skip whatever isn't connec
 
 ### Steps
 
-1. Open Claude Code in this repo and run `/setup`. It asks about your year and quarter, writes `plan/year.md` and `plan/quarter.md`, and creates the Todoist "Quarterly Focus" and "Agent" projects. It then installs your own copies of `/pulse`, `/daily-brief`, `/meeting-prep` and `/action-items` and runs them once. Allow about 30 minutes, or pick the 5-minute quick start (just a theme and your quarter's goals) and run `/setup plan` later to fill in the rest.
+1. Open Claude Code in this repo and run `/setup`. It asks about your year and quarter, writes `plan/year.md` and `plan/quarter.md`, and creates the Todoist "Quarterly Focus" and "Agent" projects. It then installs your own copies of `/pulse`, `/daily-brief`, `/meeting-prep` and `/action-items` and runs them once, plus `talos-assistant`, your instructions for [Ask Claude](#ask-claude). Allow about 30 minutes, or pick the 5-minute quick start (just a theme and your quarter's goals) and run `/setup plan` later to fill in the rest.
 2. Restart Claude Code so it loads the new skills.
 3. In Claude Desktop, schedule `/daily-brief` for weekday mornings. `/setup` gives you the exact steps.
 4. In Talos, press Ctrl+Alt+Space and add the **Pulse**, **Theme**, **Agenda** and **Todoist** widgets. Point the Todoist widget at the Agent project to review suggested tasks.
@@ -89,6 +89,16 @@ Run `git pull`, then `/setup update`. Update applies the template changes in `sy
 - **Ctrl+Alt+Space**: raise widgets so you can interact with, move, resize and configure them. **Escape** lowers them again.
 - While raised, the widget gallery is shown for adding widgets; each widget has its own settings. The menu bar's **Manage Widgets** does the same as the hotkey.
 - The menu bar icon shows alerts from widgets (for example, overdue tasks), each with Show / Snooze 1 Hour / Acknowledge. **Launch at Login** is there too.
+
+### Ask Claude
+
+Click a task in the Agenda or Todoist widget and type what you want done, such as "add the decision to the planning minutes". [Claude Code](https://claude.com/claude-code) does it in the background, and you can reply, mark the task complete, or open the same conversation in a terminal. Closing the popover doesn't stop it: the task's row shows where it is, and a notification arrives when it's done.
+
+- **What it needs:** Claude Code, installed and signed in. Talos runs your own `claude`, with its skills and connected tools. There's no API key to add.
+- **What it may do:** edit your notes, files, tasks and issues without asking. Anything another person would receive (messages, email, invites, comments) is written as a draft for you to send. The tools that send are turned off, but Claude can still run shell commands, so treat this as a strong default rather than a sandbox.
+- **Where it works:** this repo's folder, until you change it from the menu bar (**Claude Folder…**) or from a new chat. Pick the folder where your notes live. Existing chats stay in the folder they started in.
+- **Make it yours:** `/setup` installs a `talos-assistant` skill in this repo's `.claude/skills/`. Edit it to say where things live and how you like them done. If you change the folder, copy the skill to that folder's `.claude/skills/` or to `~/.claude/skills/`.
+- **Where chats are kept:** on this Mac, in Talos's app data. Nothing is written to Todoist unless you ask.
 
 ### Integrations (optional)
 

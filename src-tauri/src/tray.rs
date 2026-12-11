@@ -80,6 +80,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     items.push(Box::new(MenuItem::with_id(app, "raise", "Manage Widgets (⌃⌥Space)", true, None::<&str>)?));
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(Box::new(CheckMenuItem::with_id(app, "autostart", "Launch at Login", true, autostart, None::<&str>)?));
+    items.push(Box::new(MenuItem::with_id(app, "claude-folder", "Claude Folder…", true, None::<&str>)?));
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(Box::new(MenuItem::with_id(app, "quit", "Quit Talos", true, None::<&str>)?));
 
@@ -149,6 +150,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             let _ = if al.is_enabled().unwrap_or(false) { al.disable() } else { al.enable() };
             refresh(app);
         }
+        "claude-folder" => crate::assistant::pick_folder_from_menu(app),
         "quit" => app.exit(0),
         _ => {}
     }

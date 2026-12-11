@@ -1,7 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Pencil, Plus, SquareArrowOutUpRight, X } from "lucide-react";
+import { emit } from "@tauri-apps/api/event";
+import { Check, MessageCircle, Pencil, Plus, SquareArrowOutUpRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AssistantChat } from "../ai/AssistantChat";
+import { AssistantStatus } from "../ai/AssistantStatus";
+import { useAssistantThreads } from "../ai/useAssistantThreads";
+import { subscribe } from "../sdk/events";
 import { usePopover } from "../sdk/popover";
 import { inlineMarkdown } from "./inlineMarkdown";
 import { type PendingTask, approvePending, dismissPending, donePending } from "./pendingTasks";
@@ -21,6 +26,9 @@ import {
   taskUrl,
 } from "./todoist";
 import type { PopoverProps } from "./types";
+
+/** A task's chat with Claude. */
+const threadOf = (taskId: string) => `task-${taskId}`;
 
 type Drag = { task: Task; startX: number; startY: number; x: number; y: number; active: boolean; over: string | null };
 
@@ -114,11 +122,25 @@ export function useTaskActions(data: Task[] | null, pendingData: PendingTask[], 
 
   /** The clicked task's details show in a popover beside the widget (see TaskPopover). */
   const popover = usePopover("todoist");
-  const toggleTask = (t: Task, anchor: HTMLElement, colors: Record<string, string>) => {
+  const toggleTask = (t: Task, anchor: HTMLElement, colors: Record<string, string>, pending?: PendingTask) => {
     if (justDragged.current) return;
     if (popover.openKey === t.id) popover.close();
-    else popover.open(t.id, anchor, { task: t, colors } satisfies TaskData);
+    else popover.open(t.id, anchor, { task: t, colors, pending } satisfies TaskData);
   };
+
+  const { info: chats, statusOf } = useAssistantThreads();
+  const chatStatus = (taskId: string) => statusOf(threadOf(taskId));
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  // A task's popover is in another window, so it says when it changed one.
+  useEffect(() => subscribe("tasks-changed", () => refreshRef.current()), []);
+  // Claude may have changed tasks while it worked, so look again when it finishes.
+  const working = chats?.threads.filter((t) => t.status === "working" && t.id.startsWith(threadOf(""))).length ?? 0;
+  const wasWorking = useRef(0);
+  useEffect(() => {
+    if (working < wasWorking.current) refreshRef.current();
+    wasWorking.current = working;
+  }, [working]);
 
   const openLink = (url: string) => invoke("open_external", { url }).catch((e) => setActionError(String(e)));
 
@@ -131,7 +153,7 @@ export function useTaskActions(data: Task[] | null, pendingData: PendingTask[], 
   };
   const addInTodoist = (text: string) => act(() => openInTodoist(quickAddUrl(text)));
 
-  return { tasks, pending, drag, actionError, rootRef, complete, resolvePending, pressTask, popover, toggleTask, openLink, add, openInTodoist, addInTodoist };
+  return { tasks, pending, drag, actionError, rootRef, complete, resolvePending, pressTask, popover, toggleTask, chatStatus, openLink, add, openInTodoist, addInTodoist };
 }
 
 type Actions = ReturnType<typeof useTaskActions>;
@@ -197,7 +219,7 @@ export function TaskPanel({
 
 /** Tasks suggested by your agents, waiting for a decision: add, already done, or dismiss. The pencil adds one and opens it in Todoist to adjust. */
 export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; hidden: boolean; onToggle: (hidden: boolean) => void }) {
-  const { pending, resolvePending, openInTodoist } = actions;
+  const { pending, resolvePending, openInTodoist, popover, toggleTask, chatStatus } = actions;
   if (pending.length === 0) return null;
   const addAndOpen = async (t: PendingTask) => {
     const id = await approvePending(t);
@@ -209,7 +231,7 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
         {hidden ? "▸" : "▾"} Suggested ({pending.length})
       </button>
       {!hidden && pending.map((t) => (
-        <div key={t.id} className="todoist-task">
+        <div key={t.id} className={popover.openKey === t.id ? "todoist-task open" : "todoist-task"}>
           <div className="todoist-body">
             {t.content}
             <div className="todoist-meta">
@@ -219,7 +241,18 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
               </span>
             </div>
           </div>
+          <AssistantStatus status={chatStatus(t.id)} />
           <div className="flex flex-none self-center divide-x divide-border overflow-hidden rounded-md border border-border">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="todoist-pending-action ask size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-primary hover:bg-primary/25 dark:hover:bg-primary/25 hover:text-primary"
+              title="Ask Claude"
+              aria-label="Ask Claude"
+              onClick={(e) => toggleTask(t.task, e.currentTarget, {}, t)}
+            >
+              <MessageCircle className="size-3.5" />
+            </Button>
             <Button
               variant="ghost"
               size="icon-xs"
@@ -349,7 +382,7 @@ export function TaskDayGroup({ group: g, actions, colors, now, overdueOpen, onTo
 }
 
 export function TaskRow({ task: t, actions, colors, now }: { task: Task; actions: Actions; colors: Record<string, string>; now: Date }) {
-  const { drag, pressTask, complete, popover, toggleTask, openLink } = actions;
+  const { drag, pressTask, complete, popover, toggleTask, chatStatus, openLink } = actions;
   const classes = ["todoist-task", `p${5 - t.priority}`, drag?.active && drag.task.id === t.id && "drag-source", popover.openKey === t.id && "open"];
   return (
     <div
@@ -365,6 +398,7 @@ export function TaskRow({ task: t, actions, colors, now }: { task: Task; actions
         <span className="todoist-content">{inlineMarkdown(t.content, openLink)}</span>
         <TaskMeta task={t} colors={colors} now={now} />
       </div>
+      <AssistantStatus status={chatStatus(t.id)} />
       {t.due?.is_recurring && <span className="todoist-time todoist-repeat">↻</span>}
       {dueTime(t) && <span className="todoist-time">{dueTime(t)}</span>}
     </div>
@@ -397,15 +431,37 @@ function Labels({ labels, colors }: { labels: string[]; colors: Record<string, s
   ));
 }
 
-type TaskData = { task: Task; colors: Record<string, string> };
+/** `pending` when the task is a suggestion that hasn't been decided on. */
+type TaskData = { task: Task; colors: Record<string, string>; pending?: PendingTask };
+
+/** What Claude is told about a task when a chat starts. */
+function taskContext(t: Task, pending?: PendingTask) {
+  return [
+    `Todoist task id: ${t.id}`,
+    `Link: https://app.todoist.com/app/task/${encodeURIComponent(t.id)}`,
+    t.due && `Due: ${t.due.date}${t.due.is_recurring ? " (recurring)" : ""}`,
+    t.deadline && `Deadline: ${t.deadline.date}`,
+    PRIORITY[t.priority],
+    t.labels?.length && `Labels: ${t.labels.join(", ")}`,
+    pending && "This is a suggestion the user hasn't accepted. Completing it also means changing its `suggested` label to `done`.",
+    t.description && `Description:\n${t.description}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 const PRIORITY: Record<number, string> = { 4: "Priority 1", 3: "Priority 2", 2: "Priority 3" };
 
-/** Task details, rendered by the top-layer window: title, due, deadline, priority, labels, description. */
+/** Task details, rendered by the top-layer window: title, due, deadline, priority, labels, description, and a chat with Claude about it. */
 export function TaskPopover({ data, close }: PopoverProps) {
-  const { task: t, colors } = data as TaskData;
+  const { task: t, colors, pending } = data as TaskData;
   const [openError, setOpenError] = useState<string | null>(null);
   const onOpenUrl = (url: string) => invoke("open_external", { url }).then(close).catch((err) => setOpenError(String(err)));
+  const complete = async () => {
+    await (pending ? donePending(pending) : closeTask(t.id));
+    await emit("tasks-changed");
+    close();
+  };
   const now = new Date();
   const day = t.due?.date.slice(0, 10);
   const deadline = deadlineInfo(t, now);
@@ -431,6 +487,13 @@ export function TaskPopover({ data, close }: PopoverProps) {
         <button onClick={() => onOpenUrl(taskUrl(t.id))}>Open in Todoist</button>
       </div>
       {openError && <div className="cal-detail-line">⚠︎ {openError}</div>}
+      <AssistantChat
+        key={t.id}
+        threadId={threadOf(t.id)}
+        title={t.content}
+        context={taskContext(t, pending)}
+        action={{ label: "Mark complete", run: complete }}
+      />
     </div>
   );
 }

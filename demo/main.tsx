@@ -91,6 +91,15 @@ const session = (day: number, h: number, m: number, minutes: number) => {
 };
 const FOCUS = [session(15, 9, 0, 45), session(15, 14, 0, 25), session(16, 8, 30, 60), session(17, 10, 0, 45), session(18, 7, 45, 45), session(18, 8, 35, 25)];
 
+/** One finished "Ask Claude" chat, on the first task. */
+const CHAT = [
+  { type: "assistant", message: { id: "m1", content: [{ type: "tool_use", id: "u1", name: "Read", input: { file_path: "/notes/Search standup.md" } }] } },
+  { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u1" }] } },
+  { type: "assistant", message: { id: "m2", content: [{ type: "tool_use", id: "u2", name: "Edit", input: { file_path: "/notes/Search standup.md" } }] } },
+  { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u2" }] } },
+  { type: "assistant", message: { id: "m3", content: [{ type: "text", text: "Added the review notes to **Search standup**. Here's a draft for Priya:\n\n> The backfill fix looks good. Can you add a test for empty tenants before merging?" }] } },
+].map((l) => JSON.stringify(l));
+
 function http(url: string): unknown {
   if (url.includes("habitherd.com/api/habits/grid")) return { data: HABITS };
   if (url.includes("habitherd.com/api/health/monthly")) return { data: ACTIVITY };
@@ -112,6 +121,11 @@ mockIPC(
     }
     if (cmd === "http_request") return { status: 200, body: JSON.stringify(http(a.request.url)) };
     if (cmd === "calendar_events") return EVENTS.filter((e) => e.start >= a.start && e.start < a.end);
+    if (cmd === "assistant_threads") return { threads: [{ id: "task-t1", status: "replied" }], folder: "/Users/alex/notes", folder_exists: true, claude_found: true };
+    if (cmd === "assistant_read")
+      return a.thread === "task-t1" && a.turn === 1
+        ? { message: "Add my review notes to the standup minutes and draft a reply to Priya", lines: CHAT.slice(a.offset), offset: CHAT.length, status: "replied", error: null }
+        : null;
     if (cmd === "calendar_list") return [{ id: "work", title: "Work", source: "Google", color: "#4f8cc9" }];
     return null;
   },

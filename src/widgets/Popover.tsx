@@ -51,10 +51,18 @@ export function Popover({
   const bottom = useUsableBottom();
 
   useLayoutEffect(() => {
-    const { width: w, height: h } = ref.current!.getBoundingClientRect();
-    const { left, top } = placePopover(frame, anchor, { w, h }, { w: window.innerWidth, bottom });
-    setPos((p) => (p?.left === left && p.top === top ? p : { left, top }));
-    setOverlayRect(id, { x: left, y: top, w, h });
+    const el = ref.current!;
+    const place = () => {
+      const { width: w, height: h } = el.getBoundingClientRect();
+      const { left, top } = placePopover(frame, anchor, { w, h }, { w: window.innerWidth, bottom });
+      setPos((p) => (p?.left === left && p.top === top ? p : { left, top }));
+      setOverlayRect(id, { x: left, y: top, w, h });
+    };
+    place();
+    // Contents can grow without a render here, like a chat reply being written.
+    const resized = new ResizeObserver(place);
+    resized.observe(el);
+    return () => resized.disconnect();
   }, [frame, anchor, children, bottom, width]);
   // Remove the hit rect only on unmount: removing it on every re-measure re-renders App, which
   // re-renders this popover with new children, which re-measures: an infinite loop.

@@ -8,15 +8,32 @@ import { type PendingTask, approvePending } from "./pendingTasks";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => {}) }));
-vi.mock("../sdk/popover", () => ({ usePopover: () => ({ openKey: null, open: vi.fn(), close: vi.fn() }) }));
+/** What the assistant reports; tests change it and emit `assistant-changed`. */
+let threads: { id: string; status: string }[] = [];
+const handlers: Record<string, Set<(e: { payload: null }) => void>> = {};
+const open = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (cmd: string) => (cmd === "assistant_threads" ? { threads, folder: "/w", folder_exists: true, claude_found: true } : undefined)),
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  emit: vi.fn(),
+  listen: vi.fn(async (name: string, fn: (e: { payload: null }) => void) => {
+    (handlers[name] ??= new Set()).add(fn);
+    return () => handlers[name].delete(fn);
+  }),
+}));
+vi.mock("../sdk/popover", () => ({ usePopover: () => ({ openKey: null, open, close: vi.fn() }) }));
 vi.mock("./pendingTasks", () => ({ approvePending: vi.fn(), dismissPending: vi.fn(), donePending: vi.fn() }));
 
-const suggestion: PendingTask = { id: "s1", content: "Send forecast", meeting: "Board", labels: ["suggested"] };
+const task = { id: "s1", content: "Send forecast", priority: 1, due: null, labels: ["suggested"] };
+const suggestion: PendingTask = { id: "s1", content: "Send forecast", meeting: "Board", labels: ["suggested"], task };
+const refresh = vi.fn();
+/** Commands sent to Rust, apart from asking after chats. */
+const sent = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd !== "assistant_threads");
 const pending = [suggestion];
 
 function Harness() {
-  const actions = useTaskActions(null, pending, () => {});
+  const actions = useTaskActions(null, pending, refresh);
   return (
     <TaskPanel actions={actions}>
       <PendingTasks actions={actions} hidden={false} onToggle={() => {}} />
@@ -30,7 +47,38 @@ async function render() {
   return el;
 }
 
-beforeEach(() => void vi.mocked(invoke).mockClear());
+beforeEach(() => {
+  vi.mocked(invoke).mockClear();
+  refresh.mockClear();
+  threads = [];
+});
+
+const changed = (name: string) => act(async () => handlers[name].forEach((fn) => fn({ payload: null })));
+
+describe("asking Claude", () => {
+  it("opens a suggestion's chat, with the suggestion so it can be marked done", async () => {
+    const el = await render();
+    await act(async () => el.querySelector<HTMLElement>(".todoist-pending-action.ask")!.click());
+    expect(open).toHaveBeenCalledWith("s1", expect.anything(), { task, colors: {}, pending: suggestion });
+  });
+
+  it("shows the chat's status and looks for changed tasks once Claude finishes", async () => {
+    threads = [{ id: "task-s1", status: "working" }];
+    const el = await render();
+    expect(el.querySelector(".assistant-status")?.getAttribute("data-status")).toBe("working");
+    expect(refresh).not.toHaveBeenCalled();
+    threads = [{ id: "task-s1", status: "replied" }];
+    await changed("assistant-changed");
+    expect(el.querySelector(".assistant-status")?.getAttribute("data-status")).toBe("replied");
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes when a popover says it changed a task", async () => {
+    await render();
+    await changed("tasks-changed");
+    expect(refresh).toHaveBeenCalled();
+  });
+});
 
 describe("handing off to Todoist", () => {
   it("the pencil adds the suggestion, then lowers Talos and opens the new task", async () => {
@@ -38,14 +86,14 @@ describe("handing off to Todoist", () => {
     const el = await render();
     await act(async () => el.querySelector<HTMLElement>(".todoist-pending-action.edit")!.click());
     expect(approvePending).toHaveBeenCalledWith(suggestion);
-    expect(vi.mocked(invoke).mock.calls).toEqual([["lower"], ["open_external", { url: "todoist://task?id=t1" }]]);
+    expect(sent()).toEqual([["lower"], ["open_external", { url: "todoist://task?id=t1" }]]);
   });
 
   it("the pencil opens nothing and shows the error when adding fails", async () => {
     vi.mocked(approvePending).mockRejectedValue(new Error("HTTP 500"));
     const el = await render();
     await act(async () => el.querySelector<HTMLElement>(".todoist-pending-action.edit")!.click());
-    expect(invoke).not.toHaveBeenCalled();
+    expect(sent()).toEqual([]);
     expect(el.textContent).toContain("HTTP 500");
   });
 

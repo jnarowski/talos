@@ -21,6 +21,8 @@ export type PendingTask = {
   /** 4 = p1 (most urgent) … 1 = p4. */
   priority?: number;
   labels: string[];
+  /** The Todoist task it was read from. */
+  task: Task;
 };
 
 export const SUGGESTED = "suggested";
@@ -42,7 +44,7 @@ export function fromTask(t: Task): PendingTask {
     lines.pop();
   }
   const context = lines.join("\n").trim() || undefined;
-  return { id: t.id, content: t.content, meeting, url, context, due, priority: t.priority, labels: t.labels ?? [] };
+  return { id: t.id, content: t.content, meeting, url, context, due, priority: t.priority, labels: t.labels ?? [], task: t };
 }
 
 export async function loadPending(): Promise<PendingTask[]> {
