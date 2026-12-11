@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type PendingTask, approvePending, dismissPending, donePending, fromTask, loadPending, quickAddText } from "./pendingTasks";
-import { type Task, addTask, createTask, describeAndMove, fetchTasks, fetchTasksById, resolveTask } from "./todoist";
+import { type PendingTask, approvePending, dismissPending, donePending, fromTask, loadPending } from "./pendingTasks";
+import { type Task, addTask, fetchTasks, fetchTasksById, resolveTask } from "./todoist";
 
 vi.mock("./todoist", () => ({
   addTask: vi.fn(),
-  createTask: vi.fn(),
-  describeAndMove: vi.fn(),
   fetchTasks: vi.fn(),
   fetchTasksById: vi.fn(),
   resolveTask: vi.fn(),
@@ -25,9 +23,7 @@ const calls: string[] = [];
 
 beforeEach(() => {
   calls.length = 0;
-  vi.mocked(addTask).mockReset().mockImplementation(async () => void calls.push("add") as never);
-  vi.mocked(createTask).mockReset().mockImplementation(async () => (calls.push("quick"), { id: "t1" }) as never);
-  vi.mocked(describeAndMove).mockReset().mockImplementation(async () => void calls.push("update"));
+  vi.mocked(addTask).mockReset().mockImplementation(async () => (calls.push("add"), { id: "t1" }) as never);
   vi.mocked(resolveTask).mockReset().mockImplementation(async () => void calls.push("resolve"));
   vi.mocked(fetchTasksById).mockReset().mockResolvedValue([task()]);
 });
@@ -64,18 +60,11 @@ describe("loadPending", () => {
   });
 });
 
-describe("quickAddText", () => {
-  it("appends the due date and priority the way quick-add reads them", () => {
-    expect(quickAddText(fromTask(task()))).toBe("Send Q4 forecast to Barak friday p2");
-    expect(quickAddText(fromTask(task({ priority: 1, description: "" })))).toBe("Send Q4 forecast to Barak");
-  });
-});
-
 describe("deciding", () => {
   const s = (): PendingTask => fromTask(task({ labels: ["suggested", "work"] }));
 
   it("approving creates the task, then closes the suggestion as approved", async () => {
-    await approvePending(s());
+    expect(await approvePending(s())).toBe("t1");
     expect(calls).toEqual(["add", "resolve"]);
     expect(addTask).toHaveBeenCalledWith({
       content: "Send Q4 forecast to Barak",
@@ -86,17 +75,10 @@ describe("deciding", () => {
     expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "approved"]);
   });
 
-  it("quick-adds an edited line, then sets the edited description and project", async () => {
-    await approvePending(s(), { text: "Send it wed 2pm @work", context: " New notes ", projectId: "p9" });
-    expect(calls).toEqual(["quick", "resolve", "update"]);
-    expect(createTask).toHaveBeenCalledWith("Send it wed 2pm @work");
-    expect(describeAndMove).toHaveBeenCalledWith("t1", "New notes\n\nFrom [Board](https://x.dev/1)", "p9");
-  });
-
   it("adds the task undated, keeping the due phrase, when Todoist can't parse it", async () => {
     vi.mocked(addTask)
       .mockRejectedValueOnce(new Error('HTTP 400: {"error":"Invalid date format","error_code":42}'))
-      .mockImplementationOnce(async () => void calls.push("add") as never);
+      .mockImplementationOnce(async () => (calls.push("add"), { id: "t1" }) as never);
     await approvePending({ ...s(), due: "start of next sprint" });
     expect(calls).toEqual(["add", "resolve"]);
     expect(addTask).toHaveBeenLastCalledWith({

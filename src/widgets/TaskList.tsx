@@ -1,23 +1,22 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Pencil, Plus, X } from "lucide-react";
+import { Check, Pencil, Plus, SquareArrowOutUpRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePopover } from "../sdk/popover";
 import { inlineMarkdown } from "./inlineMarkdown";
-import { type PendingEdits, type PendingTask, approvePending, dismissPending, donePending, quickAddText } from "./pendingTasks";
+import { type PendingTask, approvePending, dismissPending, donePending } from "./pendingTasks";
 import {
   type Due,
   type Group,
-  type Project,
   type Task,
   closeTask,
   dayLabel,
   dayPhrase,
   deadlineInfo,
   dueTime,
-  fetchProjects,
   movedDue,
   quickAdd,
+  quickAddUrl,
   rescheduleTask,
   taskUrl,
 } from "./todoist";
@@ -125,7 +124,14 @@ export function useTaskActions(data: Task[] | null, pendingData: PendingTask[], 
 
   const add = (text: string) => act(() => quickAdd(text));
 
-  return { tasks, pending, drag, actionError, rootRef, complete, resolvePending, pressTask, popover, toggleTask, openLink, add };
+  /** Raised, Talos covers every other window, so it steps back first. */
+  const openInTodoist = async (url: string) => {
+    await invoke("lower");
+    await invoke("open_external", { url });
+  };
+  const addInTodoist = (text: string) => act(() => openInTodoist(quickAddUrl(text)));
+
+  return { tasks, pending, drag, actionError, rootRef, complete, resolvePending, pressTask, popover, toggleTask, openLink, add, openInTodoist, addInTodoist };
 }
 
 type Actions = ReturnType<typeof useTaskActions>;
@@ -144,7 +150,7 @@ export function TaskPanel({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const { drag, actionError, rootRef, add } = actions;
+  const { drag, actionError, rootRef, add, addInTodoist } = actions;
   const [draft, setDraft] = useState("");
   const rootRect = drag?.active ? rootRef.current?.getBoundingClientRect() : undefined;
   const classes = ["todoist", className, drag?.active && "dragging"];
@@ -167,137 +173,97 @@ export function TaskPanel({
         </div>
       )}
       {actionError && <div className="status-msg">⚠︎ {actionError}</div>}
-      <form onSubmit={submit}>
-        <input className="todoist-add" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Add a task" />
+      <form className="relative" onSubmit={submit}>
+        <input className="todoist-add pr-9!" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Add a task" />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="todoist-add-open absolute top-1.5 right-4 size-7 cursor-pointer appearance-none border-0 bg-transparent text-muted-foreground hover:text-foreground"
+          title="Write it in Todoist"
+          aria-label="Write it in Todoist"
+          onClick={() => {
+            addInTodoist(draft.trim());
+            setDraft("");
+          }}
+        >
+          <SquareArrowOutUpRight className="size-3.5" />
+        </Button>
       </form>
       {footer}
     </div>
   );
 }
 
-/** Tasks suggested by your agents, waiting for a decision: add, already done, or dismiss. The pencil opens a form to adjust one before adding it. */
+/** Tasks suggested by your agents, waiting for a decision: add, already done, or dismiss. The pencil adds one and opens it in Todoist to adjust. */
 export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; hidden: boolean; onToggle: (hidden: boolean) => void }) {
-  const { pending, resolvePending } = actions;
-  const [editing, setEditing] = useState<string | null>(null);
+  const { pending, resolvePending, openInTodoist } = actions;
   if (pending.length === 0) return null;
-  const approve = (t: PendingTask, edited?: PendingEdits) =>
-    resolvePending(t.id, () => approvePending(t, edited));
+  const addAndOpen = async (t: PendingTask) => {
+    const id = await approvePending(t);
+    if (id) await openInTodoist(taskUrl(id));
+  };
   return (
     <div className="todoist-group">
       <button className="todoist-day todoist-pending-toggle" title={hidden ? "Show" : "Hide"} onClick={() => onToggle(!hidden)}>
         {hidden ? "▸" : "▾"} Suggested ({pending.length})
       </button>
-      {!hidden && pending.map((t) =>
-        editing === t.id ? (
-          <PendingEditor key={t.id} task={t} onAdd={(edited) => approve(t, edited)} onCancel={() => setEditing(null)} />
-        ) : (
-          <div key={t.id} className="todoist-task">
-            <div className="todoist-body">
-              {t.content}
-              <div className="todoist-meta">
-                <span className="todoist-label">
-                  {t.meeting}
-                  {t.due ? ` · ${t.due}` : ""}
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-none self-center divide-x divide-border overflow-hidden rounded-md border border-border">
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="todoist-pending-action edit size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-muted-foreground hover:bg-white/15 dark:hover:bg-white/15 hover:text-foreground"
-                title="Edit before adding"
-                aria-label="Edit before adding"
-                onClick={() => setEditing(t.id)}
-              >
-                <Pencil className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="todoist-pending-action approve size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-emerald-400 hover:bg-emerald-500/30 dark:hover:bg-emerald-500/30 hover:text-emerald-200"
-                title="Add to Todoist"
-                aria-label="Add to Todoist"
-                onClick={() => approve(t)}
-              >
-                <Plus className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="todoist-pending-action done size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-sky-400 hover:bg-sky-500/30 dark:hover:bg-sky-500/30 hover:text-sky-200"
-                title="Already done"
-                aria-label="Already done"
-                onClick={() => resolvePending(t.id, () => donePending(t))}
-              >
-                <Check className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="todoist-pending-action deny size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-destructive hover:bg-destructive/30 dark:hover:bg-destructive/30 hover:text-red-200"
-                title="Dismiss"
-                aria-label="Dismiss"
-                onClick={() => resolvePending(t.id, () => dismissPending(t))}
-              >
-                <X className="size-3.5" />
-              </Button>
+      {!hidden && pending.map((t) => (
+        <div key={t.id} className="todoist-task">
+          <div className="todoist-body">
+            {t.content}
+            <div className="todoist-meta">
+              <span className="todoist-label">
+                {t.meeting}
+                {t.due ? ` · ${t.due}` : ""}
+              </span>
             </div>
           </div>
-        ),
-      )}
+          <div className="flex flex-none self-center divide-x divide-border overflow-hidden rounded-md border border-border">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="todoist-pending-action edit size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-muted-foreground hover:bg-white/15 dark:hover:bg-white/15 hover:text-foreground"
+              title="Add and edit in Todoist"
+              aria-label="Add and edit in Todoist"
+              onClick={() => resolvePending(t.id, () => addAndOpen(t))}
+            >
+              <Pencil className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="todoist-pending-action approve size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-emerald-400 hover:bg-emerald-500/30 dark:hover:bg-emerald-500/30 hover:text-emerald-200"
+              title="Add to Todoist"
+              aria-label="Add to Todoist"
+              onClick={() => resolvePending(t.id, () => approvePending(t))}
+            >
+              <Plus className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="todoist-pending-action done size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-sky-400 hover:bg-sky-500/30 dark:hover:bg-sky-500/30 hover:text-sky-200"
+              title="Already done"
+              aria-label="Already done"
+              onClick={() => resolvePending(t.id, () => donePending(t))}
+            >
+              <Check className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="todoist-pending-action deny size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-destructive hover:bg-destructive/30 dark:hover:bg-destructive/30 hover:text-red-200"
+              title="Dismiss"
+              aria-label="Dismiss"
+              onClick={() => resolvePending(t.id, () => dismissPending(t))}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      ))}
     </div>
-  );
-}
-
-/** The proposal as an editable quick-add line (due, @label, p1), plus its description and project. */
-function PendingEditor({
-  task: t,
-  onAdd,
-  onCancel,
-}: {
-  task: PendingTask;
-  onAdd: (edited: PendingEdits) => void;
-  onCancel: () => void;
-}) {
-  const [text, setText] = useState(quickAddText(t));
-  const [context, setContext] = useState(t.context ?? "");
-  const [projectId, setProjectId] = useState("");
-  const [projects, setProjects] = useState<Project[]>([]);
-  useEffect(() => {
-    fetchProjects().then(setProjects, (e) => console.error("projects failed", e));
-  }, []);
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (text.trim()) onAdd({ text: text.trim(), context, projectId: projectId || undefined });
-  };
-  // Escape here only closes the form; on the window it would lower Talos.
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    e.stopPropagation();
-    onCancel();
-  };
-
-  return (
-    <form className="todoist-pending-edit" onSubmit={submit} onKeyDown={onKeyDown}>
-      <input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="Task wed 2pm @label p1" />
-      <textarea rows={3} value={context} onChange={(e) => setContext(e.target.value)} placeholder="Description" />
-      <select value={projectId} onChange={(e) => setProjectId(e.target.value)} title="Project">
-        <option value="">Inbox</option>
-        {projects.filter((p) => !p.inbox_project).map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </select>
-      <div className="cal-actions">
-        <button type="submit">Add to Todoist</button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }
 

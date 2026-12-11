@@ -83,6 +83,9 @@ export const reopenTask = (id: string) => httpText(`${API}/tasks/${id}/reopen`, 
 
 export const taskUrl = (id: string) => `todoist://task?id=${encodeURIComponent(id)}`;
 
+/** Opens Todoist's own Quick Add window with `text` filled in; nothing is added until you submit it there. */
+export const quickAddUrl = (text: string) => `todoist://openquickadd?content=${encodeURIComponent(text)}`;
+
 /** Up to `limit` active tasks matching `query` (today's and overdue when empty), for pickers. */
 export async function searchTasks(query: string, limit = 6): Promise<Task[]> {
   // Filter syntax characters would turn the search into a different filter.
@@ -144,31 +147,6 @@ export const addTask = (task: { content: string; description?: string; due_strin
     body: JSON.stringify(task),
     cacheSec: 0,
   });
-
-export type Project = { id: string; name: string; inbox_project?: boolean };
-
-export async function fetchProjects(): Promise<Project[]> {
-  // Projects rarely change; share one fetch across widgets for 5 minutes.
-  const res = await httpJson<{ results: Project[] }>(`${API}/projects?limit=200`, { headers: AUTH, cacheSec: 300 });
-  return res.results;
-}
-
-/** Set a task's description and, when given, move it to `projectId`, in one Sync call. */
-export async function describeAndMove(id: string, description: string, projectId?: string): Promise<void> {
-  const commands: { type: string; uuid: string; args: Record<string, string> }[] = [
-    { type: "item_update", uuid: crypto.randomUUID(), args: { id, description } },
-  ];
-  if (projectId) commands.push({ type: "item_move", uuid: crypto.randomUUID(), args: { id, project_id: projectId } });
-  const res = await httpJson<{ sync_status: Record<string, unknown> }>(`${API}/sync`, {
-    method: "POST",
-    headers: { ...AUTH, "Content-Type": "application/x-www-form-urlencoded" },
-    body: `commands=${encodeURIComponent(JSON.stringify(commands))}`,
-    cacheSec: 0,
-  });
-  // Sync answers 200 even when a command fails; the per-command status says.
-  const failed = commands.map((c) => res.sync_status[c.uuid]).filter((st) => st !== "ok");
-  if (failed.length) throw new Error(`Task update failed: ${JSON.stringify(failed)}`);
-}
 
 /** Replace a task's labels and complete it, in one Sync call. */
 export async function resolveTask(id: string, labels: string[]): Promise<void> {

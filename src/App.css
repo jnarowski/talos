@@ -351,13 +351,6 @@ html, body, #root {
 .todoist-add:hover, .todoist-add:focus { background: var(--accent); }
 .todoist-day-input { margin: 2px 0 4px; width: 100%; }
 .todoist-pending-toggle { width: 100%; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
-.todoist-pending-edit { display: flex; flex-direction: column; gap: 6px; padding: 7px 0; }
-.todoist-pending-edit input, .todoist-pending-edit textarea, .todoist-pending-edit select {
-  font: 12px -apple-system, sans-serif; color: inherit; background: rgba(127, 127, 127, 0.15);
-  border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 6px; padding: 4px 8px; outline: none; resize: vertical;
-  -webkit-user-select: text; user-select: text;
-}
-.todoist-pending-edit :focus { border-color: #6ea8fe; }
 .html-frame { flex: 1; border: 0; width: 100%; background: transparent; }
 .note-body {
   flex: 1;

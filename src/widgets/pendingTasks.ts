@@ -1,4 +1,4 @@
-import { type Task, addTask, createTask, describeAndMove, fetchTasks, fetchTasksById, resolveTask } from "./todoist";
+import { type Task, addTask, fetchTasks, fetchTasksById, resolveTask } from "./todoist";
 
 /**
  * Tasks suggested for you by your agents (such as the /action-items skill), waiting in Todoist
@@ -58,38 +58,24 @@ export const dismissPending = (t: PendingTask) => resolve(t, "dismissed");
 /** You already did it: close the suggestion without creating a task. */
 export const donePending = (t: PendingTask) => resolve(t, "done");
 
-/** The suggestion as a quick-add line ("Send the deck friday p2"), for editing before approval. */
-export const quickAddText = (t: PendingTask) =>
-  [t.content, t.due, t.priority && t.priority > 1 ? `p${5 - t.priority}` : ""].filter(Boolean).join(" ");
-
 const description = (context: string | undefined, t: PendingTask) => {
   const source = t.url ? `From [${t.meeting}](${t.url})` : `From ${t.meeting}`;
   return context ? `${context}\n\n${source}` : source;
 };
 
-/**
- * Create the real task in your Inbox (or the chosen project), then close the suggestion as approved.
- * With `edited`, the line goes to Todoist's quick-add as typed (it parses due, @label, p1), then the
- * edited description and project are set.
- */
-export type PendingEdits = { text: string; context: string; projectId?: string };
-
-export async function approvePending(t: PendingTask, edited?: PendingEdits) {
+/** Create the real task in your Inbox, then close the suggestion as approved. Returns the new task's id. */
+export async function approvePending(t: PendingTask): Promise<string | undefined> {
   // Another widget, the Todoist app or an agent may have resolved it since this one last refreshed.
   if (!(await fetchTasksById([t.id])).length) return;
-  if (!edited) {
-    const task = { content: t.content, description: description(t.context, t), priority: t.priority };
-    try {
-      await addTask({ ...task, due_string: t.due });
-    } catch (e) {
-      // Agents sometimes write a due Todoist can't parse ("start of next sprint"): add it undated, keeping the phrase.
-      if (!t.due || !String(e).includes("Invalid date format")) throw e;
-      await addTask({ ...task, description: description(t.context, t).replace(/(From .*)$/, `Due: ${t.due}\n$1`) });
-    }
-    return resolve(t, "approved");
+  const task = { content: t.content, description: description(t.context, t), priority: t.priority };
+  let created: Task;
+  try {
+    created = await addTask({ ...task, due_string: t.due });
+  } catch (e) {
+    // Agents sometimes write a due Todoist can't parse ("start of next sprint"): add it undated, keeping the phrase.
+    if (!t.due || !String(e).includes("Invalid date format")) throw e;
+    created = await addTask({ ...task, description: description(t.context, t).replace(/(From .*)$/, `Due: ${t.due}\n$1`) });
   }
-  // Quick-add can't set a description, so it's added (and the project set) once the task exists.
-  const task = await createTask(edited.text);
   await resolve(t, "approved");
-  await describeAndMove(task.id, description(edited.context.trim(), t), edited.projectId);
+  return created.id;
 }
