@@ -9,8 +9,8 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowSharingType, NSWorkspace,
-    NSWorkspaceActiveSpaceDidChangeNotification,
+    NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowSharingType,
+    NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNotification, NSNumber, NSString};
 use serde::Serialize;
@@ -204,10 +204,7 @@ fn managed_spaces() -> Vec<(String, Spaces)> {
 
 fn spaces_by_display(managed: &[(String, Spaces)], displays: &[String]) -> HashMap<String, Spaces> {
     let find = |id: &str| managed.iter().find(|(d, _)| d == id).map(|(_, s)| s.clone());
-    displays
-        .iter()
-        .filter_map(|d| Some((d.clone(), find(d).or_else(|| find("Main"))?)))
-        .collect()
+    displays.iter().filter_map(|d| Some((d.clone(), find(d).or_else(|| find("Main"))?))).collect()
 }
 
 /// Each active display's Spaces, keyed by display uuid.
@@ -259,10 +256,7 @@ fn desktop_level() -> isize {
 pub fn make_desktop_level(ptr: *mut c_void) {
     let w = ns_window(ptr);
     w.setLevel(desktop_level());
-    w.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::IgnoresCycle,
-    );
+    w.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::IgnoresCycle);
     w.setHasShadow(false);
     // Explicitly allow the widgets in screenshots/screen recordings. (CleanShot's "hide desktop
     // icons" mode still hides them, along with native desktop widgets.)
@@ -341,7 +335,8 @@ pub fn is_visible_on_screen(ptr: *mut c_void) -> bool {
 unsafe extern "C" {
     /// Private libsystem SPI (what Xcode/LLDB use): the spawned process becomes its own
     /// "responsible process" for privacy (TCC) prompts instead of inheriting the terminal's.
-    fn responsibility_spawnattrs_setdisclaim(attrs: *mut libc::posix_spawnattr_t, disclaim: libc::c_int) -> libc::c_int;
+    fn responsibility_spawnattrs_setdisclaim(attrs: *mut libc::posix_spawnattr_t, disclaim: libc::c_int)
+    -> libc::c_int;
     static environ: *const *mut libc::c_char;
 }
 
@@ -358,10 +353,12 @@ pub fn relaunch_as_responsible() {
     if std::env::var_os(MARK).is_some() {
         // `tauri dev` kills our launcher on rebuild; don't outlive it.
         let parent = unsafe { libc::getppid() };
-        std::thread::spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            if unsafe { libc::getppid() } != parent {
-                std::process::exit(0);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                if unsafe { libc::getppid() } != parent {
+                    std::process::exit(0);
+                }
             }
         });
         return;

@@ -53,9 +53,14 @@ fn hex(color: &NSColor) -> String {
 
 /// Whether your own attendee entry is optional or tentative. False for events without attendees.
 unsafe fn is_optional(ev: &EKEvent) -> bool {
-    let Some(attendees) = ev.attendees() else { return false };
-    let me = attendees.iter().find(|p| p.isCurrentUser());
-    me.is_some_and(|p| p.participantRole() == EKParticipantRole::Optional || p.participantStatus() == EKParticipantStatus::Tentative)
+    unsafe {
+        let Some(attendees) = ev.attendees() else { return false };
+        let me = attendees.iter().find(|p| p.isCurrentUser());
+        me.is_some_and(|p| {
+            p.participantRole() == EKParticipantRole::Optional
+                || p.participantStatus() == EKParticipantStatus::Tentative
+        })
+    }
 }
 
 /// Google's `recurringEventId` (or `id` for a one-off) from EventKit's external identifier, which
@@ -173,7 +178,10 @@ mod tests {
     #[test]
     fn series_id_strips_google_suffix_and_occurrence() {
         assert_eq!(series_id("abc123seriesidweekly000001@google.com/RID=817145100"), "abc123seriesidweekly000001");
-        assert_eq!(series_id("abc123seriesidsplit0000002_R20260319T180000@google.com/RID=1"), "abc123seriesidsplit0000002_R20260319T180000");
+        assert_eq!(
+            series_id("abc123seriesidsplit0000002_R20260319T180000@google.com/RID=1"),
+            "abc123seriesidsplit0000002_R20260319T180000"
+        );
         assert_eq!(series_id("abc123seriesidsingle000003@google.com"), "abc123seriesidsingle000003");
         assert_eq!(series_id("9ED96CBD-12C3-4EB1-8CC8-1EDFB8A09728"), "9ED96CBD-12C3-4EB1-8CC8-1EDFB8A09728");
     }
