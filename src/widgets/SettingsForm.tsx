@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { ClaudeFolder } from "../ai/ClaudeFolder";
 import type { ChecklistOption, Config, ConfigField } from "./types";
 
 type Props = {
@@ -20,11 +21,12 @@ const fromInput = (f: ConfigField, v: unknown) => {
 
 // "Edit Widget": a form generated from the widget type's field schema.
 export function SettingsForm({ fields, config, onDone, onCancel }: Props) {
+  const saved = fields.filter((f) => f.kind !== "claude-folder");
   const [draft, setDraft] = useState<Config>(() =>
-    Object.fromEntries(fields.map((f) => [f.key, toInput(f, config[f.key])])),
+    Object.fromEntries(saved.map((f) => [f.key, toInput(f, config[f.key])])),
   );
   const set = (k: string, v: unknown) => setDraft((d) => ({ ...d, [k]: v }));
-  const save = () => onDone(Object.fromEntries(fields.map((f) => [f.key, fromInput(f, draft[f.key])])));
+  const save = () => onDone(Object.fromEntries(saved.map((f) => [f.key, fromInput(f, draft[f.key])])));
 
   return (
     <form
@@ -42,7 +44,13 @@ export function SettingsForm({ fields, config, onDone, onCancel }: Props) {
         const v = draft[f.key];
         const common = { id: f.key, placeholder: f.placeholder };
         return (
-          f.kind === "checklist" ? (
+          f.kind === "claude-folder" ? (
+            <div key={f.key} className="settings-field">
+              <span>{f.label}</span>
+              <ClaudeFolder />
+              {f.help && <small>{f.help}</small>}
+            </div>
+          ) : f.kind === "checklist" ? (
             <div key={f.key} className="settings-field">
               <span>{f.label}</span>
               <Checklist field={f} value={(v as string[] | undefined) ?? []} onChange={(x) => set(f.key, x)} />

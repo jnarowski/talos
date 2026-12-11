@@ -29,7 +29,8 @@ export type WidgetProps = {
 export type ConfigField = {
   key: string;
   label: string;
-  kind: "text" | "url" | "number" | "textarea" | "lines" | "select" | "toggle" | "file" | "checklist";
+  /** "claude-folder" is the app-wide folder for Claude, so it isn't saved in the widget's config. */
+  kind: "text" | "url" | "number" | "textarea" | "lines" | "select" | "toggle" | "file" | "checklist" | "claude-folder";
   help?: string;
   placeholder?: string;
   /** For "select". */

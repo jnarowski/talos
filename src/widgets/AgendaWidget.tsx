@@ -11,7 +11,7 @@ import { type CalEvent, fantasticalDayUrl, fetchEvents, startTime } from "./cale
 import { EventPopover, EventRow, calendarsField } from "./CalendarWidget";
 import { type PrepFile, findPrep, loadPrep } from "./meetingPrep";
 import { type PendingTask, loadPending } from "./pendingTasks";
-import { PendingTasks, TaskDayGroup, TaskPanel, TaskRow, useTaskActions } from "./TaskList";
+import { PendingTasks, TaskDayGroup, TaskPanel, claudeFolderField, TaskRow, useTaskActions } from "./TaskList";
 import { type Task, fetchLabelColors, fetchTasks, groupTasks, isoDay, nextDays } from "./todoist";
 import type { PopoverProps, WidgetModule, WidgetProps } from "./types";
 
@@ -261,6 +261,7 @@ export const agendaWidget: WidgetModule = {
     calendarsField,
     { key: "hideOptional", label: "Hide optional events", kind: "toggle", help: "Events you're optional on or RSVP'd Maybe to." },
     { key: "intervalSec", label: "Refresh every (seconds)", kind: "number", min: 15, max: 3600 },
+    claudeFolderField,
   ],
   component: AgendaWidget,
   popover: AgendaPopover,

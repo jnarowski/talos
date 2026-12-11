@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useSource } from "../sdk/useSource";
 import { type PendingTask, loadPending } from "./pendingTasks";
-import { PendingTasks, TaskDayGroup, TaskPanel, TaskPopover, useTaskActions } from "./TaskList";
+import { PendingTasks, TaskDayGroup, TaskPanel, claudeFolderField, TaskPopover, useTaskActions } from "./TaskList";
 import { VIEWS, fetchLabelColors, fetchTasks, groupTasks, nextDays, viewFilter, withEmptyDays } from "./todoist";
 import type { WidgetModule, WidgetProps } from "./types";
 
@@ -89,6 +89,7 @@ export const todoistWidget: WidgetModule = {
       help: "Todoist filter syntax; used when View is Custom filter. Needs TODOIST_TOKEN in ~/.config/talos/.env.",
     },
     { key: "intervalSec", label: "Refresh every (seconds)", kind: "number", min: 15, max: 3600 },
+    claudeFolderField,
   ],
   component: TodoistWidget,
   popover: TaskPopover,

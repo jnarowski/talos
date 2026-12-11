@@ -26,7 +26,15 @@ import {
   rescheduleTask,
   taskUrl,
 } from "./todoist";
-import type { PopoverProps } from "./types";
+import type { ConfigField, PopoverProps } from "./types";
+
+/** For the settings of widgets that list tasks, since each task has a chat. */
+export const claudeFolderField: ConfigField = {
+  key: "claudeFolder",
+  label: "Claude's folder",
+  kind: "claude-folder",
+  help: "Where new Ask Claude chats start. Applies to all of Talos, right away.",
+};
 
 /** A task's chat with Claude. */
 const threadOf = (taskId: string) => `task-${taskId}`;
