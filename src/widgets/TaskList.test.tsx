@@ -56,9 +56,12 @@ beforeEach(() => {
 const changed = (name: string) => act(async () => handlers[name].forEach((fn) => fn({ payload: null })));
 
 describe("asking Claude", () => {
-  it("opens a suggestion's chat, with the suggestion so it can be marked done", async () => {
+  it("opens a suggestion's chat from its row, with the suggestion so it can be marked done", async () => {
     const el = await render();
-    await act(async () => el.querySelector<HTMLElement>(".todoist-pending-action.ask")!.click());
+    await act(async () => el.querySelector<HTMLElement>(".todoist-pending-action.deny")!.click());
+    expect(open).not.toHaveBeenCalled();
+    const again = await render();
+    await act(async () => again.querySelector<HTMLElement>(".todoist-task")!.click());
     expect(open).toHaveBeenCalledWith("s1", expect.anything(), { task, colors: {}, pending: suggestion });
   });
 

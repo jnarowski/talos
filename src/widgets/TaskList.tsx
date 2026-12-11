@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { Check, MessageCircle, Pencil, Plus, SquareArrowOutUpRight, X } from "lucide-react";
+import { Check, Pencil, Plus, SquareArrowOutUpRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { AssistantChat } from "../ai/AssistantChat";
 import { AssistantStatus } from "../ai/AssistantStatus";
 import { useAssistantThreads } from "../ai/useAssistantThreads";
@@ -217,7 +218,7 @@ export function TaskPanel({
   );
 }
 
-/** Tasks suggested by your agents, waiting for a decision: add, already done, or dismiss. The pencil adds one and opens it in Todoist to adjust. */
+/** Tasks suggested by your agents, waiting for a decision: add, already done, or dismiss. The pencil adds one and opens it in Todoist to adjust; clicking the row opens its details and chat. */
 export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; hidden: boolean; onToggle: (hidden: boolean) => void }) {
   const { pending, resolvePending, openInTodoist, popover, toggleTask, chatStatus } = actions;
   if (pending.length === 0) return null;
@@ -231,68 +232,62 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
         {hidden ? "▸" : "▾"} Suggested ({pending.length})
       </button>
       {!hidden && pending.map((t) => (
-        <div key={t.id} className={popover.openKey === t.id ? "todoist-task open" : "todoist-task"}>
-          <div className="todoist-body">
-            {t.content}
-            <div className="todoist-meta">
-              <span className="todoist-label">
-                {t.meeting}
-                {t.due ? ` · ${t.due}` : ""}
-              </span>
+        <div
+          key={t.id}
+          className={cn("todoist-task flex-col gap-0! cursor-pointer", popover.openKey === t.id && "open")}
+          title="Details"
+          onClick={(e) => !(e.target as HTMLElement).closest("button") && toggleTask(t.task, e.currentTarget, {}, t)}
+        >
+          <div className="todoist-body w-full">{t.content}</div>
+          {/* Under the title, so a long one keeps the full width. */}
+          <div className="flex w-full items-center gap-2">
+            <span className="todoist-label min-w-0 flex-1 truncate text-xs">
+              {t.meeting}
+              {t.due ? ` · ${t.due}` : ""}
+            </span>
+            <AssistantStatus status={chatStatus(t.id)} />
+            <div className="-mr-1.5 flex flex-none">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="todoist-pending-action edit size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-muted-foreground hover:bg-white/15 dark:hover:bg-white/15 hover:text-foreground"
+                title="Add and edit in Todoist"
+                aria-label="Add and edit in Todoist"
+                onClick={() => resolvePending(t.id, () => addAndOpen(t))}
+              >
+                <Pencil className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="todoist-pending-action approve size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-emerald-400 hover:bg-emerald-500/30 dark:hover:bg-emerald-500/30 hover:text-emerald-200"
+                title="Add to Todoist"
+                aria-label="Add to Todoist"
+                onClick={() => resolvePending(t.id, () => approvePending(t))}
+              >
+                <Plus className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="todoist-pending-action done size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-sky-400 hover:bg-sky-500/30 dark:hover:bg-sky-500/30 hover:text-sky-200"
+                title="Already done"
+                aria-label="Already done"
+                onClick={() => resolvePending(t.id, () => donePending(t))}
+              >
+                <Check className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="todoist-pending-action deny size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-destructive hover:bg-destructive/30 dark:hover:bg-destructive/30 hover:text-red-200"
+                title="Dismiss"
+                aria-label="Dismiss"
+                onClick={() => resolvePending(t.id, () => dismissPending(t))}
+              >
+                <X className="size-3.5" />
+              </Button>
             </div>
-          </div>
-          <AssistantStatus status={chatStatus(t.id)} />
-          <div className="flex flex-none self-center divide-x divide-border overflow-hidden rounded-md border border-border">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="todoist-pending-action ask size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-primary hover:bg-primary/25 dark:hover:bg-primary/25 hover:text-primary"
-              title="Ask Claude"
-              aria-label="Ask Claude"
-              onClick={(e) => toggleTask(t.task, e.currentTarget, {}, t)}
-            >
-              <MessageCircle className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="todoist-pending-action edit size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-muted-foreground hover:bg-white/15 dark:hover:bg-white/15 hover:text-foreground"
-              title="Add and edit in Todoist"
-              aria-label="Add and edit in Todoist"
-              onClick={() => resolvePending(t.id, () => addAndOpen(t))}
-            >
-              <Pencil className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="todoist-pending-action approve size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-emerald-400 hover:bg-emerald-500/30 dark:hover:bg-emerald-500/30 hover:text-emerald-200"
-              title="Add to Todoist"
-              aria-label="Add to Todoist"
-              onClick={() => resolvePending(t.id, () => approvePending(t))}
-            >
-              <Plus className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="todoist-pending-action done size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-sky-400 hover:bg-sky-500/30 dark:hover:bg-sky-500/30 hover:text-sky-200"
-              title="Already done"
-              aria-label="Already done"
-              onClick={() => resolvePending(t.id, () => donePending(t))}
-            >
-              <Check className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="todoist-pending-action deny size-7 cursor-pointer appearance-none rounded-none border-0 bg-transparent text-destructive hover:bg-destructive/30 dark:hover:bg-destructive/30 hover:text-red-200"
-              title="Dismiss"
-              aria-label="Dismiss"
-              onClick={() => resolvePending(t.id, () => dismissPending(t))}
-            >
-              <X className="size-3.5" />
-            </Button>
           </div>
         </div>
       ))}

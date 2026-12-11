@@ -60,9 +60,17 @@ export function Popover({
     };
     place();
     // Contents can grow without a render here, like a chat reply being written.
-    const resized = new ResizeObserver(place);
+    // Placed on the next frame: moving it while sizes are being reported makes the browser log an error.
+    let frameId = 0;
+    const resized = new ResizeObserver(() => {
+      cancelAnimationFrame(frameId);
+      frameId = requestAnimationFrame(place);
+    });
     resized.observe(el);
-    return () => resized.disconnect();
+    return () => {
+      resized.disconnect();
+      cancelAnimationFrame(frameId);
+    };
   }, [frame, anchor, children, bottom, width]);
   // Remove the hit rect only on unmount: removing it on every re-measure re-renders App, which
   // re-renders this popover with new children, which re-measures: an infinite loop.
