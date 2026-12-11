@@ -4,10 +4,11 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { type Rect, setOverlayRect } from "../sdk/overlays";
 
-const GAP = 8;
+/** Room between the widget and the popover for the arrow (which sticks out about 11px). */
+const GAP = 14;
 const MARGIN = 8;
 /** How far the arrow's middle stays from the popover's top and bottom, clear of the rounded corners. */
-const ARROW_INSET = 18;
+const ARROW_INSET = 22;
 
 type Placement = { left: number; top: number; arrow: { side: "left" | "right"; y: number } };
 
