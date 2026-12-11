@@ -298,11 +298,24 @@ html, body, #root {
 .popover {
   position: fixed; z-index: 1000; width: 400px; max-height: 60vh; overflow-y: auto; box-sizing: border-box;
   padding: 12px 14px; border-radius: 10px; color: #f2f2f2;
-  /* Opaque and a step lighter than dark widgets, with a light ring, so it lifts off them. */
-  background: #30333c; border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  /*
+   * Over a busy wallpaper and translucent widgets: an opaque surface (the webview can't blur other
+   * windows), a step lighter than the widgets because lighter reads as higher in dark UI, a light
+   * edge, and a layered shadow: tight contact plus wide ambient.
+   */
+  background: var(--popover); border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.5), 0 8px 20px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.55);
   font: 13px/1.4 -apple-system, sans-serif;
 }
+/* A 16px square turned 45deg, centered on the popover's edge: its outer half is the arrow, its inner half covers the border. */
+.popover-arrow {
+  position: fixed; z-index: 1001; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+  background: var(--popover); transform: rotate(45deg); pointer-events: none;
+  --edge: 1px solid rgba(255, 255, 255, 0.3);
+}
+.popover-arrow-left { border-left: var(--edge); border-bottom: var(--edge); }
+.popover-arrow-right { border-right: var(--edge); border-top: var(--edge); }
 .popover a { color: #7fb2ff; text-decoration: none; }
 .popover a:hover { text-decoration: underline; }
 .cal-details { display: flex; flex-direction: column; gap: 5px; }
