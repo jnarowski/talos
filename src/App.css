@@ -304,18 +304,23 @@ html, body, #root {
 .popover {
   position: fixed; z-index: 1000; width: 400px; max-height: 60vh; overflow-y: auto; box-sizing: border-box;
   padding: 12px 14px; border-radius: 10px; color: #f2f2f2;
-  /* Opaque, lighter than dark widgets, with the brass edge its source widget is ringed in and a layered shadow. */
-  background: var(--popover); border: 1px solid color-mix(in srgb, var(--primary) 70%, transparent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.5), 0 2px 4px rgba(0, 0, 0, 0.5),
-    0 8px 20px rgba(0, 0, 0, 0.45), 0 24px 64px rgba(0, 0, 0, 0.6);
+  /*
+   * Over a busy wallpaper and translucent widgets: an opaque surface (the webview can't blur other
+   * windows), a step lighter than the widgets because lighter reads as higher in dark UI, a double
+   * edge (dark outside, light hairline inside) that holds on light and dark backgrounds alike, and a
+   * layered shadow: tight contact plus wide ambient.
+   */
+  background: var(--popover); border: 1px solid rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 3px rgba(0, 0, 0, 0.5), 0 8px 20px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.55);
   font: 13px/1.4 -apple-system, sans-serif;
 }
 /* A 10px square turned 45deg, centered on the popover's edge: its outer half is the arrow, its inner half covers the border. */
 .popover-arrow {
   position: fixed; z-index: 1001; width: 10px; height: 10px; margin: -5px 0 0 -5px;
   background: var(--popover); transform: rotate(45deg); pointer-events: none;
+  --edge: 1px solid rgba(0, 0, 0, 0.6);
 }
-.popover-arrow { --edge: 1px solid color-mix(in srgb, var(--primary) 70%, transparent); }
 .popover-arrow-left { border-left: var(--edge); border-bottom: var(--edge); }
 .popover-arrow-right { border-right: var(--edge); border-top: var(--edge); }
 .popover a { color: #7fb2ff; text-decoration: none; }
