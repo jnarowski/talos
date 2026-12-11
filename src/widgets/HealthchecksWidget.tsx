@@ -42,7 +42,7 @@ function HealthchecksWidget({ config, setAttention }: WidgetProps) {
       const s = summarize(data);
       setAttention(s.attention, s.message);
     } else if (error) setAttention("warn", "Healthchecks fetch failed");
-  }, [data, error]);
+  }, [data, error, setAttention]);
 
   if (error && !data) return <div className="px-(--pad) text-sm text-muted-foreground">⚠︎ {error}</div>;
   if (!data) return <div className="px-(--pad) text-sm text-muted-foreground">Loading…</div>;

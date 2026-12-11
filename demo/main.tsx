@@ -113,7 +113,8 @@ function http(url: string): unknown {
 mockWindows("canvas-demo");
 mockIPC(
   (cmd, args) => {
-    const a = args as Record<string, any>;
+    // The args the mocked commands read. Fake data for screenshots.
+    const a = args as { name: string; request: { url: string }; start: number; end: number; thread: string; turn: number; offset: number; url: string };
     if (cmd === "read_config_file") {
       const files: Record<string, unknown> = { "feed.json": feed, "quarterly-focus.json": focus, "meeting-prep.json": prep };
       const c = files[a.name];
@@ -165,11 +166,6 @@ const DESKTOP_NOTE =
     '<li data-type="taskItem" data-checked="false">Nightly run against a copy</li>',
     "</ul>",
   ].join("");
-
-const SMALL_NOTE = [
-  '<p><a data-todoist-task="t1" class="task-chip">Review Priya\'s backfill fix</a></p>',
-  '<div data-linear-project="a1b2c3d4e5f6" data-url="https://linear.app/acme/project/indexing-pipeline-a1b2c3d4e5f6">Indexing pipeline</div>',
-].join("");
 
 const SCENES: Record<string, Placed[]> = {
   note: [{ type: "note", x: 40, y: 40, w: 420, h: 400, title: "Scratch pad", config: { html: NOTE_HTML, color: "yellow" } }],

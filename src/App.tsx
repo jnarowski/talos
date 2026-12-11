@@ -109,10 +109,11 @@ export default function App() {
   const hiddenWidgets = Object.entries(profile?.layout ?? {}).flatMap(([id, p]) => (p.hidden && state?.widgets[id]) || []);
 
   // A hidden widget is unmounted, so clear what it last reported instead of leaving it in the menu bar.
+  const hiddenIds = hiddenWidgets.map((w) => w.id).join(",");
   useEffect(() => {
-    if (!desktop || !me?.main) return;
-    for (const { id } of hiddenWidgets) invoke("forget_attention", { widgetId: id }).catch(() => {});
-  }, [hiddenWidgets.map((w) => w.id).join(), desktop, me?.main]);
+    if (!desktop || !me?.main || !hiddenIds) return;
+    for (const id of hiddenIds.split(",")) invoke("forget_attention", { widgetId: id }).catch(() => {});
+  }, [hiddenIds, desktop, me?.main]);
   const boxOf = (id: string, p: Box) => (drag?.id === id ? drag.box : p);
 
   const overlays = useOverlayRects();
@@ -122,16 +123,15 @@ export default function App() {
 
   // Tell Rust which regions are interactive so everything else clicks through to the desktop.
   // While dragging, the whole window stays interactive so a fast drag can't escape its widget.
-  useLayoutEffect(() => {
-    const rects = drag
+  // Compared as JSON so Rust hears only when the rects actually change.
+  const hitRects = JSON.stringify(
+    drag
       ? [{ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }]
-      : [
-          ...placed.map(([, { x, y, w, h }]) => ({ x, y, w, h })),
-          ...(undo ? [toastRect(undo.at)] : []),
-          ...overlays,
-        ];
-    invoke("set_hit_rects", { rects });
-  }, [profile, drag, undo, overlays, mySpaces]);
+      : [...placed.map(([, { x, y, w, h }]) => ({ x, y, w, h })), ...(undo ? [toastRect(undo.at)] : []), ...overlays],
+  );
+  useLayoutEffect(() => {
+    invoke("set_hit_rects", { rects: JSON.parse(hitRects) });
+  }, [hitRects]);
 
   const onDrag = (id: string) => (phase: DragPhase, box: Box, pointer: { x: number; y: number }) => {
     if (!me || !profile) return;

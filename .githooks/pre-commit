@@ -1,0 +1,3 @@
+#!/bin/sh
+# Every commit must pass the same checks an agent runs. Installed by `pnpm install` (prepare script).
+exec pnpm check

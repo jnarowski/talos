@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { Check, Pencil, Plus, SquareArrowOutUpRight, X } from "lucide-react";
@@ -99,6 +99,7 @@ export function useTaskActions(data: Task[] | null, pendingData: PendingTask[], 
     setDragState({ task: t, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, active: false, over: null });
   };
 
+  const dropOn = useEffectEvent(reschedule);
   const dragging = drag !== null;
   useEffect(() => {
     if (!dragging) return;
@@ -118,7 +119,7 @@ export function useTaskActions(data: Task[] | null, pendingData: PendingTask[], 
       if (!d?.active) return;
       justDragged.current = true;
       setTimeout(() => (justDragged.current = false));
-      if (d.over) reschedule(d.task, d.over);
+      if (d.over) dropOn(d.task, d.over);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);

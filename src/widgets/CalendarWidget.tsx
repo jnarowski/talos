@@ -38,7 +38,7 @@ function CalendarWidget({ config, setAttention }: WidgetProps) {
   useEffect(() => {
     if (error && !data) setAttention("warn", "Calendar unavailable");
     else setAttention("ok");
-  }, [error, data]);
+  }, [error, data, setAttention]);
 
   const now = new Date();
   const groups = data ? groupEvents(data, now) : [];

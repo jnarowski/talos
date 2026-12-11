@@ -73,7 +73,7 @@ export function Popover({
       resized.disconnect();
       cancelAnimationFrame(frameId);
     };
-  }, [frame, anchor, children, bottom, width]);
+  }, [frame, anchor, children, bottom, width, id]);
   // Remove the hit rect only on unmount: removing it on every re-measure re-renders App, which
   // re-renders this popover with new children, which re-measures: an infinite loop.
   useLayoutEffect(() => () => setOverlayRect(id, null), [id]);

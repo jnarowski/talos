@@ -33,6 +33,8 @@ export type PrepFile = {
 
 const isText = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
+// Parses untrusted JSON: every field is checked before it's used.
+/* eslint-disable @typescript-eslint/no-explicit-any */
 function parseMeeting(m: any): MeetingPrep | null {
   if (!isText(m?.title) || !isText(m?.start) || Number.isNaN(Date.parse(m.start))) return null;
   const sections = (Array.isArray(m.sections) ? m.sections : [])
@@ -42,6 +44,7 @@ function parseMeeting(m: any): MeetingPrep | null {
   const links = (Array.isArray(m.links) ? m.links : []).filter((l: any) => isText(l?.label) && isText(l?.url));
   return { seriesId: isText(m.seriesId) ? m.seriesId : undefined, title: m.title, start: m.start, tier: isText(m.tier) ? m.tier : undefined, summary: isText(m.summary) ? m.summary : undefined, sections, links };
 }
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /** The file's prep; malformed meetings are dropped rather than failing the whole file. */
 export function parsePrep(text: string): PrepFile {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import { inlineMarkdown } from "./inlineMarkdown";
@@ -45,9 +45,10 @@ function ProjectCardView({ node, updateAttributes }: ReactNodeViewProps) {
   const [expanded, setExpanded] = useState(false);
 
   // Keep the stored name and URL current, so the link reads right in the file and when the project is gone.
-  useEffect(() => {
+  const syncSaved = useEffectEvent(() => {
     if (live && (live.name !== saved.name || live.url !== saved.url)) updateAttributes({ name: live.name, url: live.url });
-  }, [live?.name, live?.url]);
+  });
+  useEffect(() => syncSaved(), [live?.name, live?.url]);
 
   const now = new Date();
   const closed = live?.status?.type === "completed" || live?.status?.type === "canceled";

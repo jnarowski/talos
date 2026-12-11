@@ -83,7 +83,7 @@ function AgendaWidget({ config, setConfig, setAttention }: WidgetProps) {
     else if (overdue) setAttention("warn", `${overdue} overdue task${overdue > 1 ? "s" : ""}`);
     else if (failed.length) setAttention("warn", "Agenda partly unavailable");
     else setAttention("ok");
-  }, [overdue, error, data, failed.length]);
+  }, [overdue, error, data, failed.length, setAttention]);
 
   const rows = (d: AgendaDay) => {
     const out = d.items.map((i) =>

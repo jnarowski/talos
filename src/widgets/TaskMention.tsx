@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import { inlineMarkdown } from "./inlineMarkdown";
@@ -19,9 +19,10 @@ function TaskChipView({ node, updateAttributes }: ReactNodeViewProps) {
   const live = useLiveTask(id);
 
   // Keep the stored title current, so it reads right in the file and when the task is gone.
-  useEffect(() => {
+  const syncSaved = useEffectEvent(() => {
     if (live && live.content !== saved) updateAttributes({ content: live.content });
-  }, [live?.content]);
+  });
+  useEffect(() => syncSaved(), [live?.content]);
 
   const done = live === null || !!live?.checked;
   const day = live?.due?.date.slice(0, 10);

@@ -321,7 +321,7 @@ function RingsWidget({ config, setConfig, setAttention }: WidgetProps) {
   useEffect(() => {
     if (error && !data) setAttention("warn", "HabitHerd health check failed");
     else setAttention("ok");
-  }, [error, data]);
+  }, [error, data, setAttention]);
 
   const byDate = new Map([...(older.data ?? []), ...(data ?? [])].map((d) => [d.date, d]));
   const loading = !data || (olderFrom && !older.data);

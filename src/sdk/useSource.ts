@@ -70,7 +70,7 @@ export function useSource<T>(fetcher: () => Promise<T>, { intervalSec, key }: { 
       error: state.error,
       retryAt: state.error ? dueAt.current : null,
     });
-  }, [state.updatedAt, state.error, intervalSec]);
+  }, [state.updatedAt, state.error, intervalSec, report]);
 
   const refresh = useCallback(() => {
     dueAt.current = 0;
