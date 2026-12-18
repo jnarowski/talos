@@ -26,7 +26,7 @@ export type MeetingPrep = {
 export type PrepFile = {
   /** YYYY-MM-DD the prep is for; any other day's file is stale. */
   date: string;
-  /** Vault-relative note holding the full brief, e.g. "life/briefs/daily-brief". */
+  /** Vault-relative note holding the full brief, e.g. "life/today/daily-brief". */
   briefNote?: string;
   meetings: MeetingPrep[];
 };

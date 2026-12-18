@@ -9,7 +9,7 @@ const event = (title: string, start: Date): CalEvent => ({
   id: title, title, start: start.getTime(), end: start.getTime() + 1_800_000, allDay: false, calendar: "Work", color: "", optional: false,
 });
 const meeting = (title: string, start: Date) => ({ title, start: start.toISOString(), sections: [{ heading: "Know", items: ["x"] }], links: [] });
-const file = (meetings: object[], date = isoDay(now)) => parsePrep(JSON.stringify({ date, briefNote: "life/briefs/daily-brief", meetings }));
+const file = (meetings: object[], date = isoDay(now)) => parsePrep(JSON.stringify({ date, briefNote: "life/today/daily-brief", meetings }));
 
 describe("parsePrep", () => {
   it("keeps valid meetings and drops malformed ones, empty sections and bad links", () => {
@@ -37,7 +37,7 @@ describe("findPrep", () => {
   it("matches on start minute and title, ignoring case and punctuation", () => {
     const f = file([meeting("Chris / Alex 1:1", at(14)), meeting("Board", at(14))]);
     expect(findPrep(f, event("chris alex 11", at(14)), now)?.title).toBe("Chris / Alex 1:1");
-    expect(findPrep(f, event("chris alex 11", at(14)), now)?.briefNote).toBe("life/briefs/daily-brief");
+    expect(findPrep(f, event("chris alex 11", at(14)), now)?.briefNote).toBe("life/today/daily-brief");
   });
 
   it("falls back to the only meeting at that start when the title changed", () => {

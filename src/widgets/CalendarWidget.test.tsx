@@ -47,7 +47,7 @@ describe("EventPopover", () => {
   it("shows prep sections and opens the full brief in Obsidian", async () => {
     vi.mocked(invoke).mockResolvedValue(undefined);
     const prep = {
-      title: "Board sync", start: "", summary: "Get a yes on the budget", tier: "Full", briefNote: "life/briefs/daily-brief",
+      title: "Board sync", start: "", summary: "Get a yes on the budget", tier: "Full", briefNote: "life/today/daily-brief",
       sections: [{ heading: "Ask", items: ["Read the [RFC](https://example.com/rfc)"] }],
       links: [{ label: "Oct 22 notes", url: "https://notes.example.com/1" }],
     };
@@ -61,7 +61,7 @@ describe("EventPopover", () => {
     expect(el.querySelector(".cal-prep-section")?.textContent).toContain("Read the RFC");
     const brief = [...el.querySelectorAll("button")].find((b) => b.textContent === "Open full brief")!;
     await act(async () => brief.click());
-    expect(invoke).toHaveBeenCalledWith("open_obsidian_note", { target: "life/briefs/daily-brief" });
+    expect(invoke).toHaveBeenCalledWith("open_obsidian_note", { target: "life/today/daily-brief" });
     expect(close).toHaveBeenCalledOnce();
   });
 
