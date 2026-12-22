@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for any coding agent working in this repository (Claude Code, Codex and others). `CLAUDE.md` imports this file, so edit this one.
+Instructions for any coding agent working in this repository (Claude Code, Codex and others). `CLAUDE.md` is a symlink to this file.
 
 ## What this is
 
