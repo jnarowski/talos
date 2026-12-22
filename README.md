@@ -147,7 +147,7 @@ Run `pnpm build`, `pnpm test` and `cargo test` before opening a PR.
 - **Profiles:** a separate layout is stored for each set of connected displays (`src/layout/profiles.ts`).
 - **Network, file and secret access go through Rust commands** (`proxy.rs`, `files.rs`). New commands must be registered in `generate_handler!` in `lib.rs`.
 
-[`CLAUDE.md`](CLAUDE.md) has a more detailed architecture walkthrough.
+[`AGENTS.md`](AGENTS.md) has a more detailed architecture walkthrough.
 
 ### Adding a widget
 
