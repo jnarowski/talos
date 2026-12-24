@@ -219,14 +219,12 @@ export default function WeeklyStudioApp({
           ),
         };
       });
-      if (createdCalendarLedger.length === 0) {
-        setSyncReport((prev) =>
-          prev && prev.status === "confirmed" && prev.failed.length === 0 ? null : prev,
-        );
-      }
+      setSyncReport((prev) =>
+        prev && prev.status === "confirmed" && prev.failed.length === 0 ? null : prev,
+      );
       setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
     },
-    [createdCalendarLedger.length, setSyncReport],
+    [setSyncReport],
   );
 
   /** Plan Lock & Sync confirmation: syncs focusBlocks and workHours.includeWeekend to confirmed week.json. */

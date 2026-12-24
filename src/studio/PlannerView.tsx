@@ -35,6 +35,7 @@ import {
   WEEKEND_LOCKED_BY_RECAP_MESSAGE,
   applyPlanPatch,
   buildPlanningContext,
+  buildStagedDecision,
   buildTaskCatalog,
   clampSlotEnd,
   computeWeekCapacity,
@@ -53,10 +54,10 @@ import {
   formatWorkHoursBadge,
   getWeekDays,
   hourlySlotEnd,
+  isAgentProposalItem,
   layoutDayTimelineItems,
   loadTodoistBuckets,
   loadTwoWeekEvents,
-  matchGoalSection,
   mergeCreatedCalendarLedger,
   minutesToTime,
   outstandingCalendarEntries,
@@ -505,21 +506,18 @@ export default function PlannerView({
     [invalidateAiPatchUndo, workHours.end, setStaged, createdLedger],
   );
 
-  // Stage inline Later / Accept / Dismiss decision on a task.
-  // Auto-file applies ONLY to personal Suggested tasks, never Agent Proposals.
+  // Stage inline Later / Accept / Dismiss decision on a task via the shared builder.
   // Dismiss and Later also remove any linked unsynced proposed Focus Block.
   const stageDecision = useCallback(
     (item: BucketTask, action: StagedDecisionAction) => {
       invalidateAiPatchUndo();
-      const goalMatch =
-        action === "accept" && item.bucket === "suggested" && autoFileGoals
-          ? matchGoalSection(
-              `${item.title} ${item.pending?.context ?? ""}`,
-              goalsList,
-              workspace.sections,
-              workspace.quarterlyFocusProjectId,
-            )
-          : null;
+      const decision = buildStagedDecision(item, action, {
+        nextWeekStart,
+        goals: goalsList,
+        sections: workspace.sections,
+        quarterlyFocusProjectId: workspace.quarterlyFocusProjectId,
+        autoFileGoals,
+      });
 
       setStaged((prev) => {
         const base = action === "dismiss" || action === "later" ? removeLinkedProposedBlocks(prev, item.id) : prev;
@@ -530,19 +528,7 @@ export default function PlannerView({
           stagedDueDates: nextDue,
           stagedDecisions: {
             ...base.stagedDecisions,
-            [item.id]: {
-              taskId: item.id,
-              title: item.title,
-              bucket: item.bucket,
-              action,
-              task: item.task,
-              pending: item.pending,
-              deferDate: action === "later" ? nextWeekStart : undefined,
-              targetGoalId: goalMatch?.goalId ?? null,
-              targetGoalTitle: goalMatch?.goalTitle ?? null,
-              targetProjectId: goalMatch?.projectId ?? null,
-              targetSectionId: goalMatch?.sectionId ?? null,
-            },
+            [item.id]: decision,
           },
         };
       });
@@ -1091,7 +1077,7 @@ export default function PlannerView({
                         <div className="mt-2 flex items-center justify-between gap-1 rounded bg-[#c9a45c]/12 px-2 py-1 text-[10.5px] text-[#ebd2a4]">
                           <span className="truncate">
                             {stagedDec?.action === "accept"
-                              ? stagedDec.bucket === "agent"
+                              ? isAgentProposalItem(stagedDec)
                                 ? "Accepted → Agent > Ready"
                                 : stagedDec.targetGoalTitle
                                   ? `Accepted → ${stagedDec.targetGoalTitle}`

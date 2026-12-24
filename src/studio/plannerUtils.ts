@@ -652,6 +652,66 @@ export function computeWeekCapacity(
 const isSuggestedTask = (t: Task): boolean => (t.labels ?? []).includes(SUGGESTED);
 const isProposalTask = (t: Task): boolean => (t.labels ?? []).includes(PROPOSAL);
 
+/**
+ * Classifies whether a task/decision represents an Agent Proposal (offer of work for Orin)
+ * rather than a personal Suggested task for JP.
+ * - `bucket === "agent"` is always an Agent Proposal.
+ * - `bucket === "suggested"` with a loaded `pending` suggestion is always a personal Suggestion
+ *   (even if it also carries the `proposal` label).
+ * - Otherwise, any task carrying the `proposal` label is treated as an Agent Proposal.
+ */
+export function isAgentProposalItem(item: {
+  bucket: TaskBucket;
+  task: Task;
+  pending?: PendingTask;
+}): boolean {
+  if (item.bucket === "agent") return true;
+  if (item.bucket === "suggested" && Boolean(item.pending)) return false;
+  return isProposalTask(item.task);
+}
+
+export function buildStagedDecision(
+  item: BucketTask,
+  action: StagedDecisionAction,
+  options: {
+    nextWeekStart: string;
+    goals: Array<{ id: string; title: string }>;
+    sections: TodoistSection[];
+    quarterlyFocusProjectId: string | null;
+    autoFileGoals: boolean;
+    deferDate?: string;
+    targetGoalId?: string | null;
+  },
+): StagedDecision {
+  const autoFileEligible =
+    action === "accept" &&
+    item.bucket === "suggested" &&
+    !isAgentProposalItem(item) &&
+    options.autoFileGoals;
+  const goalMatch = autoFileEligible
+    ? matchGoalSection(
+        `${item.title} ${item.pending?.context ?? ""}`,
+        options.goals,
+        options.sections,
+        options.quarterlyFocusProjectId,
+        options.targetGoalId,
+      )
+    : null;
+  return {
+    taskId: item.id,
+    title: item.title,
+    bucket: item.bucket,
+    action,
+    task: item.task,
+    pending: item.pending,
+    deferDate: action === "later" ? options.deferDate ?? options.nextWeekStart : undefined,
+    targetGoalId: goalMatch?.goalId ?? null,
+    targetGoalTitle: goalMatch?.goalTitle ?? null,
+    targetProjectId: goalMatch?.projectId ?? null,
+    targetSectionId: goalMatch?.sectionId ?? null,
+  };
+}
+
 const CATALOG_BUCKET_PRECEDENCE: readonly TaskBucket[] = [
   "suggested",
   "agent",
@@ -1307,18 +1367,6 @@ export function applyPlanPatch(
         rejected.push(`Cannot dismiss already-created suggestion "${item.title}".`);
         continue;
       }
-      // Auto-file applies ONLY to personal Suggested tasks, never Agent Proposals.
-      const isAgentProposal = item.bucket === "agent" || isProposalTask(item.task);
-      const goalMatch =
-        d.action === "accept" && item.bucket === "suggested" && !isAgentProposal && options.autoFileGoals
-          ? matchGoalSection(
-              `${item.title} ${item.pending?.context ?? ""}`,
-              options.goals,
-              options.sections,
-              options.quarterlyFocusProjectId,
-              d.targetGoalId,
-            )
-          : null;
       if (d.action === "dismiss" || d.action === "later") {
         delete stagedDueDates[item.id];
         const linked = taskFocusBlockIds[item.id];
@@ -1328,19 +1376,15 @@ export function applyPlanPatch(
           delete taskFocusBlockIds[item.id];
         }
       }
-      stagedDecisions[item.id] = {
-        taskId: item.id,
-        title: item.title,
-        bucket: item.bucket,
-        action: d.action,
-        task: item.task,
-        pending: item.pending,
-        deferDate: d.action === "later" ? d.deferDate ?? options.nextWeekStart : undefined,
-        targetGoalId: goalMatch?.goalId ?? null,
-        targetGoalTitle: goalMatch?.goalTitle ?? null,
-        targetProjectId: goalMatch?.projectId ?? null,
-        targetSectionId: goalMatch?.sectionId ?? null,
-      };
+      stagedDecisions[item.id] = buildStagedDecision(item, d.action, {
+        nextWeekStart: options.nextWeekStart,
+        goals: options.goals,
+        sections: options.sections,
+        quarterlyFocusProjectId: options.quarterlyFocusProjectId,
+        autoFileGoals: options.autoFileGoals,
+        deferDate: d.deferDate,
+        targetGoalId: d.targetGoalId,
+      });
       appliedCount += 1;
     }
   }
@@ -1551,7 +1595,7 @@ export async function syncLockedWeek(params: {
       delete remainingDecisions[decision.taskId];
       continue;
     }
-    if (decision.bucket === "suggested" && decision.pending && decision.action === "accept") {
+    if (decision.bucket === "suggested" && decision.pending && !isAgentProposalItem(decision) && decision.action === "accept") {
       const pending = decision.pending;
       // Never schedule the source suggestion if creation fails.
       handledDueIds.add(decision.taskId);
@@ -1612,7 +1656,7 @@ export async function syncLockedWeek(params: {
     }
 
     try {
-      if (decision.bucket === "suggested" && decision.pending) {
+      if (decision.bucket === "suggested" && decision.pending && !isAgentProposalItem(decision)) {
         if (decision.action === "dismiss") {
           await dismissPending(decision.pending);
           handledDueIds.add(decision.taskId);
@@ -1637,7 +1681,7 @@ export async function syncLockedWeek(params: {
             detail: `Deferred to ${formatShortDate(deferDay)}`,
           });
         }
-      } else if ((decision.bucket === "agent" || isProposalTask(decision.task)) && decision.action === "accept") {
+      } else if (isAgentProposalItem(decision) && decision.action === "accept") {
         // Agent Proposal Accept strictly moves the card into the verified Agent project's Ready section.
         // Never fall back to Inbox or Goals when Agent project metadata or its Ready section is unavailable.
         if (!agentProjectId || !agentReadySectionId) {
@@ -1698,6 +1742,9 @@ export async function syncLockedWeek(params: {
       }
       delete remainingDecisions[decision.taskId];
     } catch (err) {
+      // Skip Step 2's rescheduleTask for this failed decision while keeping both the failed decision
+      // and any staged due date in remainingDecisions / remainingDueDates for retry.
+      handledDueIds.add(decision.taskId);
       failed.push({
         kind: "todoist",
         id: decision.taskId,

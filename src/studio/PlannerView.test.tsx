@@ -12,9 +12,11 @@ import {
   FOCUS_BLOCK_CALENDAR_NOTE,
   WEEKEND_LOCKED_BY_RECAP_MESSAGE,
   applyPlanPatch,
+  buildStagedDecision,
   buildTaskCatalog,
   createInitialStagedState,
   emptyBuckets,
+  isAgentProposalItem,
   resolveWeekSwitcher,
   syncLockedWeek,
   weeklyPlanThreadId,
@@ -172,6 +174,7 @@ let failTodoistOverdue: string | null;
 let mockProjects: typeof PROJECTS;
 let mockSections: typeof SECTIONS;
 let mockOverdueTasks: Task[];
+let mockSuggestedTasks: Task[];
 let mockAgentProposalTasks: Task[];
 let mockCalEvents: typeof CAL_EVENTS;
 let createdSeq: number;
@@ -227,6 +230,7 @@ beforeEach(() => {
   mockProjects = PROJECTS;
   mockSections = SECTIONS;
   mockOverdueTasks = OVERDUE_TASKS;
+  mockSuggestedTasks = SUGGESTED_TASKS;
   mockAgentProposalTasks = AGENT_PROPOSAL_TASKS;
   mockCalEvents = CAL_EVENTS;
   createdSeq = 0;
@@ -316,7 +320,7 @@ beforeEach(() => {
       if (url.includes("/projects")) return { status: 200, body: JSON.stringify({ results: mockProjects }) };
       if (url.includes("/sections")) return { status: 200, body: JSON.stringify({ results: mockSections }) };
       if (url.includes("ids=")) {
-        return { status: 200, body: JSON.stringify({ results: SUGGESTED_TASKS }) };
+        return { status: 200, body: JSON.stringify({ results: mockSuggestedTasks }) };
       }
       if (url.includes("due after:") && url.includes("due before:")) {
         return { status: 200, body: JSON.stringify({ results: SCHEDULED_BACKLOG_TASKS }) };
@@ -326,7 +330,7 @@ beforeEach(() => {
         return { status: 200, body: JSON.stringify({ results: mockAgentProposalTasks }) };
       }
       if (url.includes("@suggested") && !url.includes("!@suggested")) {
-        return { status: 200, body: JSON.stringify({ results: SUGGESTED_TASKS }) };
+        return { status: 200, body: JSON.stringify({ results: mockSuggestedTasks }) };
       }
       if (url.includes("overdue")) {
         if (failTodoistOverdue) return { status: 503, body: failTodoistOverdue };
@@ -1272,4 +1276,182 @@ describe("PlannerView", () => {
     expect(saved.plan?.status).toBe("confirmed");
     expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Week locked & synced");
   });
+
+  it("skips staged due-date Todoist writes and retains both Accept and due date for retry when Agent > Ready is unresolved", async () => {
+    const proposalTask: Task = {
+      id: "ag-due-1",
+      content: "Draft reliable rollout script",
+      priority: 3,
+      due: null,
+      labels: ["proposal"],
+      project_id: "proj-agent",
+      section_id: "sec-agent-review",
+    };
+    const item = {
+      id: proposalTask.id,
+      title: proposalTask.content,
+      bucket: "agent" as const,
+      task: proposalTask,
+      dueDay: null,
+    };
+    const decision = buildStagedDecision(item, "accept", {
+      nextWeekStart: "2026-11-23",
+      goals: [{ id: "ship-a-reliable-product", title: "Ship a reliable product" }],
+      sections: SECTIONS,
+      quarterlyFocusProjectId: "proj-qf",
+      autoFileGoals: true,
+    });
+    const cleanWeek: WeekData = { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [] } };
+    const staged = {
+      ...createInitialStagedState(cleanWeek),
+      stagedDecisions: { [proposalTask.id]: decision },
+      stagedDueDates: {
+        [proposalTask.id]: {
+          taskId: proposalTask.id,
+          title: proposalTask.content,
+          task: proposalTask,
+          day: "2026-11-18",
+          bucket: "agent" as const,
+        },
+      },
+    };
+
+    const report = await syncLockedWeek({
+      week: cleanWeek,
+      weekMtime: 7,
+      staged,
+      events: [],
+      inboxProjectId: "proj-inbox",
+      agentProjectId: null,
+      agentReadySectionId: null,
+    });
+
+    expect(syncHttpCalls).toEqual([]);
+    expect(report.status).toBe("partial");
+    expect(report.succeeded).toHaveLength(0);
+    expect(report.failed).toHaveLength(1);
+    expect(report.failed[0]?.error).toContain("Agent project's Ready section");
+    expect(report.remainingState.stagedDecisions[proposalTask.id]).toEqual(decision);
+    expect(report.remainingState.stagedDueDates[proposalTask.id]?.day).toBe("2026-11-18");
+  });
+
+  it.each(["inline", "claude"] as const)(
+    "uses identical classification and destination rules for %s Accept on dual-labeled suggested+proposal tasks and unresolved Agent Proposals",
+    async (mode) => {
+      // Case 1: task with BOTH `suggested` and `proposal` labels (bucket: "suggested" with pending) + autoFileGoals: true
+      const dualTask: Task = {
+        ...SUGGESTED_TASKS[0],
+        labels: ["suggested", "proposal"],
+      };
+      const pendingObj = {
+        id: dualTask.id,
+        content: dualTask.content,
+        priority: dualTask.priority,
+        labels: dualTask.labels ?? [],
+        meeting: "Release triage",
+        url: "https://example.com/meeting/99",
+        context: "Agreed in triage to automate the checkout smoke test.",
+        due: "thursday",
+        task: dualTask,
+      };
+      const dualItem = {
+        id: dualTask.id,
+        title: dualTask.content,
+        bucket: "suggested" as const,
+        task: dualTask,
+        pending: pendingObj,
+        dueDay: null,
+      };
+
+      expect(isAgentProposalItem(dualItem)).toBe(false);
+      const inlineDecision = buildStagedDecision(dualItem, "accept", {
+        nextWeekStart: "2026-11-23",
+        goals: [{ id: "ship-a-reliable-product", title: "Ship a reliable product" }],
+        sections: SECTIONS,
+        quarterlyFocusProjectId: "proj-qf",
+        autoFileGoals: true,
+      });
+      const patchRes = applyPlanPatch(
+        createInitialStagedState(BASE_WEEK),
+        { decisions: [{ taskId: dualTask.id, action: "accept" }] },
+        new Map([[dualTask.id, dualItem]]),
+        {
+          workHours: BASE_WEEK.workHours,
+          weekStartIso: BASE_WEEK.period.start,
+          nextWeekStart: "2026-11-23",
+          goals: [{ id: "ship-a-reliable-product", title: "Ship a reliable product" }],
+          sections: SECTIONS,
+          quarterlyFocusProjectId: "proj-qf",
+          autoFileGoals: true,
+        },
+      );
+      expect(patchRes.next.stagedDecisions[dualTask.id]).toEqual(inlineDecision);
+      expect(inlineDecision.targetSectionId).toBe("sec-reliable");
+
+      mockSuggestedTasks = [dualTask];
+      const cleanWeek: WeekData = { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [] } };
+      const first = await renderPlanner({ week: cleanWeek });
+
+      if (mode === "inline") {
+        await act(async () => void first.el.querySelector<HTMLButtonElement>('[data-bucket="suggested"]')!.click());
+        await act(async () => void first.el.querySelector<HTMLButtonElement>('[data-task-id="sug-1"] .planner-action-accept')!.click());
+      } else {
+        await requestPatch(first.el, { decisions: [{ taskId: "sug-1", action: "accept" }] });
+      }
+      await act(async () => void first.el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+      await settle();
+
+      const createdTaskReq = syncHttpCalls.find((c) => c.url.endsWith("/tasks"));
+      expect(createdTaskReq).toBeDefined();
+      expect(JSON.parse(createdTaskReq!.body ?? "{}")).toMatchObject({
+        project_id: "proj-qf",
+        section_id: "sec-reliable",
+      });
+      expect(decodeSyncCommands().some((c) => c.type === "item_close" && c.args.id === "sug-1")).toBe(true);
+
+      // Case 2: Agent Proposal with staged due date and missing Agent destination -> zero Todoist writes and both retained for retry
+      await act(async () => root?.unmount());
+      host?.remove();
+      turns = [];
+      sendCalls = [];
+      syncHttpCalls = [];
+      writeConfigCalls = [];
+      mockSuggestedTasks = SUGGESTED_TASKS;
+      mockProjects = [PROJECTS[0], PROJECTS[1]]; // omit Agent
+      mockSections = [SECTIONS[0]];
+
+      const second = await renderPlanner({ week: cleanWeek });
+      if (mode === "inline") {
+        await act(async () => void second.el.querySelector<HTMLButtonElement>('[data-bucket="agent"]')!.click());
+        // Stage due date via drag onto Tue strip, then stage inline Accept
+        const card = second.el.querySelector<HTMLElement>('[data-task-id="ag-1"]')!;
+        const tueStrip = second.el.querySelector<HTMLElement>('[data-drop-kind="day-strip"][data-day="2026-11-17"]')!;
+        const dt = makeDataTransfer();
+        await act(async () => {
+          dispatchDrag(card, "dragstart", dt);
+          dispatchDrag(tueStrip, "drop", dt);
+          dispatchDrag(card, "dragend", dt);
+        });
+        await act(async () => void second.el.querySelector<HTMLButtonElement>('[data-task-id="ag-1"] .planner-action-accept')!.click());
+      } else {
+        await requestPatch(second.el, {
+          scheduleTasks: [{ taskId: "ag-1", day: "2026-11-17" }],
+          decisions: [{ taskId: "ag-1", action: "accept" }],
+        });
+      }
+
+      await act(async () => void second.el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+      await settle();
+
+      expect(syncHttpCalls).toEqual([]);
+      expect(second.el.querySelector(".planner-sync-report")?.textContent).toContain("Agent project's Ready section");
+      // Both Accept decision and staged due date are retained for retry (visible on card & Tasks strip)
+      await act(async () => void second.el.querySelector<HTMLButtonElement>('[data-bucket="agent"]')!.click());
+      expect(second.el.querySelector('[data-task-id="ag-1"]')?.textContent).toContain("Accepted → Agent > Ready");
+      expect(second.el.querySelector('[data-task-id="ag-1"]')?.textContent).toContain("Nov 17");
+      expect(second.el.querySelector('[data-drop-kind="day-strip"][data-day="2026-11-17"]')?.textContent).toContain(
+        AGENT_PROPOSAL_TASKS[0].content,
+      );
+    },
+  );
 });
