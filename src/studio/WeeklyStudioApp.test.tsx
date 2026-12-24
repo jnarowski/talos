@@ -14,6 +14,22 @@ let assistantTurns: Array<{ message: string; lines: string[]; status: "working" 
 let writeShouldFail = false;
 let calendarDeleteCalls: Array<Record<string, unknown>> = [];
 let calendarCreateSeq = 0;
+let todoistGate: Promise<void> | null;
+let calendarGate: Promise<void> | null;
+let deleteGate: Promise<void> | null;
+let failDeleteId: string | null;
+let failSync: string | null;
+let taskCreates: string[];
+type Command = { type: string; uuid: string; args: { id: string; due?: { date: string } } };
+let commands: Command[];
+const suggestion = { id: "suggestion", content: "Review incident", priority: 1, due: null, labels: ["suggested"] };
+
+function gate() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  return { promise, release };
+}
+
 const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
   if (cmd === "read_config_file" && args?.name === "week.json") {
     if (weekResponse instanceof Error) throw weekResponse;
@@ -29,6 +45,7 @@ const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => 
   if (cmd === "calendar_events") return [];
   if (cmd === "calendar_create_event") {
     calendarCreateSeq += 1;
+    await calendarGate;
     const a = (args ?? {}) as Record<string, unknown>;
     return {
       id: `STUDIO-EK-${calendarCreateSeq}`,
@@ -41,7 +58,9 @@ const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => 
     };
   }
   if (cmd === "calendar_delete_event") {
+    await deleteGate;
     calendarDeleteCalls.push((args ?? {}) as Record<string, unknown>);
+    if (args?.eventId === failDeleteId) throw new Error("Delete failed");
     return undefined;
   }
   if (cmd === "assistant_threads") {
@@ -64,9 +83,30 @@ const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => 
     };
   }
   if (cmd === "http_request") {
-    const req = (args as { request: { url: string } }).request;
+    const req = (args as { request: { url: string; method: string; body?: string } }).request;
     const url = decodeURIComponent(req.url);
-    if (url.includes("#Inbox")) {
+    if (url.endsWith("/sync")) {
+      const batch: Command[] = JSON.parse(new URLSearchParams(req.body).get("commands")!);
+      commands.push(...batch);
+      const sync_status = Object.fromEntries(batch.map(({ uuid, args }) =>
+        [uuid, args.id === failSync ? { error: "Injected failure" } : "ok"],
+      ));
+      return { status: 200, body: JSON.stringify({ sync_status }) };
+    }
+    if (url.endsWith("/tasks") && req.method === "POST") {
+      const id = `created-${taskCreates.length + 1}`;
+      taskCreates.push(id);
+      return { status: 200, body: JSON.stringify({ ...suggestion, id, labels: [] }) };
+    }
+    await todoistGate;
+    if (url.includes("ids=") || (url.includes("@suggested") && !url.includes("!@suggested"))) {
+      return { status: 200, body: JSON.stringify({ results: [suggestion] }) };
+    }
+    if (url.includes("due after:")) {
+      const task = { id: "scheduled", content: "Backlog audit", priority: 1, due: { date: "2026-11-19" }, labels: [] };
+      return { status: 200, body: JSON.stringify({ results: [task] }) };
+    }
+    if (url.includes("#Inbox") && !url.includes("!#Inbox")) {
       return {
         status: 200,
         body: JSON.stringify({
@@ -96,6 +136,10 @@ beforeEach(() => {
   writeShouldFail = false;
   calendarDeleteCalls = [];
   calendarCreateSeq = 0;
+  todoistGate = calendarGate = deleteGate = null;
+  failDeleteId = failSync = null;
+  taskCreates = [];
+  commands = [];
 });
 
 async function renderStudio(props?: { initialTab?: "recap" | "plan"; initialWeekOffset?: 0 | 1 }) {
@@ -115,7 +159,115 @@ async function renderStudio(props?: { initialTab?: "recap" | "plan"; initialWeek
   };
 }
 
+const click = (el: HTMLElement, selector: string) =>
+  act(async () => void el.querySelector<HTMLButtonElement>(selector)!.click());
+
+async function switchTab(el: HTMLElement, label: string) {
+  const tab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label)!;
+  await act(async () => void tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+}
+
+const configWrites = () => invokeMock.mock.calls.filter(([cmd]) => cmd === "write_config_file");
+const dueCommands = () => commands.filter((c) => c.args.due).map((c) => [c.args.id, c.args.due!.date]);
+
 describe("WeeklyStudioApp", () => {
+  it("serializes sync, reload and cleanup through tab remounts and retries only failed deletes", async () => {
+    const { el, unmount } = await renderStudio({ initialTab: "plan" });
+    try {
+      const writes = gate();
+      calendarGate = writes.promise;
+      writeShouldFail = true;
+      await click(el, ".planner-lock-sync-btn");
+      expect(calendarCreateSeq).toBe(1);
+      const tryConcurrentOperations = async () => {
+        await switchTab(el, "Recap");
+        await switchTab(el, "Plan");
+        for (const selector of [".planner-lock-sync-btn", '[aria-label="Reload"]']) {
+          expect(el.querySelector<HTMLButtonElement>(selector)!.disabled).toBe(true);
+          await click(el, selector);
+        }
+      };
+      await tryConcurrentOperations();
+      await act(async () => writes.release());
+      expect(calendarCreateSeq).toBe(2);
+      expect(configWrites()).toHaveLength(1);
+      expect(el.textContent).toContain("week.json changed on disk");
+
+      const deletes = gate();
+      deleteGate = deletes.promise;
+      failDeleteId = "STUDIO-EK-2";
+      await click(el, ".planner-undo-calendar-btn");
+      await tryConcurrentOperations();
+      expect(el.querySelector<HTMLButtonElement>(".planner-undo-calendar-btn")!.disabled).toBe(true);
+      await act(async () => deletes.release());
+      expect(el.textContent).toContain("Delete failed");
+      failDeleteId = null;
+      await click(el, ".planner-undo-calendar-btn");
+      expect(calendarDeleteCalls.map((c) => c.eventId)).toEqual(["STUDIO-EK-1", "STUDIO-EK-2", "STUDIO-EK-2"]);
+      expect(configWrites()).toHaveLength(1);
+    } finally {
+      unmount();
+    }
+  });
+
+  it("keeps cleanup separate when a reloaded proposal reuses a block ID at another time", async () => {
+    const { el, unmount } = await renderStudio({ initialTab: "plan" });
+    try {
+      writeShouldFail = true;
+      await click(el, ".planner-lock-sync-btn");
+      const revised = structuredClone(weekFixture);
+      revised.plan.focusBlocks[0].start = "09:30";
+      weekResponse = { content: JSON.stringify(revised), mtime: 2 };
+      await click(el, '[aria-label="Reload"]');
+      writeShouldFail = false;
+      await click(el, ".planner-lock-sync-btn");
+      expect(calendarCreateSeq).toBe(3);
+      const saved = JSON.parse(String(configWrites()[1][1]?.content)) as typeof weekFixture;
+      expect(saved.plan.focusBlocks.map((b) => b.calendarEventId)).toEqual(["STUDIO-EK-3", "STUDIO-EK-2"]);
+      await click(el, ".planner-undo-calendar-btn");
+      expect(calendarDeleteCalls).toEqual([{ eventId: "STUDIO-EK-1" }]);
+      await click(el, ".planner-lock-sync-btn");
+      expect(calendarCreateSeq).toBe(3);
+    } finally {
+      unmount();
+    }
+  });
+
+  it.each(["suggestion", "created-1"])("retries %s independently after creation, reload, restaging and a tab switch", async (retryId) => {
+    const { el, unmount } = await renderStudio({ initialTab: "plan" });
+    try {
+      const accept = async () => {
+        await click(el, '[data-bucket="suggested"]');
+        await click(el, ".planner-action-accept");
+      };
+      failSync = "suggestion";
+      await accept();
+      await click(el, ".planner-lock-sync-btn");
+      expect(taskCreates).toEqual(["created-1"]);
+      expect(el.textContent).toContain("closing suggestion failed");
+      await click(el, '[aria-label="Reload"]');
+      await accept();
+      await click(el, ".planner-action-schedule");
+      await click(el, ".planner-schedule-confirm");
+      await switchTab(el, "Recap");
+      await switchTab(el, "Plan");
+      failSync = retryId;
+      await click(el, ".planner-lock-sync-btn");
+      expect(configWrites()).toHaveLength(0);
+      expect(dueCommands()).toEqual([["created-1", "2026-11-16"]]);
+      failSync = null;
+      await click(el, '[aria-label="Reload"]');
+      await click(el, ".planner-lock-sync-btn");
+      expect(taskCreates).toEqual(["created-1"]);
+      expect(commands.filter((c) => c.type === "item_close")).toHaveLength(retryId === "suggestion" ? 3 : 2);
+      expect(dueCommands()).toEqual(Array(retryId === "created-1" ? 2 : 1).fill(["created-1", "2026-11-16"]));
+      expect(configWrites()).toHaveLength(1);
+      expect(calendarCreateSeq).toBe(2);
+    } finally {
+      unmount();
+    }
+  });
+
   it("loads week.json, renders Recap summary, and switches to Plan tab", async () => {
     const { el, unmount } = await renderStudio();
     try {
@@ -367,6 +519,7 @@ describe("WeeklyStudioApp", () => {
         "```talos-plan-patch",
         JSON.stringify({
           summary: "Added Tue 09:00–10:00 block",
+          scheduleTasks: [{ taskId: "scheduled", day: "2026-11-20" }],
           addFocusBlocks: [{ id: "fb-while-away", title: "Focus: While on Recap", date: "2026-11-17", start: "09:00", end: "10:00" }],
         }),
         "```",
@@ -376,6 +529,8 @@ describe("WeeklyStudioApp", () => {
       );
       assistantTurns[0].status = "replied";
 
+      const catalog = gate();
+      todoistGate = catalog.promise;
       // Switch back to Plan -> BOTH staged Studio inbox task AND Claude's while-away block are present!
       const planTab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
         b.textContent?.includes("Plan"),
@@ -383,8 +538,10 @@ describe("WeeklyStudioApp", () => {
       await act(async () => {
         planTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       });
-      await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
-
+      expect(el.textContent).toContain("Loading Todoist tasks");
+      expect(el.textContent).not.toContain("Unknown task ID");
+      await act(async () => catalog.release());
+      expect(el.querySelector('[data-drop-kind="day-strip"][data-day="2026-11-20"]')?.textContent).toContain("Backlog audit");
       expect(el.querySelector('[data-day-column="2026-11-16"]')?.textContent).toContain("Studio inbox task");
       expect(el.querySelector('[data-day-column="2026-11-17"]')?.textContent).toContain("Focus: While on Recap");
       expect(el.querySelector(".planner-whisper-practice")?.textContent).toContain("Saved from Recap without wiping Plan");
@@ -394,15 +551,25 @@ describe("WeeklyStudioApp", () => {
       await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
       await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
 
+      expect(configWrites()).toHaveLength(2); // Recap save, then the actual failed Plan write
+      expect(el.textContent).toContain("week.json changed on disk since load");
+      expect(calendarCreateSeq).toBe(4);
+      expect(dueCommands()).toEqual([["in-studio-1", "2026-11-16"], ["scheduled", "2026-11-20"]]);
+      writeShouldFail = false;
       const reloadBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')!;
       await act(async () => void reloadBtn.click());
       await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
 
+      await click(el, ".planner-lock-sync-btn");
+      expect(el.textContent).toContain("Week locked & synced");
+      expect(calendarCreateSeq).toBe(4);
+      const saved = JSON.parse(String(configWrites()[2][1]?.content)) as typeof weekFixture;
+      expect(saved.plan.focusBlocks.map((block) => block.calendarEventId)).toEqual(["STUDIO-EK-1", "STUDIO-EK-2"]);
       const undoBtn = el.querySelector<HTMLButtonElement>(".planner-undo-calendar-btn");
       expect(undoBtn).not.toBeNull();
       await act(async () => void undoBtn!.click());
       await act(async () => void (await new Promise((r) => setTimeout(r, 60))));
-      expect(calendarDeleteCalls.length).toBeGreaterThanOrEqual(1);
+      expect(calendarDeleteCalls).toEqual([{ eventId: "STUDIO-EK-3" }, { eventId: "STUDIO-EK-4" }]);
     } finally {
       unmount();
     }

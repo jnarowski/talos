@@ -43,7 +43,8 @@ type Props = ThreadSubject & {
   processedReplyIds?: Set<string>;
   /** Optional parent-owned set of thread IDs whose initial historical turns have been seeded. */
   seededThreads?: Set<string>;
-  onAssistantReply?: (message: AssistantMessage) => void;
+  /** Return false to defer delivery until the handler is ready. Preserve reply order. */
+  onAssistantReply?: (message: AssistantMessage) => void | false;
   renderReplyText?: (text: string, messageId: string) => string;
   quickPrompt?: { id: number; text: string } | null;
   onQuickPromptConsumed?: () => void;
@@ -165,10 +166,8 @@ function Chat({
       if (m.role === "assistant") processedReplyIds.add(m.id);
     }
   }
-  const onAssistantReplyRef = useRef(onAssistantReply);
-  onAssistantReplyRef.current = onAssistantReply;
   useEffect(() => {
-    if (working || !onAssistantReplyRef.current) return;
+    if (working || !onAssistantReply) return;
     const seen = processedReplyIds ?? localSeenRepliesRef.current;
     for (const m of messages) {
       if (m.role !== "assistant" || seen.has(m.id)) continue;
@@ -176,10 +175,10 @@ function Chat({
         seen.add(m.id);
         continue;
       }
+      if (onAssistantReply(m) === false) break;
       seen.add(m.id);
-      onAssistantReplyRef.current(m);
     }
-  }, [messages, working, processedReplyIds]);
+  }, [messages, working, processedReplyIds, onAssistantReply]);
 
   // Allow parent quick-prompt chips to submit cleanly through the same transport, and consume
   // them immediately so remounts or New chat never replay an old prompt.

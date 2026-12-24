@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readConfigFile } from "../widgets/configFiles";
 import { parseFocus, type YearGoal } from "../widgets/quarterlyFocus";
 import { parseWeek, type WeekData } from "../widgets/week";
+import { useStudioOperations } from "./useStudioOperations";
 import PlannerView from "./PlannerView";
 import RecapView from "./RecapView";
 import {
@@ -14,6 +15,8 @@ import {
   type ReplyPatchOutcome,
   type StagedPlanState,
   createInitialStagedState,
+  reconcileCreatedBlocks,
+  outstandingCalendarEntries,
 } from "./plannerUtils";
 import {
   makeInitialDirectionDraft,
@@ -77,7 +80,10 @@ export default function WeeklyStudioApp({
   const seededThreadsRef = useRef<Set<string>>(new Set());
   const [replyPatchOutcomes, setReplyPatchOutcomes] = useState<Record<string, ReplyPatchOutcome>>({});
 
-  const load = useCallback(async () => {
+  const operations = useStudioOperations();
+  const { begin, finish } = operations;
+  const load = useCallback(async (ledger: CreatedBlockRef[] = []) => {
+    if (!begin("reload")) return;
     setState({ kind: "loading" });
     try {
       const [weekFile, focusFile] = await Promise.all([
@@ -104,14 +110,12 @@ export default function WeeklyStudioApp({
 
       if (!weekFile) {
         setDirectionDraft(null);
-        setStagedPlan(null);
         setState({ kind: "empty" });
         return;
       }
       const parsed = parseWeek(weekFile.content);
       if (!parsed) {
         setDirectionDraft(null);
-        setStagedPlan(null);
         setState({
           kind: "error",
           message: "week.json could not be parsed (expected version 1 with period and updatedAt).",
@@ -119,14 +123,25 @@ export default function WeeklyStudioApp({
         return;
       }
       setDirectionDraft(makeInitialDirectionDraft(parsed));
-      setStagedPlan(createInitialStagedState(parsed));
+      const initial = createInitialStagedState(parsed);
+      setCreatedCalendarLedger(outstandingCalendarEntries(ledger, initial.focusBlocks));
+      setStagedPlan((prev) => ({
+        ...initial,
+        focusBlocks: reconcileCreatedBlocks(initial.focusBlocks, ledger),
+        suggestionReceipts: prev?.suggestionReceipts ?? {},
+        // A failed follow-up date write belongs to the already-created task.
+        stagedDueDates: Object.fromEntries(
+          Object.entries(prev?.stagedDueDates ?? {}).filter(([id]) => prev?.suggestionReceipts[id]),
+        ),
+      }));
       setState({ kind: "ready", week: parsed, mtime: weekFile.mtime });
     } catch (err) {
       setDirectionDraft(null);
-      setStagedPlan(null);
       setState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      finish();
     }
-  }, []);
+  }, [begin, finish]);
 
   const closeStudio = useCallback(() => {
     void invoke("close_weekly_studio").catch(() => {});
@@ -188,10 +203,9 @@ export default function WeeklyStudioApp({
     setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
   }, []);
 
-  /** Plan Lock & Sync confirmation: syncs focusBlocks to confirmed week.json and clears undo ledger. */
+  /** Plan Lock & Sync confirmation: syncs focusBlocks to confirmed week.json. */
   const handlePlanSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
     setDirectionDraft(makeInitialDirectionDraft(nextWeek));
-    setCreatedCalendarLedger([]);
     setStagedPlan((prev) =>
       prev
         ? { ...prev, focusBlocks: (nextWeek.plan?.focusBlocks ?? []).map((b) => ({ ...b })) }
@@ -259,7 +273,8 @@ export default function WeeklyStudioApp({
               variant="ghost"
               size="icon-sm"
               className={ghostButton}
-              onClick={() => void load()}
+              disabled={operations.active !== null}
+              onClick={() => void load(createdCalendarLedger)}
               title="Reload week.json"
               aria-label="Reload"
             >
@@ -314,6 +329,7 @@ export default function WeeklyStudioApp({
           <>
             <TabsContent value="recap" className="mt-0 min-h-0 flex-1 overflow-hidden">
               <RecapView
+                operations={operations}
                 week={week}
                 yearGoals={focusContext.yearGoals}
                 yearLabel={focusContext.yearLabel}
@@ -328,6 +344,7 @@ export default function WeeklyStudioApp({
 
             <TabsContent value="plan" className="mt-0 min-h-0 flex-1 overflow-hidden">
               <PlannerView
+                operations={operations}
                 week={week}
                 weekMtime={weekMtime}
                 directionDraft={directionDraft}

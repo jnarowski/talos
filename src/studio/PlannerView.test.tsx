@@ -161,6 +161,7 @@ let mockProjects: typeof PROJECTS;
 let mockSections: typeof SECTIONS;
 let mockCalEvents: typeof CAL_EVENTS;
 let createdSeq: number;
+let sourceGate: Promise<void> | null;
 
 function makeDataTransfer() {
   const store = new Map<string, string>();
@@ -212,10 +213,12 @@ beforeEach(() => {
   mockSections = SECTIONS;
   mockCalEvents = CAL_EVENTS;
   createdSeq = 0;
+  sourceGate = null;
 
   vi.mocked(invoke).mockReset().mockImplementation(async (cmd, args) => {
     const a = (args ?? {}) as Record<string, any>;
     if (cmd === "calendar_events") {
+      await sourceGate;
       if (failCalendarFetch) throw new Error(failCalendarFetch);
       return mockCalEvents;
     }
@@ -291,6 +294,7 @@ beforeEach(() => {
         }
         return { status: 200, body: "{}" };
       }
+      await sourceGate;
       if (url.includes("/projects")) return { status: 200, body: JSON.stringify({ results: mockProjects }) };
       if (url.includes("/sections")) return { status: 200, body: JSON.stringify({ results: mockSections }) };
       if (url.includes("ids=")) {
@@ -355,7 +359,118 @@ async function renderPlanner(overrides: Partial<PlannerViewProps> = {}) {
   return { el: host, onOpenRecap, onWeekSaved };
 }
 
+async function requestPatch(el: HTMLElement, patch: object) {
+  await act(async () => void el.querySelector<HTMLButtonElement>(".planner-starter-prompt")!.click());
+  const text = ["Plan", "```talos-plan-patch", JSON.stringify(patch), "```"].join("\n");
+  turns[0].lines.push(JSON.stringify({
+    type: "assistant", message: { id: "patch", content: [{ type: "text", text }] },
+  }));
+  turns[0].status = "replied";
+  await settle(400);
+}
+
 describe("PlannerView", () => {
+  it("warns Claude while Calendar and Todoist are loading", async () => {
+    let release!: () => void;
+    sourceGate = new Promise((resolve) => { release = resolve; });
+    const { el } = await renderPlanner();
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-starter-prompt")!.click());
+    expect(sendCalls[0].context).toContain("CALENDAR LOADING");
+    expect(sendCalls[0].context).toContain("TODOIST LOADING");
+    expect(sendCalls[0].context).not.toContain("no calendar meetings");
+    await act(async () => release());
+  });
+
+  it("sends scheduled-only tasks to Claude and supersedes Later with exact due dates", async () => {
+    const { el } = await renderPlanner();
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-action-later")!.click());
+    await requestPatch(el, {
+      scheduleTasks: [{ taskId: "ov-1", day: "2026-11-20" }, { taskId: "bl-scheduled-1", day: "2026-11-17" }],
+    });
+    expect(String(sendCalls[0].context).match(/\[bl-scheduled-1\]/g)).toHaveLength(1);
+    expect(el.querySelector('[data-drop-kind="day-strip"][data-day="2026-11-20"]')?.textContent).toContain(OVERDUE_TASKS[0].content);
+    expect(el.querySelector('[data-drop-kind="day-strip"][data-day="2026-11-17"]')?.textContent).toContain(SCHEDULED_BACKLOG_TASKS[0].content);
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    expect(decodeSyncCommands().map(({ args }) => [args.id, args.due.date])).toEqual([
+      ["ov-1", "2026-11-20"], ["bl-scheduled-1", "2026-11-17"],
+    ]);
+  });
+
+  it("rejects invisible adds and updates while allowing blocks inside the configured grid", async () => {
+    const { el } = await renderPlanner({ week: { ...BASE_WEEK, workHours: { start: 8, end: 16 } } });
+    await requestPatch(el, {
+      updateFocusBlocks: [
+        { id: "fb-mon-1", start: "02:00", end: "03:00" },
+        { id: "fb-wed-1", date: "2026-11-22" },
+      ],
+      addFocusBlocks: [
+        { title: "Late", date: "2026-11-16", start: "15:30", end: "16:01" },
+        { title: "Saturday", date: "2026-11-28", start: "09:00", end: "10:00" },
+        { title: "Early", date: "2026-11-19", start: "08:00", end: "09:00" },
+      ],
+    });
+    expect(el.querySelector(".planner-patch-rejected")?.textContent).toContain("outside visible work days or hours");
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    expect(createCalCalls.map((c) => c.startMs)).toEqual([at(16, 9), at(18, 10), at(19, 8)]);
+  });
+
+  it("never files explicit Claude goals into another project's section, even when it has the right name", async () => {
+    mockProjects = [PROJECTS[0]];
+    mockSections = [{ ...SECTIONS[0], project_id: "shared-project" }];
+    const { el } = await renderPlanner();
+    await requestPatch(el, { decisions: [{ taskId: "ag-1", action: "accept", targetGoalId: "ship-a-reliable-product" }] });
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    expect(decodeSyncCommands().map((cmd) => cmd.args)).toEqual([{ id: "ag-1", project_id: "proj-inbox" }]);
+  });
+
+  it("reuses the confirmed placement when the same task is dropped onto it again", async () => {
+    const { el } = await renderPlanner({ week: { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [] } } });
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="inbox"]')!.click());
+    for (let i = 0; i < 2; i++) {
+      const task = el.querySelector('[data-task-id="in-1"]')!;
+      const slot = el.querySelector('[data-drop-kind="time-slot"][data-day="2026-11-16"][data-start="13:00"]')!;
+      const dt = makeDataTransfer();
+      await act(async () => {
+        dispatchDrag(task, "dragstart", dt);
+        dispatchDrag(slot, "drop", dt);
+        dispatchDrag(task, "dragend", dt);
+      });
+      await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    }
+    expect(createCalCalls).toHaveLength(1);
+    expect(writeConfigCalls).toHaveLength(2);
+    for (const write of writeConfigCalls) {
+      const blocks = parseWeek(String(write.content))!.plan!.focusBlocks;
+      expect(blocks.map((b) => [b.id, b.calendarEventId])).toEqual([["fb-stage-in-1-2026-11-16-1300", "EK-CREATED-1"]]);
+    }
+  });
+
+  it("rejects duplicate block IDs before writing to Todoist, Calendar or disk", async () => {
+    const [one, two] = BASE_WEEK.plan!.focusBlocks;
+    const { el } = await renderPlanner({
+      week: { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [one, { ...two, id: one.id }] } },
+    });
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-action-later")!.click());
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    expect(el.textContent).toContain("Duplicate focus block IDs");
+    expect([...createCalCalls, ...syncHttpCalls, ...writeConfigCalls]).toEqual([]);
+  });
+
+  it("keeps same-title, same-time meetings visible without a matching event ID", async () => {
+    const [proposal, synced] = BASE_WEEK.plan!.focusBlocks;
+    mockCalEvents = [
+      { ...CAL_EVENTS[0], id: "other", title: proposal.title, start: at(16, 9), end: at(16, 10, 30) },
+      { ...CAL_EVENTS[0], id: "event@local", title: synced.title, start: at(18, 10), end: at(18, 11, 30) },
+      { ...CAL_EVENTS[0], id: "event" },
+    ];
+    const { el } = await renderPlanner({
+      week: { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [proposal, { ...synced, calendarEventId: "event" }] } },
+    });
+    expect(el.querySelector('[data-event-id="other"]')).not.toBeNull();
+    expect(el.querySelector('[data-event-id="event@local"]')).not.toBeNull();
+    expect(el.querySelector('[data-event-id="event"]')).toBeNull();
+  });
+
   it("renders 3-column layout, switches This Week <-> Next Week, shows 2-week scheduled tasks, and links whisper to Recap", async () => {
     const { el, onOpenRecap } = await renderPlanner();
 
@@ -715,8 +830,8 @@ describe("PlannerView", () => {
     // 2. Agent Proposal Accept with no resolvable project/section fails explicitly (never silent success)
     await act(async () => root?.unmount());
     host?.remove();
-    mockProjects = [];
-    mockSections = [];
+    mockProjects = [{ id: "shared", name: "Inbox", is_inbox_project: false }];
+    mockSections = [{ ...SECTIONS[0], project_id: "shared" }];
     syncHttpCalls = [];
     const second = await renderPlanner({
       week: { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [] } },
@@ -727,6 +842,7 @@ describe("PlannerView", () => {
     await settle();
 
     expect(second.el.querySelector(".planner-sync-report")?.textContent).toContain("No destination Todoist project or section");
+    expect(decodeSyncCommands()).toEqual([]);
     expect(writeConfigCalls).toHaveLength(1); // Only the first test's write succeeded
   });
 

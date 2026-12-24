@@ -40,6 +40,7 @@ import {
   validateDirectionDraft,
   type DirectionDraftState,
 } from "./recapUtils";
+import type { StudioOperations } from "./useStudioOperations";
 
 const CHAPTERS = [
   { id: "beat-the-week", num: "1", label: "The Week" },
@@ -511,6 +512,7 @@ export type RecapViewProps = {
   yearGoals?: YearGoal[];
   yearLabel?: string | null;
   weekMtime?: number;
+  operations?: StudioOperations;
   onWeekSaved?: (nextWeek: WeekData, nextMtime: number) => void;
   personalHidden?: boolean;
   onPersonalHiddenChange?: (hidden: boolean) => void;
@@ -523,6 +525,7 @@ export default function RecapView({
   yearGoals = [],
   yearLabel,
   weekMtime,
+  operations,
   onWeekSaved,
   personalHidden: controlledPersonalHidden,
   onPersonalHiddenChange,
@@ -641,6 +644,7 @@ export default function RecapView({
       return;
     }
 
+    if (operations && !operations.begin("direction")) return;
     setValidationError(null);
     setSaving(true);
     setSaveError(null);
@@ -660,6 +664,7 @@ export default function RecapView({
           : `Could not save week.json: ${msg}`,
       );
     } finally {
+      operations?.finish();
       setSaving(false);
     }
   };
@@ -1363,7 +1368,7 @@ export default function RecapView({
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={saving || !dirty}
+                  disabled={saving || Boolean(operations?.active) || !dirty}
                   className="recap-save-direction cursor-pointer border-0 bg-[#c9a45c] px-4 text-[#111110] hover:bg-[#d5b36d] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {saving ? "Saving…" : "Save direction"}

@@ -104,13 +104,11 @@ export type StagedDecision = {
   targetGoalTitle?: string | null;
   targetProjectId?: string | null;
   targetSectionId?: string | null;
-  /** Recorded immediately via `approvePending`'s `onCreated` callback so retries never duplicate the task. */
-  createdTaskId?: string;
-  /** True when the task's staged due date was already applied during task creation. */
-  dueAppliedOnCreate?: boolean;
 };
 
 export type StagedPlanState = {
+  /** External writes survive decision edits, Undo and reloading the disk draft. */
+  suggestionReceipts: Record<string, { createdTaskId: string; unresolved: PendingTask | null }>;
   focusBlocks: WeekFocusBlock[];
   stagedDueDates: Record<string, StagedDueDate>;
   stagedDecisions: Record<string, StagedDecision>;
@@ -179,6 +177,8 @@ export type SyncItemResult = {
 };
 
 export type CreatedBlockRef = {
+  placement: Pick<WeekFocusBlock, "date" | "start" | "end" | "calendarId">;
+  calendarId: WeekFocusBlock["calendarId"];
   blockId: string;
   title: string;
   calendarEventId: string;
@@ -259,10 +259,29 @@ export function emptyBuckets(): Record<TaskBucket, BucketTask[]> {
 export function createInitialStagedState(week: WeekData): StagedPlanState {
   return {
     focusBlocks: (week.plan?.focusBlocks ?? []).map((b) => ({ ...b })),
+    suggestionReceipts: {},
     stagedDueDates: {},
     stagedDecisions: {},
     taskFocusBlockIds: {},
   };
+}
+
+/** Only adopt a receipt for the same proposal, never a reused ID at a different time. */
+export function reconcileCreatedBlocks(blocks: WeekFocusBlock[], ledger: CreatedBlockRef[]): WeekFocusBlock[] {
+  return blocks.map((block) => {
+    if (block.calendarEventId) return block;
+    const match = ledger.find(({ blockId, title, placement }) =>
+      blockId === block.id && title === block.title && placement.date === block.date &&
+      placement.start === block.start && placement.end === block.end &&
+      (placement.calendarId ?? null) === (block.calendarId ?? null),
+    );
+    return match ? { ...block, calendarEventId: match.calendarEventId, calendarId: match.calendarId } : block;
+  });
+}
+
+export function outstandingCalendarEntries(ledger: CreatedBlockRef[], saved: WeekFocusBlock[]): CreatedBlockRef[] {
+  const persisted = new Set(saved.map((b) => b.calendarEventId));
+  return ledger.filter((entry) => !persisted.has(entry.calendarEventId));
 }
 
 /** Merge newly created Calendar event refs into a cumulative undo ledger (deduped by calendarEventId). */
@@ -401,30 +420,12 @@ export function filterPlanFeeds(feeds: WeekFeed[] | undefined): WeekFeed[] {
   });
 }
 
-/**
- * Returns true if an EventKit event mirrors a tracked Focus Block — either by matching
- * `calendarEventId` (stripping EventKit's `@<startMs>` occurrence suffix) or by matching
- * the exact local date, start/end time, and title.
- */
+/** EventKit appends an occurrence timestamp to the raw event identifier. */
 export function eventMirrorsFocusBlock(ev: CalEvent, focusBlocks: WeekFocusBlock[]): boolean {
-  const baseEventId = ev.id.includes("@") ? ev.id.slice(0, ev.id.indexOf("@")) : ev.id;
-  const evDay = eventLocalDay(ev.start);
-  const evStart = minutesToTime(eventLocalMinutes(ev.start));
-  const evEnd = minutesToTime(eventLocalMinutes(ev.end));
-  const evTitle = ev.title.trim().toLowerCase();
-
-  for (const fb of focusBlocks) {
-    if (fb.calendarEventId) {
-      const savedId = fb.calendarEventId.trim();
-      if (savedId && (savedId === ev.id || savedId === baseEventId)) {
-        return true;
-      }
-    }
-    if (!ev.allDay && fb.date === evDay && fb.start === evStart && fb.end === evEnd && fb.title.trim().toLowerCase() === evTitle) {
-      return true;
-    }
-  }
-  return false;
+  const rawId = ev.id.replace(/@\d+$/, "");
+  return focusBlocks.some(({ calendarEventId }) =>
+    Boolean(calendarEventId) && (calendarEventId === ev.id || calendarEventId === rawId),
+  );
 }
 
 /** Excludes EventKit events that mirror tracked Focus Blocks so they aren't double-counted or double-rendered. */
@@ -495,7 +496,7 @@ function significantTokens(text: string): string[] {
 export type GoalFilingMatch = {
   goalId: string;
   goalTitle: string;
-  projectId: string | null;
+  projectId: string;
   sectionId: string | null;
 };
 
@@ -508,19 +509,20 @@ export function matchGoalSection(
   goals: Array<{ id: string; title: string }>,
   sections: TodoistSection[],
   quarterlyFocusProjectId: string | null,
+  explicitGoalId?: string | null,
 ): GoalFilingMatch | null {
-  const haystack = new Set(significantTokens(text));
-  if (haystack.size === 0) return null;
-
-  let bestGoal: { id: string; title: string; score: number } | null = null;
-  for (const goal of goals) {
-    const tokens = significantTokens(`${goal.title} ${goal.id.replace(/-/g, " ")}`);
-    let score = 0;
-    for (const token of tokens) {
-      if (haystack.has(token)) score += 1;
-    }
-    if (score > 0 && (!bestGoal || score > bestGoal.score)) {
-      bestGoal = { id: goal.id, title: goal.title, score };
+  if (!quarterlyFocusProjectId) return null;
+  let bestGoal = goals.find((goal) => goal.id === explicitGoalId);
+  if (!bestGoal) {
+    const haystack = new Set(significantTokens(text));
+    let bestScore = 0;
+    for (const goal of goals) {
+      const tokens = significantTokens(`${goal.title} ${goal.id.replace(/-/g, " ")}`);
+      const score = tokens.filter((token) => haystack.has(token)).length;
+      if (score > bestScore) {
+        bestGoal = goal;
+        bestScore = score;
+      }
     }
   }
   if (!bestGoal) return null;
@@ -528,14 +530,14 @@ export function matchGoalSection(
   const targetName = bestGoal.title.trim().toLowerCase();
   const matchedSection = sections.find(
     (s) =>
-      (!quarterlyFocusProjectId || s.project_id === quarterlyFocusProjectId) &&
+      s.project_id === quarterlyFocusProjectId &&
       s.name.trim().toLowerCase() === targetName,
   );
 
   return {
     goalId: bestGoal.id,
     goalTitle: bestGoal.title,
-    projectId: matchedSection?.project_id ?? quarterlyFocusProjectId,
+    projectId: quarterlyFocusProjectId,
     sectionId: matchedSection?.id ?? null,
   };
 }
@@ -628,6 +630,31 @@ const toBucketTask = (
   dueDay: t.due?.date ? t.due.date.slice(0, 10) : null,
 });
 
+/** The separate date-range query also covers tasks that have left the undated Backlog. */
+function planningTaskGroups(workspace: TodoistWorkspace) {
+  const seen = new Set<string>();
+  const firstOccurrence = ({ id }: { id: string }) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  };
+  const groups = TASK_BUCKETS.map(({ id, label }) => ({
+    label,
+    items: workspace.buckets[id].filter(firstOccurrence),
+  }));
+  const sections = new Map(workspace.sections.map((section) => [section.id, section]));
+  groups.push({
+    label: "Other scheduled tasks",
+    items: workspace.scheduledTasks.filter(firstOccurrence).map((task) => toBucketTask(task, "backlog", sections)),
+  });
+  return groups;
+}
+
+export function buildTaskCatalog(workspace: TodoistWorkspace): Map<string, BucketTask> {
+  const items = planningTaskGroups(workspace).flatMap((group) => group.items);
+  return new Map(items.map((item) => [item.id, item]));
+}
+
 /**
  * Loads all 6 distinct Todoist planning buckets + 2-week scheduled tasks + project/section metadata.
  * Keeps `Suggested` (personal suggestions via `pendingTasks.ts`) and `Agent Proposals`
@@ -674,8 +701,9 @@ export async function loadTodoistBuckets(weekStartIso: string): Promise<TodoistW
     safe("Scheduled (2 weeks)", () => fetchTasks(scheduledQuery), [] as Task[]),
   ]);
 
-  const quarterlyFocusProject = projects.find((p) => p.name.trim().toLowerCase() === "quarterly focus");
-  const inboxProject = projects.find((p) => p.is_inbox_project || p.name.trim().toLowerCase() === "inbox");
+  const focusProjects = projects.filter((p) => p.name.trim().toLowerCase() === "quarterly focus");
+  const quarterlyFocusProject = focusProjects.length === 1 ? focusProjects[0] : null;
+  const inboxProject = projects.find((p) => p.is_inbox_project === true);
   const agentProject = projects.find((p) => p.name.trim().toLowerCase() === "agent");
   const sectionsById = new Map(sections.map((s) => [s.id, s]));
 
@@ -742,6 +770,8 @@ export function buildPlanningContext(params: {
   workspace: TodoistWorkspace;
   events: CalEvent[];
   staged: StagedPlanState;
+  loadingCalendar?: boolean;
+  loadingTasks?: boolean;
   calendarError?: string | null;
   todoistErrors?: string[];
 }): string {
@@ -776,8 +806,10 @@ export function buildPlanningContext(params: {
     `Work hours: ${workHours.start}:00-${workHours.end}:00 (${includeWeekend ? "Mon-Sun" : "Mon-Fri"})`,
   );
 
-  if (calendarError || todoistErrors.length > 0) {
+  if (params.loadingCalendar || params.loadingTasks || calendarError || todoistErrors.length > 0) {
     lines.push("\n## Data Availability Warnings");
+    if (params.loadingCalendar) lines.push("- CALENDAR LOADING. Availability is unknown until meetings load.");
+    if (params.loadingTasks) lines.push("- TODOIST LOADING. The task catalog is incomplete.");
     if (calendarError) {
       lines.push(
         `- CALENDAR UNAVAILABLE: ${calendarError}. Do NOT assume slots are free; ask before placing focus blocks over potentially unknown meetings.`,
@@ -818,11 +850,10 @@ export function buildPlanningContext(params: {
   }
 
   lines.push("\n## Todoist Buckets (keep Suggested and Agent Proposals distinct)");
-  for (const meta of TASK_BUCKETS) {
-    const items = workspace.buckets[meta.id];
-    lines.push(`### ${meta.label} (${items.length})`);
+  for (const { label, items } of planningTaskGroups(workspace)) {
+    lines.push(`### ${label} (${items.length})`);
     if (items.length === 0) {
-      lines.push("- (empty)");
+      lines.push(params.loadingTasks ? "- (loading)" : "- (empty)");
       continue;
     }
     const shown = items.slice(0, CONTEXT_TASK_CAP);
@@ -835,13 +866,15 @@ export function buildPlanningContext(params: {
       lines.push(`- [${item.id}] ${item.title} · ${dueStr}${extra}${decStr}`);
     }
     if (items.length > shown.length) {
-      lines.push(`- [truncated: showing ${shown.length} of ${items.length} ${meta.label} tasks]`);
+      lines.push(`- [truncated: showing ${shown.length} of ${items.length} ${label} tasks]`);
     }
   }
 
   lines.push("\n## 2-Week Calendar Meetings");
   const meetingEvents = filterNonFocusEvents(events, staged.focusBlocks).sort((a, b) => a.start - b.start);
-  if (calendarError) {
+  if (params.loadingCalendar) {
+    lines.push("- (loading)");
+  } else if (calendarError) {
     lines.push(`- (unavailable: ${calendarError})`);
   } else if (meetingEvents.length === 0) {
     lines.push("- (no calendar meetings in this 2-week range)");
@@ -1011,6 +1044,23 @@ export function formatAssistantReplyText(replyText: string, outcome?: ReplyPatch
     .trim();
 }
 
+/** Apply the same date/decision transition from drag, the picker and Claude. */
+export function scheduleTaskDate(
+  state: Pick<StagedPlanState, "stagedDueDates" | "stagedDecisions">,
+  item: BucketTask,
+  day: string,
+) {
+  const stagedDecisions = { ...state.stagedDecisions };
+  if (stagedDecisions[item.id]?.action !== "accept") delete stagedDecisions[item.id];
+  return {
+    stagedDecisions,
+    stagedDueDates: {
+      ...state.stagedDueDates,
+      [item.id]: { taskId: item.id, title: item.title, task: item.task, day, bucket: item.bucket },
+    },
+  };
+}
+
 /**
  * Purely validates and applies a parsed `PlanPatch` onto staged UI state without mutating
  * external Todoist/Calendar. Rejects modifications to already-synced blocks, dates outside
@@ -1021,6 +1071,7 @@ export function applyPlanPatch(
   patch: PlanPatch,
   catalog: Map<string, BucketTask>,
   options: {
+    workHours?: WorkHours;
     weekStartIso: string;
     nextWeekStart: string;
     goals: Array<{ id: string; title: string }>;
@@ -1030,9 +1081,15 @@ export function applyPlanPatch(
   },
 ): { next: StagedPlanState; appliedCount: number; summary: string; rejected: string[] } {
   const allowedDates = allowedPlanningDates(options.weekStartIso);
+  const { start, end, includeWeekend } = resolveWorkHours(options.workHours);
+  const gridDays = new Set(([0, 1] as const).flatMap((offset) =>
+    getWeekDays(options.weekStartIso, offset, includeWeekend).map((day) => day.iso),
+  ));
+  const onGrid = (date: string, from: string, to: string) =>
+    gridDays.has(date) && parseTimeMinutes(from) >= start * 60 && parseTimeMinutes(to) <= end * 60;
   let focusBlocks = state.focusBlocks.map((b) => ({ ...b }));
-  const stagedDueDates = { ...state.stagedDueDates };
-  const stagedDecisions = { ...state.stagedDecisions };
+  let stagedDueDates = { ...state.stagedDueDates };
+  let stagedDecisions = { ...state.stagedDecisions };
   const taskFocusBlockIds: Record<string, string[]> = {};
   for (const [k, v] of Object.entries(state.taskFocusBlockIds)) {
     taskFocusBlockIds[k] = [...v];
@@ -1088,6 +1145,10 @@ export function applyPlanPatch(
         rejected.push(`Block "${cur.title}" has an invalid time range "${nextStart}–${nextEnd}".`);
         continue;
       }
+      if (!onGrid(nextDate, nextStart, nextEnd)) {
+        rejected.push(`Block "${cur.title}" is outside visible work days or hours.`);
+        continue;
+      }
       focusBlocks[idx] = {
         ...cur,
         title: upd.title ?? cur.title,
@@ -1116,6 +1177,10 @@ export function applyPlanPatch(
       }
       if (!isValidTimeRange(add.start, add.end)) {
         rejected.push(`Block "${add.title}" has an invalid time range "${add.start}–${add.end}".`);
+        continue;
+      }
+      if (!onGrid(add.date, add.start, add.end)) {
+        rejected.push(`Block "${add.title}" is outside visible work days or hours.`);
         continue;
       }
       let id = add.id || `fb-ai-${add.date}-${add.start.replace(":", "")}-${i + 1}`;
@@ -1148,13 +1213,7 @@ export function applyPlanPatch(
         rejected.push(`Unknown task ID "${s.taskId}" in scheduleTasks.`);
         continue;
       }
-      stagedDueDates[item.id] = {
-        taskId: item.id,
-        title: item.title,
-        task: item.task,
-        day: s.day,
-        bucket: item.bucket,
-      };
+      ({ stagedDueDates, stagedDecisions } = scheduleTaskDate({ stagedDueDates, stagedDecisions }, item, s.day));
       appliedCount += 1;
     }
   }
@@ -1174,33 +1233,19 @@ export function applyPlanPatch(
         rejected.push(`Defer date "${d.deferDate}" for "${item.title}" is outside the 2-week planning window.`);
         continue;
       }
-      let goalMatch: GoalFilingMatch | null = null;
-      if (d.action === "accept" && options.autoFileGoals) {
-        if (d.targetGoalId) {
-          const explicitGoal = options.goals.find((g) => g.id === d.targetGoalId);
-          if (explicitGoal) {
-            const matchedSection = options.sections.find(
-              (sec) =>
-                (!options.quarterlyFocusProjectId || sec.project_id === options.quarterlyFocusProjectId) &&
-                sec.name.trim().toLowerCase() === explicitGoal.title.trim().toLowerCase(),
-            );
-            goalMatch = {
-              goalId: explicitGoal.id,
-              goalTitle: explicitGoal.title,
-              projectId: matchedSection?.project_id ?? options.quarterlyFocusProjectId,
-              sectionId: matchedSection?.id ?? null,
-            };
-          }
-        }
-        if (!goalMatch) {
-          goalMatch = matchGoalSection(
+      if (d.action === "dismiss" && state.suggestionReceipts[item.id]) {
+        rejected.push(`Cannot dismiss already-created suggestion "${item.title}".`);
+        continue;
+      }
+      const goalMatch = d.action === "accept" && options.autoFileGoals
+        ? matchGoalSection(
             `${item.title} ${item.pending?.context ?? ""}`,
             options.goals,
             options.sections,
             options.quarterlyFocusProjectId,
-          );
-        }
-      }
+            d.targetGoalId,
+          )
+        : null;
       if (d.action === "dismiss" || d.action === "later") {
         delete stagedDueDates[item.id];
         const linked = taskFocusBlockIds[item.id];
@@ -1232,7 +1277,7 @@ export function applyPlanPatch(
     `Staged ${appliedCount} ${appliedCount === 1 ? "change" : "changes"} from Claude.`;
 
   return {
-    next: { focusBlocks, stagedDueDates, stagedDecisions, taskFocusBlockIds },
+    next: { ...state, focusBlocks, stagedDueDates, stagedDecisions, taskFocusBlockIds },
     appliedCount,
     summary,
     rejected,
@@ -1248,7 +1293,8 @@ export function countStagedChanges(week: WeekData, staged: StagedPlanState): num
     newBlocks +
     removedBlocks +
     Object.keys(staged.stagedDueDates).length +
-    Object.keys(staged.stagedDecisions).length
+    Object.keys(staged.stagedDecisions).length +
+    Object.values(staged.suggestionReceipts).filter((receipt) => receipt.unresolved).length
   );
 }
 
@@ -1316,7 +1362,8 @@ export async function syncLockedWeek(params: {
     events,
     nowIso,
   });
-  if (!parseWeek(JSON.stringify(prospectiveWeek))) {
+  const duplicateIds = new Set(staged.focusBlocks.map((block) => block.id)).size !== staged.focusBlocks.length;
+  if (duplicateIds || !parseWeek(JSON.stringify(prospectiveWeek))) {
     return {
       status: "partial",
       succeeded: [],
@@ -1326,8 +1373,9 @@ export async function syncLockedWeek(params: {
           id: "week.json",
           title: "week.json",
           ok: false,
-          error:
-            "Prospective week.json failed schema validation before sync (check focus block dates/times); no external Todoist or Calendar changes were made.",
+          error: duplicateIds
+            ? "Duplicate focus block IDs. Resolve duplicates before syncing."
+            : "Prospective week.json failed schema validation before sync (check focus block dates/times); no external Todoist or Calendar changes were made.",
         },
       ],
       createdCalendarBlocks: [],
@@ -1349,52 +1397,50 @@ export async function syncLockedWeek(params: {
 
   const handledDueIds = new Set<string>();
 
+  // Resolution and later date changes are independent writes. A completed create is
+  // irreversible here, even if the suggestion is edited or still appears in a cached query.
+  const suggestionReceipts = { ...staged.suggestionReceipts };
+  for (const [id, receipt] of Object.entries(suggestionReceipts)) {
+    const pending = receipt.unresolved;
+    if (!pending) continue;
+    try {
+      await finalizeApprovedPending(pending);
+      suggestionReceipts[id] = { ...receipt, unresolved: null };
+      succeeded.push({ kind: "todoist", id, title: pending.content, ok: true, detail: "Resolved suggestion" });
+    } catch (err) {
+      failed.push({
+        kind: "todoist", id, title: pending.content, ok: false,
+        error: `Resolve suggestion failed (task ${receipt.createdTaskId} already created): ${String(err)}`,
+      });
+    }
+  }
+
   // 1. Apply staged Todoist decisions (Suggested via pendingTasks.ts, Agent Proposals, or general deferrals/dismissals).
   for (const decision of Object.values(staged.stagedDecisions)) {
     const stagedDue = staged.stagedDueDates[decision.taskId];
-    if (decision.bucket === "suggested" && decision.pending && decision.action === "accept") {
-      // Retry-safe two-phase handling: if a prior run already created the task (`createdTaskId`),
-      // retry ONLY the final suggestion resolution so we never duplicate the Todoist task.
-      if (decision.createdTaskId) {
-        try {
-          await finalizeApprovedPending(decision.pending);
-          if (decision.dueAppliedOnCreate || stagedDue) {
-            handledDueIds.add(decision.taskId);
-            delete remainingDueDates[decision.taskId];
-          }
-          delete remainingDecisions[decision.taskId];
-          succeeded.push({
-            kind: "todoist",
-            id: decision.taskId,
-            title: decision.title,
-            ok: true,
-            detail: "Resolved suggestion (reused created task)",
-          });
-        } catch (err) {
-          failed.push({
-            kind: "todoist",
-            id: decision.taskId,
-            title: decision.title,
-            ok: false,
-            error: `Resolve suggestion failed (task ${decision.createdTaskId} already created): ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          });
-        }
-        continue;
+    const receipt = suggestionReceipts[decision.taskId];
+    if (receipt) {
+      // The suggestion has already been accepted. Later now targets the new task.
+      if (decision.action === "later") {
+        remainingDueDates[decision.taskId] = {
+          taskId: decision.taskId, title: decision.title, task: decision.task, bucket: decision.bucket,
+          day: decision.deferDate ?? addDaysIso(week.period.start, 7),
+        };
       }
-
-      let createdTaskId: string | undefined;
+      delete remainingDecisions[decision.taskId];
+      continue;
+    }
+    if (decision.bucket === "suggested" && decision.pending && decision.action === "accept") {
+      const pending = decision.pending;
+      // Never schedule the source suggestion if creation fails.
+      handledDueIds.add(decision.taskId);
       try {
         await approvePending(
-          decision.pending,
-          async (id) => {
-            createdTaskId = id;
-            remainingDecisions[decision.taskId] = {
-              ...decision,
-              createdTaskId: id,
-              dueAppliedOnCreate: Boolean(stagedDue),
-            };
+          pending,
+          async (createdTaskId) => {
+            suggestionReceipts[decision.taskId] = { createdTaskId, unresolved: pending };
+            delete remainingDueDates[decision.taskId];
+            delete remainingDecisions[decision.taskId];
           },
           {
             projectId: decision.targetProjectId ?? undefined,
@@ -1402,10 +1448,9 @@ export async function syncLockedWeek(params: {
             dueString: stagedDue?.day,
           },
         );
-        if (stagedDue) {
-          handledDueIds.add(decision.taskId);
-          delete remainingDueDates[decision.taskId];
-        }
+        const created = suggestionReceipts[decision.taskId];
+        if (created) created.unresolved = null;
+        delete remainingDueDates[decision.taskId];
         delete remainingDecisions[decision.taskId];
         succeeded.push({
           kind: "todoist",
@@ -1416,11 +1461,8 @@ export async function syncLockedWeek(params: {
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        const createdTaskId = suggestionReceipts[decision.taskId]?.createdTaskId;
         if (createdTaskId) {
-          if (stagedDue) {
-            handledDueIds.add(decision.taskId);
-            delete remainingDueDates[decision.taskId];
-          }
           succeeded.push({
             kind: "todoist",
             id: `${decision.taskId}-created`,
@@ -1531,10 +1573,11 @@ export async function syncLockedWeek(params: {
   }
 
   // 2. Apply remaining staged Todoist due dates.
-  for (const sched of Object.values(staged.stagedDueDates)) {
+  for (const sched of Object.values(remainingDueDates)) {
     if (handledDueIds.has(sched.taskId)) continue;
     try {
-      await rescheduleTask(sched.task, sched.day);
+      const createdTaskId = suggestionReceipts[sched.taskId]?.createdTaskId;
+      await rescheduleTask(createdTaskId ? { ...sched.task, id: createdTaskId, due: null } : sched.task, sched.day);
       delete remainingDueDates[sched.taskId];
       succeeded.push({
         kind: "todoist",
@@ -1572,6 +1615,8 @@ export async function syncLockedWeek(params: {
         calendarEventId: created.id,
       };
       createdCalendarBlocks.push({
+        placement: { date: block.date, start: block.start, end: block.end, calendarId: block.calendarId },
+        calendarId: updatedBlocks[i].calendarId,
         blockId: block.id,
         title: block.title,
         calendarEventId: created.id,
@@ -1631,6 +1676,7 @@ export async function syncLockedWeek(params: {
           updatedWeek: nextWeek,
           updatedMtime: nextMtime,
           remainingState: {
+            suggestionReceipts,
             focusBlocks: updatedBlocks,
             stagedDueDates: remainingDueDates,
             stagedDecisions: remainingDecisions,
@@ -1656,6 +1702,7 @@ export async function syncLockedWeek(params: {
     failed,
     createdCalendarBlocks,
     remainingState: {
+      suggestionReceipts,
       focusBlocks: updatedBlocks,
       stagedDueDates: remainingDueDates,
       stagedDecisions: remainingDecisions,

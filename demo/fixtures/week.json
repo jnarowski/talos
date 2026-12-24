@@ -65,7 +65,7 @@
         "goalId": "make-search-fast",
         "priorityId": "p-ranking",
         "calendarId": "work",
-        "calendarEventId": null,
+        "calendarEventId": "focus",
         "notes": null
       },
       {
