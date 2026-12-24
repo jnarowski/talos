@@ -894,6 +894,74 @@ describe("RecapView", () => {
     }
   });
 
+  it("enables Save direction when clearing prefilled recap suggestions on a plan that omits practice and letGo without changing priorities", async () => {
+    const base = makeRichWeek();
+    const { practice: _planPractice, letGo: _planLetGo, ...planWithoutSuggestions } = base.plan!;
+    const weekWithOmittedSuggestions = parseWeek(
+      JSON.stringify({
+        ...base,
+        plan: {
+          ...planWithoutSuggestions,
+          status: "draft",
+          confirmedAt: null,
+        },
+      }),
+    )!;
+    expect(weekWithOmittedSuggestions.plan?.practice).toBeUndefined();
+    expect(weekWithOmittedSuggestions.plan?.letGo).toBeUndefined();
+
+    const onWeekSaved = vi.fn();
+    const first = await renderRecap({ week: weekWithOmittedSuggestions, onWeekSaved });
+    let savedJson = "";
+    try {
+      const practice = first.el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const letGo = first.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
+      expect(practice.value).toBe("Protected three morning blocks before opening Slack.");
+      expect(letGo.value).toBe("Skipped optional telemetry refactor.");
+
+      // Clear BOTH prefilled inputs without touching priorities
+      await act(async () => {
+        setInputValue(practice, "");
+        setInputValue(letGo, "");
+      });
+
+      const saveBtn = first.el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
+      expect(saveBtn.disabled).toBe(false);
+      expect(first.el.textContent).not.toContain("Synced with week.json");
+
+      await act(async () => void saveBtn.click());
+
+      expect(onWeekSaved).toHaveBeenCalledTimes(1);
+      const savedWeekArg = onWeekSaved.mock.calls[0][0] as WeekData;
+      expect(savedWeekArg.plan?.practice).toBeNull();
+      expect(savedWeekArg.plan?.letGo).toBeNull();
+
+      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
+      expect(writeCall).toBeDefined();
+      savedJson = (writeCall[1] as { content: string }).content;
+    } finally {
+      first.unmount();
+    }
+
+    // Round-trip via JSON.stringify -> parseWeek and reload RecapView
+    const parsed = parseWeek(savedJson)!;
+    expect(parsed.plan?.practice).toBeNull();
+    expect(parsed.plan?.letGo).toBeNull();
+    const roundTripped = parseWeek(JSON.stringify(parsed))!;
+    expect(roundTripped.plan?.practice).toBeNull();
+    expect(roundTripped.plan?.letGo).toBeNull();
+
+    const reloaded = await renderRecap({ week: roundTripped });
+    try {
+      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-practice")!.value).toBe("");
+      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!.value).toBe("");
+      expect(reloaded.el.querySelector<HTMLButtonElement>(".recap-save-direction")!.disabled).toBe(true);
+      expect(reloaded.el.textContent).toContain("Synced with week.json");
+    } finally {
+      reloaded.unmount();
+    }
+  });
+
   it("resets status to draft and confirmedAt to null when editing direction on a previously confirmed plan", () => {
     const confirmedWeek = makeRichWeek();
     expect(confirmedWeek.plan?.status).toBe("confirmed");
