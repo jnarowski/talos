@@ -125,7 +125,7 @@ if (kind === "week" && problems.length === 0) {
   if (data.workHours && data.workHours.end <= data.workHours.start) {
     problems.push(`/workHours/end must be greater than /workHours/start`);
   }
-  if (data.plan?.confirmedAt && !isDateTime(data.plan.confirmedAt)) {
+  if (data.plan?.confirmedAt != null && !isDateTime(data.plan.confirmedAt)) {
     problems.push(`/plan/confirmedAt is not a datetime`);
   }
   (data.plan?.focusBlocks ?? []).forEach((b, i) => {
@@ -156,12 +156,12 @@ if (kind === "week" && problems.length === 0) {
   }
   (data.feeds ?? []).forEach((f, i) => {
     f.items.forEach((item, j) => {
-      if (item.date && !isDate(item.date)) problems.push(`/feeds/${i}/items/${j}/date is not a YYYY-MM-DD date`);
+      if (item.date != null && !isDate(item.date)) problems.push(`/feeds/${i}/items/${j}/date is not a YYYY-MM-DD date`);
     });
   });
   for (const field of ["shifts", "themeMoments"]) {
     (data.personal?.[field] ?? []).forEach((entry, i) => {
-      if (entry && typeof entry === "object" && entry.date && !isDate(entry.date)) {
+      if (entry && typeof entry === "object" && entry.date !== undefined && !isDate(entry.date)) {
         problems.push(`/personal/${field}/${i}/date is not a YYYY-MM-DD date`);
       }
     });

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -159,6 +159,28 @@ describe("data contracts", () => {
     expect(parseWeek(JSON.stringify(withWeekend7))).not.toBeNull();
   });
 
+  it.each([
+    { label: "omitted", confirmedAt: undefined, valid: true },
+    { label: "null", confirmedAt: null, valid: true },
+    { label: "empty", confirmedAt: "", valid: false },
+    { label: "invalid", confirmedAt: "not-a-timestamp", valid: false },
+    { label: "valid", confirmedAt: "2026-11-16T15:40:00Z", valid: true },
+  ])("validate-data.mjs week and parseWeek agree on $label plan.confirmedAt", ({ confirmedAt, valid }) => {
+    const serialized = JSON.stringify({ ...weekFixture, plan: { ...weekFixture.plan, confirmedAt } });
+    expect(parseWeek(serialized) !== null).toBe(valid);
+
+    const dir = mkdtempSync(join(tmpdir(), "talos-week-validate-"));
+    try {
+      const file = join(dir, "week.json");
+      writeFileSync(file, serialized);
+      const result = spawnSync("node", ["scripts/validate-data.mjs", "week", "--file", file], { encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(valid ? 0 : 1);
+      expect(result.stdout.trim()).toBe(valid ? "ok" : "week: /plan/confirmedAt is not a datetime");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("validate-data.mjs week and parseWeek reject the same malformed weekly records", () => {
     const okOut = execFileSync("node", ["scripts/validate-data.mjs", "week", "--file", "src/widgets/fixtures/week.json"], {
       encoding: "utf8",
@@ -245,6 +267,8 @@ describe("data contracts", () => {
         },
       ],
       ["impossible non-leap date 2025-02-29 in updatedAt", { ...weekFixture, updatedAt: "2025-02-29T10:00:00Z" }],
+      ["empty feed item date", { ...weekFixture, feeds: [{ ...weekFixture.feeds[0], items: [{ title: "Event", date: "" }] }] }],
+      ["empty personal shift date", { ...weekFixture, personal: { ...weekFixture.personal, shifts: [{ text: "Shift", date: "" }] } }],
       [
         "focus block end <= start",
         {
