@@ -51,32 +51,114 @@ function health(p) {
 const KEEP = new Set(["linear", "slack", "meeting"]);
 const KEEP_PERSONAL = new Set(["meeting", "journal", "note"]);
 
-const seen = new Set();
+const mondayOf = (isoDate) => {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+};
+
+function computeEffortByWeek(goalId, quarter, today, todayItems, historyEvidence) {
+  if (!quarter?.start_date || !quarter?.end_date || !today) return undefined;
+  const end = today < quarter.end_date ? today : quarter.end_date;
+  if (end < quarter.start_date) return undefined;
+  const seen = new Set();
+  const buckets = new Map();
+  const items = [
+    ...todayItems,
+    ...historyEvidence.filter((r) => r.goalId === goalId),
+  ];
+  for (const item of items) {
+    const d = item.date;
+    if (!d || d < quarter.start_date || d > end) continue;
+    const source = item.source ?? "note";
+    if (source === "jp") continue;
+    const key = item.id ?? idOf({ ...item, source });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const wk = mondayOf(d);
+    const cur = buckets.get(wk) ?? { count: 0, bySource: {} };
+    cur.count += 1;
+    cur.bySource[source] = (cur.bySource[source] ?? 0) + 1;
+    buckets.set(wk, cur);
+  }
+  if (buckets.size === 0) return undefined;
+  const out = [];
+  const cursor = new Date(`${mondayOf(quarter.start_date)}T00:00:00Z`);
+  const last = new Date(`${mondayOf(end)}T00:00:00Z`);
+  while (cursor <= last) {
+    const wk = cursor.toISOString().slice(0, 10);
+    const b = buckets.get(wk);
+    out.push(b ? { week: wk, count: b.count, bySource: b.bySource } : { week: wk, count: 0 });
+    cursor.setUTCDate(cursor.getUTCDate() + 7);
+  }
+  return out;
+}
+
+function aggregateIssues(pp) {
+  if (pp?.issues) return pp.issues;
+  const counted = (pp?.linear ?? []).map((l) => l.issues).filter((i) => i && typeof i.done === "number" && typeof i.total === "number");
+  if (!counted.length) return null;
+  return {
+    done: counted.reduce((n, i) => n + i.done, 0),
+    total: counted.reduce((n, i) => n + i.total, 0),
+  };
+}
+
+const historyRecords = historyFile && existsSync(historyFile)
+  ? readFileSync(historyFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
+  : [];
+const historyEvidence = historyRecords.filter((r) => r.kind === "evidence");
+
+const globalIds = new Set();
 const goals = focus.goals.map((g) => {
   const pg = pulse.goals.find((x) => x.goalId === g.id);
-  const personal = pg?.personal ?? false;
+  const personal = pg?.personal ?? g.personal ?? false;
   const projects = g.projects.map((p) => {
     const pp = pg?.projects.find((x) => x.projectId === p.id);
     const linear = (pp?.linear ?? []).map((l) => ({ name: l.name, url: l.url ?? null, health: l.health ?? "none", lastUpdate: l.lastUpdate ?? null, targetDate: l.targetDate ?? null, state: l.state ?? null }));
-    return { projectId: p.id, label: p.label, url: pp?.url ?? null, ...health(pp ?? {}), progress: pp?.progress ?? null, linear };
+    const proj = { projectId: p.id, label: p.label, url: pp?.url ?? null, ...health(pp ?? {}), progress: pp?.progress ?? null, linear };
+    if (pp && "steer" in pp) proj.steer = pp.steer ?? null;
+    const owner = pp?.owner ?? p.owner ?? null;
+    if (owner !== null || (pp && "owner" in pp)) proj.owner = owner;
+    if (pp && "targetDateDrift" in pp) proj.targetDateDrift = pp.targetDateDrift ?? null;
+    const issues = aggregateIssues(pp);
+    if (issues !== null) proj.issues = issues;
+    return proj;
   });
   const evidence = (pg?.projects ?? []).flatMap((pp) =>
     (pp.evidence ?? []).map((e) => ({ id: idOf(e), date: e.date, type: TYPE[e.source] ?? "note", projectId: pp.projectId, title: e.title ?? null, who: e.who ?? null, health: e.health ?? null, theme: e.theme ?? false, text: e.text, url: e.url })),
   );
+  const goalSeen = new Set();
   const activity = evidence
     .filter((a) => (personal ? KEEP_PERSONAL : KEEP).has(a.type))
-    .filter((a) => !seen.has(a.id) && seen.add(a.id))
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    .filter((a) => !goalSeen.has(a.id) && goalSeen.add(a.id))
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    .map((a) => {
+      const id = globalIds.has(a.id) ? `${g.id}-${a.id}` : a.id;
+      globalIds.add(id);
+      return id === a.id ? a : { ...a, id };
+    });
   const summary = personal ? [...new Set((pg?.projects ?? []).map((p) => p.summary).filter(Boolean))].join(" ") : (pg?.verdict ?? "");
-  return { goalId: g.id, title: g.title, personal, progress: personal ? null : (pg?.progress ?? null), summary, projects, activity };
+  const milestones = personal || g.id === "other-projects"
+    ? null
+    : (pg?.milestones ?? pg?.successMet ?? (g.success?.length ? { done: g.success.filter((s) => s.done).length, total: g.success.length } : null));
+  const todayEffortItems = [
+    ...(pg?.projects ?? []).flatMap((pp) => pp.evidence ?? []),
+    ...(pg?.todoist ?? []).map((t) => ({ date: t.date, source: "todoist", text: t.text, url: t.url ?? null })),
+  ];
+  const effortByWeek = pg?.effortByWeek ?? (historyFile ? computeEffortByWeek(g.id, focus.quarter, pulse.date, todayEffortItems, historyEvidence) : undefined);
+  const goalObj = { goalId: g.id, title: g.title, personal, progress: personal ? null : (pg?.progress ?? null), summary, projects, activity };
+  if (pg && "status" in pg) goalObj.status = pg.status ?? null;
+  if (milestones !== null) goalObj.milestones = milestones;
+  if (pg?.successMet !== undefined) goalObj.successMet = pg.successMet;
+  if (effortByWeek?.length) goalObj.effortByWeek = effortByWeek;
+  return goalObj;
 });
 
 // Theme moments for the whole year: evidence /pulse marked `theme: true`, from history.jsonl (each item stored once)
 // plus today's pulse. The goals' activity only covers the pulse's 14-day window; the Theme widget tracks the year.
 const year = pulse.date.slice(0, 4);
-const fromHistory = historyFile && existsSync(historyFile)
-  ? readFileSync(historyFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.kind === "evidence" && r.theme)
-  : [];
+const fromHistory = historyEvidence.filter((r) => r.theme);
 const fromToday = (pulse.goals ?? []).flatMap((g) => (g.projects ?? []).flatMap((pp) => (pp.evidence ?? []).filter((e) => e.theme).map((e) => ({ ...e, projectId: pp.projectId }))));
 const themeSeen = new Set();
 const themeMoments = [...fromHistory, ...fromToday]
@@ -85,6 +167,17 @@ const themeMoments = [...fromHistory, ...fromToday]
   .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
 const feed = { version: 1, date: pulse.date, generatedAt: new Date().toISOString(), theme: focus.theme?.title ?? null, themeMoments, goals };
+if (typeof pulse.quarterElapsed === "number") feed.quarterElapsed = pulse.quarterElapsed;
+if (Array.isArray(pulse.sourceIssues)) feed.sourceIssues = pulse.sourceIssues;
+if (Array.isArray(pulse.attention)) {
+  feed.attention = pulse.attention.map((a) => ({
+    kind: a.kind,
+    goalId: a.goalId ?? null,
+    projectId: a.projectId ?? null,
+    text: a.text,
+    url: a.url ?? null,
+  }));
+}
 const tmp = `${out}.tmp`;
 writeFileSync(tmp, `${JSON.stringify(feed, null, 2)}\n`);
 const validator = join(dirname(fileURLToPath(import.meta.url)), "validate-data.mjs");

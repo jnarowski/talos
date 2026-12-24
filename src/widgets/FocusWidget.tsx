@@ -302,7 +302,7 @@ export const focusWidget: WidgetModule = {
   icon: "🎯",
   description: "A focus timer that closes distracting apps and can log sessions to HabitHerd",
   look: "panel",
-  defaults: { title: "Focus", w: 240, h: 240, config: { minutes: 25, apps: [], message: "", slackStatus: false, logSession: false, habitIds: [] } },
+  defaults: { title: "Focus", w: 240, h: 320, config: { minutes: 25, apps: [], message: "", slackStatus: false, logSession: false, habitIds: [] } },
   fields: [
     {
       key: "apps",

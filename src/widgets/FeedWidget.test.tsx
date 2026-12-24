@@ -143,4 +143,69 @@ describe("FeedWidget", () => {
     await click(row);
     expect(row.querySelector(".feed-unread")).toBeNull();
   });
+
+  it("renders segmented milestone ring, owner-set health label, effort sparkline, and graceful fallback", async () => {
+    const today = new Date();
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const customFeed = {
+      ...feedFixture,
+      date: todayIso,
+      goals: [
+        {
+          ...goal,
+          progress: 40, // ignored in favor of deterministic milestones
+          milestones: { done: 2, total: 5 },
+          effortByWeek: [
+            { week: "2026-10-05", count: 2 },
+            { week: "2026-10-12", count: 0 },
+            { week: "2026-10-19", count: 4 },
+          ],
+          projects: [
+            {
+              ...goal.projects[0],
+              linear: [{ ...goal.projects[0].linear[0], health: "atRisk", lastUpdate: todayIso }],
+            },
+          ],
+          activity: [{ ...goal.activity[0], date: todayIso }],
+        },
+        {
+          ...feedFixture.goals[1],
+          milestones: null,
+          successMet: null,
+          effortByWeek: undefined,
+          projects: [{ ...feedFixture.goals[1].projects[0], health: "onTrack", lastUpdate: todayIso, linear: [] }],
+          activity: [{ ...feedFixture.goals[1].activity[0], date: todayIso }],
+        },
+      ],
+    };
+    vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === "read_config_file" ? { content: JSON.stringify(customFeed), mtime: 1 } : undefined));
+    const setAttention = vi.fn();
+    const el = await mount(<Widget config={{}} setConfig={vi.fn()} setAttention={setAttention} setTitle={vi.fn()} />);
+
+    const [first, second] = el.querySelectorAll(".feed-goal");
+    // Segmented milestone ring shows 2/5 (never %)
+    expect(first.querySelector(".feed-milestone-ring")?.textContent).toBe("2/5");
+    expect(first.textContent).not.toContain("40%");
+    expect(first.querySelector(".feed-goal-health")?.textContent).toBe("At risk");
+    expect(first.querySelector(".feed-sparkline")).not.toBeNull();
+
+    // Goal without milestones gracefully falls back without rendering a % ring
+    expect(second.querySelector(".feed-milestone-ring")).toBeNull();
+    expect(second.querySelector(".feed-goal-health")?.textContent).toBe("On track");
+    expect(second.querySelector(".feed-sparkline")).toBeNull();
+
+    // Fresh feed.date reports ok attention and no stale badge
+    expect(setAttention).toHaveBeenLastCalledWith("ok");
+    expect(el.querySelector(".feed-stale")).toBeNull();
+  });
+
+  it("warns via setAttention and shows stale badge when feed.date is more than 24h old", async () => {
+    const staleFeed = { ...feedFixture, date: "2025-01-10" };
+    vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === "read_config_file" ? { content: JSON.stringify(staleFeed), mtime: 1 } : undefined));
+    const setAttention = vi.fn();
+    const el = await mount(<Widget config={{}} setConfig={vi.fn()} setAttention={setAttention} setTitle={vi.fn()} />);
+
+    expect(setAttention).toHaveBeenLastCalledWith("warn", expect.stringContaining("Pulse stale"));
+    expect(el.querySelector(".feed-stale")?.textContent).toContain("Stale");
+  });
 });

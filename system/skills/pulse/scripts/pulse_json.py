@@ -1,15 +1,17 @@
 #!/usr/bin/python3
 """Builds ~/.config/talos/pulse.json from the per-project facts /pulse gathered.
 
-The model judges each project (status, one-liner, steer, progress step, evidence) and lists the
-attention candidates. Everything that's arithmetic or ordering happens here, so it's the same on
-every run: quarter elapsed, goal status, goal progress, success met, counts, personal goals'
-nulls, attention order and overflow, task order, the evidence window, and each project's trend
-against last week. Personal goals are the ones quarterly-focus.json marks `"personal": true`.
-`steer` is always null here (the field is kept for the contract). The result is checked against the
-contract (scripts/validate-data.mjs, contracts/pulse.schema.json) before it replaces pulse.json.
-Each run also adds the day to plan/history.jsonl (see pulse_history.py); its newest day at least
-7 days old is "last week" for the trend. Then scripts/build-feed.mjs rebuilds feed.json.
+The model judges each project (status, one-liner, evidence) and lists the attention candidates.
+Everything that's arithmetic or ordering happens here, so it's the same on every run: quarter
+elapsed, goal status, deterministic milestone counts (from success criteria), deterministic
+Linear issue progress (AI-estimated "steps" percentages are retired), weekly effort counts across
+the quarter, counts, personal goals' nulls, attention order and overflow, task order, the
+evidence window, and each project's trend against last week. Personal goals are the ones
+quarterly-focus.json marks `"personal": true`. `steer` is always null here (the field is kept
+for the contract). The result is checked against the contract (scripts/validate-data.mjs,
+contracts/pulse.schema.json) before it replaces pulse.json. Each run also adds the day to
+plan/history.jsonl (see pulse_history.py); its newest day at least 7 days old is "last week" for
+the trend. Then scripts/build-feed.mjs rebuilds feed.json.
 
 Usage: python3 .claude/skills/pulse/scripts/pulse_json.py --facts <facts.json> --tz <IANA zone>
          [--history <history.jsonl>] [--focus <path>] [--out <path>] [--feed <path>]
@@ -25,7 +27,7 @@ Facts file shape:
                          "todoist": [{"date", "text", "url"}],
                          "tasks": [{"text", "due", "overdue", "url"}]}},
   "projects": {"<projectId>": {"status", "stallReason", "summary", "linear", "lastUpdate",
-                               "progress", "progressBasis", "progressReason", "owner", "url", "evidence"}}
+                               "owner", "url", "evidence"}}
 }
 """
 import argparse
@@ -50,7 +52,67 @@ TREND_DAYS = 7  # "last week" is the newest day in history.jsonl at least this o
 HEALTH_RANK = {"stalled": 1, "slow": 2, "moving": 3}  # quiet and paused say nothing about direction
 STATUS_RANK = {"stalled": 4, "slow": 3, "moving": 2, "quiet": 1, "paused": 1}
 KIND_ORDER = ["checkpoint", "waiting", "stalled", "overdue", "slow", "success", "owner"]
-PROJECT_FIELDS = ["status", "stallReason", "summary", "linear", "lastUpdate", "progress", "progressBasis", "progressReason", "owner", "url", "evidence"]
+REQUIRED_PROJECT_FIELDS = ["status", "stallReason", "summary", "linear", "lastUpdate", "owner", "url", "evidence"]
+
+
+def monday_of(d):
+    """Monday (YYYY-MM-DD) of the week containing date `d`."""
+    return (d - timedelta(days=d.weekday())).isoformat()
+
+
+def effort_by_week(goal_id, quarter, today, items, history_records=None):
+    """Deterministic weekly effort counts across the quarter (Monday buckets, oldest first)."""
+    q_start = date.fromisoformat(quarter["start_date"])
+    q_end = min(today, date.fromisoformat(quarter["end_date"]))
+    if q_end < q_start:
+        return []
+    start_str, end_str = q_start.isoformat(), q_end.isoformat()
+    seen = set()
+    buckets = {}
+    all_items = list(items)
+    if history_records:
+        all_items.extend(r for r in history_records if r.get("kind") == "evidence" and r.get("goalId") == goal_id)
+    for item in all_items:
+        d = item.get("date")
+        if not d or d < start_str or d > end_str:
+            continue
+        source = item.get("source") or "note"
+        if source == "jp":
+            continue
+        key = item.get("id") or pulse_history.evidence_id({**item, "source": source})
+        if key in seen:
+            continue
+        seen.add(key)
+        wk = monday_of(date.fromisoformat(d))
+        entry = buckets.setdefault(wk, {"count": 0, "bySource": {}})
+        entry["count"] += 1
+        entry["bySource"][source] = entry["bySource"].get(source, 0) + 1
+    if not buckets:
+        return []
+    out = []
+    cur = date.fromisoformat(monday_of(q_start))
+    last = date.fromisoformat(monday_of(q_end))
+    while cur <= last:
+        wk = cur.isoformat()
+        b = buckets.get(wk)
+        out.append({"week": wk, "count": b["count"], "bySource": b["bySource"]} if b else {"week": wk, "count": 0})
+        cur += timedelta(days=7)
+    return out
+
+
+def deterministic_progress(pf):
+    """Keep only deterministic Linear issue progress; retire AI-estimated 'steps' percentages."""
+    basis = pf.get("progressBasis")
+    if basis == "linear":
+        linear = pf.get("linear") or []
+        counted = [l["issues"] for l in linear if l.get("issues") and l["issues"].get("total", 0) > 0]
+        if counted:
+            done = sum(i["done"] for i in counted)
+            total = sum(i["total"] for i in counted)
+            return round(100 * done / total), "linear", pf.get("progressReason")
+        if isinstance(pf.get("progress"), int):
+            return pf["progress"], "linear", pf.get("progressReason")
+    return None, None, None
 
 
 def quarter_elapsed(quarter, today):
@@ -98,7 +160,7 @@ def trend(row, before, since):
     return {"direction": "same", "change": None, "since": since}
 
 
-def build(focus, facts, now, baseline=None):
+def build(focus, facts, now, baseline=None, history_records=None):
     problems = []
     today = date.fromisoformat(facts["date"])
     since = baseline["date"] if baseline else None
@@ -120,18 +182,30 @@ def build(focus, facts, now, baseline=None):
         other = g["id"] == OTHER_GOAL
         gfacts = facts.get("goals", {}).get(g["id"], {})
         projects = []
+        goal_effort_items = [
+            {"date": t["date"], "source": "todoist", "text": t["text"], "url": t.get("url")}
+            for t in gfacts.get("todoist", [])
+        ]
         for p in g["projects"]:
             pf = facts.get("projects", {}).get(p["id"])
             if pf is None:
                 problems.append(f"facts: no entry for project {p['id']} ({p['label']})")
                 continue
-            missing = [k for k in PROJECT_FIELDS if k not in pf]
+            missing = [k for k in REQUIRED_PROJECT_FIELDS if k not in pf]
             if missing:
                 problems.append(f"facts: project {p['id']} is missing {', '.join(missing)}")
                 continue
-            row = {"projectId": p["id"], **{k: pf[k] for k in PROJECT_FIELDS}}
+            prog, basis, reason = deterministic_progress(pf)
+            row = {
+                "projectId": p["id"],
+                **{k: pf[k] for k in REQUIRED_PROJECT_FIELDS},
+                "progress": prog,
+                "progressBasis": basis,
+                "progressReason": reason,
+            }
             row["steer"] = None
             evidence = [e for e in pf["evidence"] if e["source"] != "jp"]
+            goal_effort_items.extend(evidence)
             row["evidence"] = sorted((e for e in evidence if in_window(e, today)), key=lambda e: e["date"], reverse=True)
             if personal:
                 row.update(status=None, stallReason=None, lastUpdate=None, progress=None, progressBasis=None, progressReason=None)
@@ -149,19 +223,27 @@ def build(focus, facts, now, baseline=None):
         scored = [p["progress"] for p in projects if p["progress"] is not None]
         counts = {k: sum(p["status"] == k for p in projects) for k in ("moving", "slow", "stalled", "quiet")}
         counts["quiet"] += sum(p["status"] == "paused" for p in projects)
-        goals.append({
+        milestones = None if personal or other else {"done": sum(s["done"] for s in g["success"]), "total": len(g["success"])}
+        effort = gfacts.get("effortByWeek")
+        if effort is None:
+            effort = effort_by_week(g["id"], focus["quarter"], today, goal_effort_items, history_records)
+        goal_obj = {
             "goalId": g["id"],
             "personal": personal,
             "verdict": verdict,
             "lastWeek": {"date": since, "status": last.get("status")} if last and not personal else None,
             "status": None if personal else goal_status(projects),
             "progress": None if personal or other or not scored else round(sum(scored) / len(scored)),
-            "successMet": None if personal or other else {"done": sum(s["done"] for s in g["success"]), "total": len(g["success"])},
+            "successMet": milestones,
+            "milestones": milestones,
             "counts": None if personal else counts,
             "todoist": gfacts.get("todoist", []),
             "tasks": sorted(gfacts.get("tasks", []), key=task_order)[:3],
             "projects": projects,
-        })
+        }
+        if effort:
+            goal_obj["effortByWeek"] = effort
+        goals.append(goal_obj)
 
     quiet_goals = {g["id"] for g in focus["goals"] if g.get("personal")} | {OTHER_GOAL}
     attention = []
@@ -203,7 +285,14 @@ def main():
     facts = json.loads(Path(args.facts).read_text())
     history = Path(args.history) if args.history else None
     now = datetime.now(ZoneInfo(args.tz))
-    pulse, problems = build(focus, facts, now, pulse_history.baseline(facts["date"], TREND_DAYS, history) if history else None)
+    history_records = list(pulse_history.read(history)) if history else None
+    pulse, problems = build(
+        focus,
+        facts,
+        now,
+        pulse_history.baseline(facts["date"], TREND_DAYS, history) if history else None,
+        history_records=history_records,
+    )
     if problems:
         print("\n".join(problems))
         sys.exit(1)

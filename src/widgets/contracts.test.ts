@@ -64,4 +64,38 @@ describe("data contracts", () => {
       for (const p of g.projects) expect(goals.get(g.goalId)!.has(p.projectId), p.projectId).toBe(true);
     }
   });
+
+  it("schemas accept the new additive fields on quarterly-focus and feed", () => {
+    const validateFocus = ajv.compile(focusSchema);
+    const focusWithYearGoals = {
+      ...focusFixture,
+      yearGoals: [{ id: "ship-beta", title: "Ship the beta", success: "200 WAU", done: false }],
+    };
+    expect(validateFocus(focusWithYearGoals), JSON.stringify(validateFocus.errors)).toBe(true);
+
+    const validateFeed = ajv.compile(feedSchema);
+    const feedWithAdditive = {
+      ...feedFixture,
+      quarterElapsed: 54,
+      sourceIssues: ["Slack skipped"],
+      attention: [{ kind: "slow", goalId: feedFixture.goals[0].goalId, projectId: null, text: "Behind", url: null }],
+      goals: feedFixture.goals.map((g, idx) =>
+        idx === 0
+          ? {
+              ...g,
+              status: "moving",
+              milestones: { done: 2, total: 4 },
+              effortByWeek: [
+                { week: "2026-10-05", count: 3, bySource: { linear: 2, todoist: 1 } },
+                { week: "2026-10-12", count: 0 },
+              ],
+              projects: g.projects.map((p, pidx) =>
+                pidx === 0 ? { ...p, steer: { date: "2026-11-20", text: "Hold scope" }, owner: "Alex", targetDateDrift: 7, issues: { done: 5, total: 10 } } : p,
+              ),
+            }
+          : g,
+      ),
+    };
+    expect(validateFeed(feedWithAdditive), JSON.stringify(validateFeed.errors)).toBe(true);
+  });
 });

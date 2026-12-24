@@ -22,10 +22,10 @@ FOCUS = {
 }
 
 
-def facts_for(status_a="moving", status_b="slow", progress=(20, 40)):
-    def pf(status, prog):
+def facts_for(status_a="moving", status_b="slow", progress=(None, None), basis=(None, None)):
+    def pf(status, prog, b):
         return {"status": status, "stallReason": None, "summary": "s", "steer": None, "linear": [], "lastUpdate": None,
-                "progress": prog, "progressBasis": "steps", "progressReason": None, "owner": None, "url": None, "evidence": []}
+                "progress": prog, "progressBasis": b, "progressReason": None, "owner": None, "url": None, "evidence": []}
     return {
         "date": "2026-11-20",
         "sourceIssues": [],
@@ -41,7 +41,7 @@ def facts_for(status_a="moving", status_b="slow", progress=(20, 40)):
             {"text": "late", "due": "2026-11-19", "overdue": True, "url": None},
             {"text": "soon", "due": "2026-11-22", "overdue": False, "url": None},
         ]}},
-        "projects": {"a": pf(status_a, progress[0]), "b": pf(status_b, progress[1]), "me": pf("moving", 50)},
+        "projects": {"a": pf(status_a, progress[0], basis[0]), "b": pf(status_b, progress[1], basis[1]), "me": pf("moving", 50, "steps")},
     }
 
 
@@ -50,13 +50,44 @@ NOW = datetime(2026, 11, 20, 6, 40, tzinfo=ZoneInfo("UTC"))
 
 class BuildTest(unittest.TestCase):
     def test_rollups(self):
-        pulse, problems = pj.build(FOCUS, facts_for(), NOW)
+        pulse, problems = pj.build(FOCUS, facts_for(progress=(20, 40), basis=("linear", "linear")), NOW)
         self.assertEqual(problems, [])
         self.assertEqual(pulse["quarterElapsed"], 54)
         quality, me = pulse["goals"]
         self.assertEqual((quality["status"], quality["progress"]), ("slow", 30))
         self.assertEqual(quality["successMet"], {"done": 1, "total": 2})
+        self.assertEqual(quality["milestones"], {"done": 1, "total": 2})
         self.assertEqual(quality["counts"], {"moving": 1, "slow": 1, "stalled": 0, "quiet": 0})
+
+    def test_retires_ai_estimated_steps_percentages(self):
+        pulse, problems = pj.build(FOCUS, facts_for(progress=(25, 50), basis=("steps", "steps")), NOW)
+        self.assertEqual(problems, [])
+        quality = pulse["goals"][0]
+        self.assertIsNone(quality["progress"])
+        self.assertEqual(quality["milestones"], {"done": 1, "total": 2})
+        for p in quality["projects"]:
+            self.assertIsNone(p["progress"])
+            self.assertIsNone(p["progressBasis"])
+
+    def test_effort_by_week_counts_deduped_quarter_activity(self):
+        facts = facts_for()
+        facts["projects"]["a"]["evidence"] = [
+            {"date": "2026-11-18", "source": "todoist", "text": "shipped", "url": "https://app.todoist.com/app/task/1"},
+            {"date": "2026-11-19", "source": "vault", "text": "note", "url": "obsidian://open?vault=v&file=n"},
+        ]
+        history = [
+            {"kind": "evidence", "id": "hist-1", "date": "2026-10-08", "goalId": "quality", "projectId": "a", "source": "linear", "text": "kickoff", "url": None},
+            {"kind": "evidence", "id": "old-1", "date": "2026-09-20", "goalId": "quality", "projectId": "a", "source": "linear", "text": "before quarter", "url": None},
+        ]
+        pulse, problems = pj.build(FOCUS, facts, NOW, history_records=history)
+        self.assertEqual(problems, [])
+        effort = pulse["goals"][0]["effortByWeek"]
+        self.assertEqual(effort[0]["week"], "2026-09-28")
+        self.assertEqual(effort[-1]["week"], "2026-11-16")
+        by_week = {w["week"]: w["count"] for w in effort}
+        self.assertEqual(by_week["2026-10-05"], 1)
+        self.assertEqual(by_week["2026-11-16"], 2)
+        self.assertEqual(by_week["2026-10-12"], 0)
 
     def test_personal_goal_is_unscored(self):
         pulse, _ = pj.build(FOCUS, facts_for(), NOW)
@@ -129,7 +160,7 @@ class TrendTest(unittest.TestCase):
         self.assertEqual(trends["b"], {"direction": "down", "change": "slow → stalled", "since": "2026-11-13"})
 
     def test_progress_change_when_status_holds(self):
-        trends, _ = self.trends(facts_for("slow", "slow", (50, 25)), last_week())
+        trends, _ = self.trends(facts_for("slow", "slow", (50, 25), ("linear", "linear")), last_week())
         self.assertEqual(trends["a"]["direction"], "up")
         self.assertEqual(trends["a"]["change"], "progress 20 → 50")
         self.assertEqual(trends["b"]["change"], "progress 40 → 25")

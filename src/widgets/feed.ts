@@ -1,14 +1,43 @@
 // Types and pure logic for the Feed widget, which reads ~/.config/talos/feed.json.
 // contracts/feed.schema.json is the source of truth; src/widgets/contracts.test.ts keeps the fixture and these types in step.
 
-export type Feed = { version: number; date: string; generatedAt: string; theme: string | null; themeMoments: FeedActivity[]; goals: FeedGoal[] };
+export type MilestoneCounts = { done: number; total: number };
+
+export type EffortWeek = { week: string; count: number; bySource?: Record<string, number> };
+
+export type FeedAttention = {
+  kind: "checkpoint" | "waiting" | "stalled" | "overdue" | "slow" | "success" | "owner";
+  goalId?: string | null;
+  projectId: string | null;
+  text: string;
+  url: string | null;
+};
+
+export type Feed = {
+  version: number;
+  date: string;
+  generatedAt: string;
+  theme: string | null;
+  themeMoments: FeedActivity[];
+  quarterElapsed?: number | null;
+  sourceIssues?: string[];
+  attention?: FeedAttention[];
+  goals: FeedGoal[];
+};
 
 export type FeedGoal = {
   goalId: string;
   title: string;
   personal: boolean;
-  /** Null for the personal goal. */
+  status?: "moving" | "slow" | "stalled" | "quiet" | "paused" | null;
+  /** Null for the personal goal or when no deterministic ratio exists. */
   progress: number | null;
+  /** Deterministic milestone counts from success criteria. */
+  milestones?: MilestoneCounts | null;
+  /** Alias from pulse.json successMet. */
+  successMet?: MilestoneCounts | null;
+  /** Weekly activity counts across the quarter, oldest first. */
+  effortByWeek?: EffortWeek[];
   /** Two sentences on where things stand overall. */
   summary: string;
   projects: FeedProject[];
@@ -27,6 +56,10 @@ export type FeedProject = {
   /** Date of the latest Linear status update. */
   lastUpdate: string | null;
   progress: number | null;
+  steer?: { date: string; text: string } | null;
+  owner?: string | null;
+  targetDateDrift?: number | null;
+  issues?: MilestoneCounts | null;
   /** The project's Linear projects; listed under it when there are several. */
   linear: FeedLinear[];
 };
@@ -68,6 +101,8 @@ export const FEED_VERSION = 1;
 export const DEFAULT_READ_DAYS = 3;
 /** A Linear update older than this many days is flagged. */
 export const STALE_DAYS = 14;
+/** A feed older than 24 hours triggers a staleness warning. */
+export const FEED_STALE_MS = 24 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 
 /** The feed, or null when it's missing, malformed or another version. */
@@ -163,3 +198,54 @@ export const staleDays = (p: { lastUpdate: string | null }, now: Date) => {
   const days = daysAgo(p.lastUpdate, now);
   return days > STALE_DAYS ? days : null;
 };
+
+/** Deterministic milestone counts from a goal's `milestones` or `successMet`, when present with total > 0. */
+export function goalMilestones(goal: FeedGoal): MilestoneCounts | null {
+  const m = goal.milestones ?? goal.successMet ?? null;
+  return m && m.total > 0 ? m : null;
+}
+
+export type GoalHealthBadge = { tone: "ok" | "warn" | "alert" | "muted"; label: string };
+
+/**
+ * Owner-set health label for a work goal: Linear's own offTrack/atRisk/onTrack status,
+ * or "Quiet Nd" when updates/activity have gone stale beyond STALE_DAYS.
+ */
+export function goalHealth(goal: FeedGoal, now: Date): GoalHealthBadge | null {
+  if (goal.personal) return null;
+
+  const healths: FeedHealth[] = [];
+  const updateDates: string[] = [];
+  for (const p of goal.projects) {
+    if (p.linear.length > 0) {
+      for (const l of p.linear) {
+        if (l.state === "Completed" || l.state === "Canceled") continue;
+        if (l.health !== "none") healths.push(l.health);
+        if (l.lastUpdate) updateDates.push(l.lastUpdate);
+      }
+    } else {
+      if (p.health !== "none") healths.push(p.health);
+      if (p.lastUpdate) updateDates.push(p.lastUpdate);
+    }
+  }
+  const activityDates = [...updateDates, ...goal.activity.map((a) => a.date)];
+  const newestDate = activityDates.length ? activityDates.reduce((a, b) => (b > a ? b : a)) : null;
+  const quietDays = newestDate ? daysAgo(newestDate, now) : null;
+
+  if (healths.includes("offTrack")) return { tone: "alert", label: "Off track" };
+  if (healths.includes("atRisk")) return { tone: "warn", label: "At risk" };
+  if (quietDays != null && quietDays > STALE_DAYS) return { tone: "warn", label: `Quiet ${quietDays}d` };
+  if (goal.status === "quiet") return quietDays != null && quietDays > 0 ? { tone: "warn", label: `Quiet ${quietDays}d` } : { tone: "muted", label: "Quiet" };
+  if (goal.status === "stalled") return { tone: "warn", label: quietDays != null && quietDays > 0 ? `Quiet ${quietDays}d` : "At risk" };
+  if (healths.includes("onTrack")) return { tone: "ok", label: "On track" };
+  if (goal.status === "slow") return { tone: "warn", label: "At risk" };
+  if (goal.status === "moving") return { tone: "ok", label: "On track" };
+  return null;
+}
+
+/** Days since feed.date when more than 24 hours stale, else null. */
+export function feedStaleDays(feed: Pick<Feed, "date">, now: Date): number | null {
+  const ageMs = now.getTime() - dayStart(feed.date);
+  if (ageMs <= FEED_STALE_MS) return null;
+  return Math.max(1, daysAgo(feed.date, now));
+}

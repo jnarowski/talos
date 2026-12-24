@@ -198,7 +198,7 @@ function TeammateSection({ mate, view, days, now, popover, first }: { mate: Team
   const due = view === "today" ? mate.habits.filter((h) => isDue(h, days[0])) : mate.habits;
   const summary = mate.habits.length ? progress(view, mate.habits, days, today) : null;
   return (
-    <section className={cn("habit-mate", first ? "mt-4" : "mt-3 border-t border-white/10 pt-2.5")}>
+    <section className={cn("habit-mate", first ? "mt-4" : "mt-3 border-0 border-t border-solid border-white/10 pt-2.5")}>
       <div className="mb-1.5 flex items-center gap-2">
         <Avatar name={mate.name} image={mate.image} />
         <span className="min-w-0 flex-1 truncate text-xs font-medium">{mate.name}</span>
@@ -270,7 +270,7 @@ function HabitHerdWidget({ config, setConfig, setAttention }: WidgetProps) {
             <HabitGrid view={view} habits={habits} days={days} now={now} popover={popover} act={act} />
           ))}
         {grid && grid.herds.length > 1 && (
-          <div className="habit-herds mt-3 flex flex-wrap gap-1 border-t border-white/10 pt-2.5">
+          <div className="habit-herds mt-3 flex flex-wrap gap-1 border-0 border-t border-solid border-white/10 pt-2.5">
             {grid.herds.map((h) => (
               <button
                 key={h.value}

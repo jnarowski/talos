@@ -20,7 +20,19 @@ const ICON_WARN: &[u8] = include_bytes!("../icons/tray/tray-warn.png");
 const ICON_ALERT: &[u8] = include_bytes!("../icons/tray/tray-alert.png");
 
 #[derive(Default)]
-pub struct AttentionState(pub Mutex<Attention>);
+pub struct AttentionState {
+    pub attention: Mutex<Attention>,
+    last_active: Mutex<Option<Vec<Item>>>,
+}
+
+fn attention_changed(attention: &Attention, last_active: &mut Option<Vec<Item>>, now: u64) -> bool {
+    let current = attention.active(now);
+    if last_active.as_ref() == Some(&current) {
+        return false;
+    }
+    *last_active = Some(current);
+    true
+}
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -31,7 +43,7 @@ fn truncate(s: &str, n: usize) -> String {
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let active = app.state::<AttentionState>().0.lock().unwrap().active(now_ms());
+    let active = app.state::<AttentionState>().attention.lock().unwrap().active(now_ms());
     let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
 
     if active.is_empty() {
@@ -97,7 +109,7 @@ fn title(dev: bool, count: usize, countdown: Option<String>) -> Option<String> {
 /// Update the text beside the icon. Separate from `refresh`: replacing the menu closes it if open.
 pub fn update_title(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
-    let count = app.state::<AttentionState>().0.lock().unwrap().active(now_ms()).len();
+    let count = app.state::<AttentionState>().attention.lock().unwrap().active(now_ms()).len();
     let dev = app.config().identifier.ends_with(".dev");
     let _ = tray.set_title(title(dev, count, focus::countdown(app)));
 }
@@ -105,7 +117,13 @@ pub fn update_title(app: &AppHandle) {
 /// Rebuild the menu and update icon color + count from the current attention state.
 pub fn refresh(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
-    let level = app.state::<AttentionState>().0.lock().unwrap().highest(now_ms());
+    let now = now_ms();
+    let state = app.state::<AttentionState>();
+    let (active, level) = {
+        let att = state.attention.lock().unwrap();
+        (att.active(now), att.highest(now))
+    };
+    *state.last_active.lock().unwrap() = Some(active);
     let icon = match level {
         Level::Ok => ICON_OK,
         Level::Warn => ICON_WARN,
@@ -129,11 +147,11 @@ fn on_menu(app: &AppHandle, id: &str) {
         return;
     }
     if let Some(w) = id.strip_prefix("att-snooze:") {
-        app.state::<AttentionState>().0.lock().unwrap().snooze(w, now_ms() + SNOOZE_MS);
+        app.state::<AttentionState>().attention.lock().unwrap().snooze(w, now_ms() + SNOOZE_MS);
         return refresh(app);
     }
     if let Some(w) = id.strip_prefix("att-ack:") {
-        app.state::<AttentionState>().0.lock().unwrap().ack(w);
+        app.state::<AttentionState>().attention.lock().unwrap().ack(w);
         return refresh(app);
     }
     if let Some(m) = id.strip_prefix("focus-start:") {
@@ -164,11 +182,19 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .build(app)?;
     refresh(app);
-    // Snoozes expire on their own; re-check periodically.
+    // Snoozes expire on their own; only rebuild the menu when active attention actually changes.
     let handle = app.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(60));
-        refresh(&handle);
+        let changed = {
+            let state = handle.state::<AttentionState>();
+            let att = state.attention.lock().unwrap();
+            let mut last = state.last_active.lock().unwrap();
+            attention_changed(&att, &mut last, now_ms())
+        };
+        if changed {
+            refresh(&handle);
+        }
     });
     Ok(())
 }
@@ -177,7 +203,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 pub fn report_attention(app: AppHandle, widget_id: String, title: String, level: Level, message: String) {
     let notify = app
         .state::<AttentionState>()
-        .0
+        .attention
         .lock()
         .unwrap()
         .report(Item { widget_id, title, level, message }, now_ms());
@@ -195,7 +221,7 @@ pub fn report_attention(app: AppHandle, widget_id: String, title: String, level:
 /// A widget was deleted or unmounted: drop its attention entry.
 #[tauri::command]
 pub fn forget_attention(app: AppHandle, widget_id: String) {
-    app.state::<AttentionState>().0.lock().unwrap().remove(&widget_id);
+    app.state::<AttentionState>().attention.lock().unwrap().remove(&widget_id);
     refresh(&app);
 }
 
@@ -211,5 +237,19 @@ mod tests {
         assert_eq!(title(false, 2, None).as_deref(), Some("2"));
         assert_eq!(title(false, 0, Some("18:27".into())).as_deref(), Some("18:27"));
         assert_eq!(title(true, 1, Some("18:27".into())).as_deref(), Some("DEV 1 18:27"));
+    }
+
+    #[test]
+    fn tray_timer_skips_rebuild_until_attention_or_snooze_changes() {
+        let mut att = Attention::default();
+        let mut last = None;
+        assert!(attention_changed(&att, &mut last, 0), "initial tick records baseline");
+        assert!(!attention_changed(&att, &mut last, 60_000), "idle tick skips rebuild");
+
+        att.report(Item { widget_id: "w1".into(), title: "Pulse".into(), level: Level::Warn, message: "stale".into() }, 60_000);
+        att.snooze("w1", 120_000);
+        assert!(!attention_changed(&att, &mut last, 90_000), "still snoozed, active list unchanged");
+        assert!(attention_changed(&att, &mut last, 120_000), "snooze expiry triggers rebuild");
+        assert!(!attention_changed(&att, &mut last, 180_000), "subsequent unchanged tick skips rebuild");
     }
 }

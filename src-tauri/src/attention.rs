@@ -13,7 +13,7 @@ pub enum Level {
     Alert,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub widget_id: String,
     pub title: String,

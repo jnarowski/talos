@@ -48,7 +48,7 @@ impl EnvFile {
         EnvFile { path, cached: Mutex::new((None, HashMap::new())) }
     }
 
-    pub fn vars(&self) -> Result<HashMap<String, String>, String> {
+    pub fn load(&self) -> Result<(Option<SystemTime>, HashMap<String, String>), String> {
         let mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
         let mut c = self.cached.lock().unwrap();
         if c.0 != mtime || mtime.is_none() {
@@ -61,8 +61,83 @@ impl EnvFile {
             }
             *c = (mtime, vars);
         }
-        Ok(c.1.clone())
+        Ok((c.0, c.1.clone()))
     }
+
+    #[cfg(test)]
+    pub fn vars(&self) -> Result<HashMap<String, String>, String> {
+        self.load().map(|(_, vars)| vars)
+    }
+}
+
+fn env_placeholders(s: &str) -> Vec<String> {
+    let re = regex_lite::Regex::new(r"env:([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+    re.captures_iter(s).map(|c| c[1].to_string()).collect()
+}
+
+/// Extract the lowercase hostname from an http(s) URL, rejecting userinfo (`@`) tricks.
+fn extract_host(url: &str) -> Result<String, String> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .ok_or_else(|| "only http(s) URLs are allowed".to_string())?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err("invalid URL host".into());
+    }
+    let host = if let Some(inner) = authority.strip_prefix('[') {
+        inner.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    if host.is_empty() {
+        return Err("invalid URL host".into());
+    }
+    Ok(host.to_ascii_lowercase())
+}
+
+fn configured_habitherd_host(vars: &HashMap<String, String>) -> Option<String> {
+    if let Some(raw) = vars.get("HABITHERD_HOST").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let host = raw.strip_prefix("https://").or_else(|| raw.strip_prefix("http://")).unwrap_or(raw);
+        let authority = host.split(['/', '?', '#']).next().unwrap_or("");
+        if !authority.is_empty() && !authority.contains('@') {
+            return Some(authority.split(':').next().unwrap_or("").to_ascii_lowercase());
+        }
+    }
+    if let Some(url) = vars.get("HABITHERD_URL").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        return extract_host(url).ok();
+    }
+    None
+}
+
+/// Enforce host allowlists for built-in API secrets so a compromised/misconfigured widget
+/// cannot exfiltrate credentials to an unrelated domain.
+fn check_secret_hosts(req: &Request, resolved_url: &str, vars: &HashMap<String, String>) -> Result<(), String> {
+    let host = extract_host(resolved_url)?;
+    let mut keys = env_placeholders(&req.url);
+    for v in req.headers.values() {
+        keys.extend(env_placeholders(v));
+    }
+    for key in keys {
+        let allowed: Option<Vec<String>> = match key.as_str() {
+            "TODOIST_TOKEN" => Some(vec!["api.todoist.com".into()]),
+            "LINEAR_API_KEY" => Some(vec!["api.linear.app".into()]),
+            "HABITHERD_API_KEY" => {
+                let mut hosts = vec!["app.habitherd.com".into()];
+                if let Some(extra) = configured_habitherd_host(vars) {
+                    hosts.push(extra);
+                }
+                Some(hosts)
+            }
+            _ => None,
+        };
+        if let Some(allowed) = allowed {
+            if !allowed.iter().any(|h| h == &host) {
+                return Err(format!("{key} is not allowed for host {host}"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Replace every `env:NAME` in `s` with its value. Missing names are an error naming the key.
@@ -105,9 +180,15 @@ pub struct Response {
     body: String,
 }
 
-/// Short-lived GET cache keyed on the request *before* secret substitution.
 #[derive(Default)]
-pub struct Cache(Mutex<HashMap<String, (Instant, Response)>>);
+struct CacheInner {
+    env_mtime: Option<SystemTime>,
+    entries: HashMap<String, (Instant, Response)>,
+}
+
+/// Short-lived GET cache keyed on the request *before* secret substitution, invalidated when `.env` changes.
+#[derive(Default)]
+pub struct Cache(Mutex<CacheInner>);
 
 impl Cache {
     fn key(r: &Request) -> String {
@@ -115,14 +196,21 @@ impl Cache {
         h.sort();
         format!("{} {} {:?}", r.method, r.url, h)
     }
+    fn sync_env_mtime(&self, env_mtime: Option<SystemTime>) {
+        let mut c = self.0.lock().unwrap();
+        if c.env_mtime != env_mtime {
+            c.entries.clear();
+            c.env_mtime = env_mtime;
+        }
+    }
     fn get(&self, key: &str, ttl: Duration) -> Option<Response> {
         let c = self.0.lock().unwrap();
-        c.get(key).filter(|(at, _)| at.elapsed() < ttl).map(|(_, r)| r.clone())
+        c.entries.get(key).filter(|(at, _)| at.elapsed() < ttl).map(|(_, r)| r.clone())
     }
     fn put(&self, key: String, r: Response) {
         let mut c = self.0.lock().unwrap();
-        c.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
-        c.insert(key, (Instant::now(), r));
+        c.entries.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
+        c.entries.insert(key, (Instant::now(), r));
     }
 }
 
@@ -131,6 +219,7 @@ fn perform(req: &Request, vars: &HashMap<String, String>) -> Result<Response, St
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("only http(s) URLs are allowed".into());
     }
+    check_secret_hosts(req, &url, vars)?;
     let mut r = ureq::request(&req.method.to_uppercase(), &url).timeout(Duration::from_secs(15));
     for (k, v) in &req.headers {
         r = r.set(k, &substitute(v, vars)?);
@@ -155,7 +244,8 @@ pub async fn http_request(
     cache: tauri::State<'_, Cache>,
     request: Request,
 ) -> Result<Response, String> {
-    let vars = env.vars()?;
+    let (env_mtime, vars) = env.load()?;
+    cache.sync_env_mtime(env_mtime);
     let ttl = Duration::from_secs(request.cache_sec.unwrap_or(10));
     let cacheable = request.method.eq_ignore_ascii_case("GET") && !ttl.is_zero();
     let key = Cache::key(&request);
@@ -245,5 +335,50 @@ mod tests {
         c.put(key.clone(), Response { status: 200, body: "x".into() });
         assert!(c.get(&key, Duration::from_secs(10)).is_some());
         assert!(c.get(&key, Duration::ZERO).is_none());
+    }
+
+    #[test]
+    fn cache_invalidates_when_env_mtime_changes() {
+        let c = Cache::default();
+        let t1 = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        let t2 = SystemTime::UNIX_EPOCH + Duration::from_secs(200);
+        c.sync_env_mtime(Some(t1));
+        c.put("k".into(), Response { status: 200, body: "v1".into() });
+        c.sync_env_mtime(Some(t1));
+        assert!(c.get("k", Duration::from_secs(10)).is_some());
+        c.sync_env_mtime(Some(t2));
+        assert!(c.get("k", Duration::from_secs(10)).is_none());
+    }
+
+    #[test]
+    fn built_in_secrets_enforce_host_allowlists() {
+        let vars = HashMap::from([
+            ("TODOIST_TOKEN".into(), "t".into()),
+            ("HABITHERD_API_KEY".into(), "h".into()),
+            ("LINEAR_API_KEY".into(), "l".into()),
+        ]);
+        let req = |url: &str, hdr: &str| Request {
+            method: "GET".into(),
+            url: url.into(),
+            headers: HashMap::from([("Authorization".into(), hdr.into())]),
+            body: None,
+            cache_sec: None,
+        };
+
+        assert!(check_secret_hosts(&req("https://api.todoist.com/api/v1/tasks", "Bearer env:TODOIST_TOKEN"), "https://api.todoist.com/api/v1/tasks", &vars).is_ok());
+        assert!(check_secret_hosts(&req("https://evil.com/steal", "Bearer env:TODOIST_TOKEN"), "https://evil.com/steal", &vars).is_err());
+        assert!(check_secret_hosts(&req("https://evil.com/?t=env:TODOIST_TOKEN", ""), "https://evil.com/?t=t", &vars).is_err());
+        assert!(check_secret_hosts(&req("https://api.todoist.com@evil.com/", "Bearer env:TODOIST_TOKEN"), "https://api.todoist.com@evil.com/", &vars).is_err());
+
+        assert!(check_secret_hosts(&req("https://api.linear.app/graphql", "env:LINEAR_API_KEY"), "https://api.linear.app/graphql", &vars).is_ok());
+        assert!(check_secret_hosts(&req("https://evil.com/graphql", "env:LINEAR_API_KEY"), "https://evil.com/graphql", &vars).is_err());
+
+        assert!(check_secret_hosts(&req("https://app.habitherd.com/api/habits", "env:HABITHERD_API_KEY"), "https://app.habitherd.com/api/habits", &vars).is_ok());
+        assert!(check_secret_hosts(&req("https://evil.com/api/habits", "env:HABITHERD_API_KEY"), "https://evil.com/api/habits", &vars).is_err());
+
+        // Configured HabitHerd host in .env is also permitted.
+        let mut custom_vars = vars.clone();
+        custom_vars.insert("HABITHERD_HOST".into(), "habits.local".into());
+        assert!(check_secret_hosts(&req("http://habits.local:3000/api/habits", "env:HABITHERD_API_KEY"), "http://habits.local:3000/api/habits", &custom_vars).is_ok());
     }
 }

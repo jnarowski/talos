@@ -152,4 +152,38 @@ describe("AgendaWidget", () => {
     await act(async () => el.querySelector<HTMLElement>(".cal-event")!.click());
     expect(open).toHaveBeenCalledWith("e1", expect.any(HTMLElement), expect.objectContaining({ prep: expect.objectContaining({ title: "Board sync" }) }));
   });
+
+  it("ticks its clock between polls so an upcoming event transitions to active", async () => {
+    vi.useFakeTimers();
+    try {
+      const base = new Date(2026, 10, 20, 9, 59, 0).getTime();
+      vi.setSystemTime(base);
+      const soon = { id: "e-soon", title: "Standup", start: base + 60_000, end: base + 1_860_000, allDay: false, calendar: "Work", color: "", optional: false };
+      vi.mocked(fetchEvents).mockClear().mockResolvedValue([soon]);
+      vi.mocked(fetchTasks).mockClear().mockResolvedValue([]);
+
+      const el = document.createElement("div");
+      const Widget = agendaWidget.component;
+      const root = createRoot(el);
+      await act(async () => {
+        root.render(<Widget config={{ intervalSec: 600 }} setConfig={vi.fn()} setAttention={vi.fn()} setTitle={vi.fn()} />);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+      expect(el.querySelector(".cal-event.next")).not.toBeNull();
+      expect(el.querySelector(".cal-event.now")).toBeNull();
+
+      // Advance 90s (well below the 600s poll interval): clock ticks and event becomes active without re-polling.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(90_000);
+      });
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+      expect(el.querySelector(".cal-event.now")).not.toBeNull();
+      act(() => root.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

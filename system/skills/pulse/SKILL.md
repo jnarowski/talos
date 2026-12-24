@@ -5,9 +5,9 @@ description: |
   Daily Pulse: where each of {{name}}'s quarter projects actually stands. Reads the current quarter's
   goals and projects from plan/quarter.md (owner, success line, Linear projects, Slack channels, docs),
   builds a one-line status per project from Linear status updates plus Granola, Todoist and Slack,
-  scores progress, and lists what needs attention. Writes plan/pulse.md and ~/.config/talos/pulse.json.
-  States facts only: it never suggests what to do next. Use when the user says "pulse", "run the pulse",
-  "how are my projects", or when /daily-brief calls it.
+  computes deterministic milestone progress and weekly effort, and lists what needs attention. Writes
+  plan/pulse.md and ~/.config/talos/pulse.json. States facts only: it never suggests what to do next.
+  Use when the user says "pulse", "run the pulse", "how are my projects", or when /daily-brief calls it.
 argument-hint: "[YYYY-MM-DD]"
 ---
 
@@ -40,7 +40,7 @@ When a lower source seems to contradict a higher one on interpretation, the high
    - `linear`: Linear project slugs from the project URLs (`get_project` accepts a slug as its query)
    - `slack`: channel names
    - `docs`: reference links
-3. Read the previous `~/.config/talos/pulse.json` (yesterday's, or today's earlier run on a rerun) if it exists, before anything overwrites it. Its per-project `progress`, matched by `projectId`, is the starting point for Step 3c.
+3. Do not estimate or carry forward subjective percentage guesses. Progress comes only from deterministic counts (goal `success` milestones in `quarterly-focus.json`, Linear issue ratios when applicable, and weekly activity history).
 
 **Personal goals.** A goal with `personal: true` runs lighter than the work goals:
 - Sources: its Todoist section, and Granola meetings where the user made a commitment about it. Skip Linear and Slack.
@@ -137,26 +137,13 @@ Write each `text` in plain words that say what the item is, and link its source 
 
 **The altitude rule:** a line earns its place only if it would change what the user does or believes about the project. Everything else stays in evidence.
 
-## Step 3c: Score each project's progress
+## Step 3c: Deterministic progress only (no AI percentage estimates)
 
-Each work project gets a `progress` percentage, a `progressBasis` and a `progressReason`. Personal goals get none.
+Do **not** estimate a subjective `steps` percentage for projects. AI-estimated `progressBasis: "steps"` percentages are retired; `pulse_json.py` strips them.
 
-**Basis `steps` is the default.** Issue counts measure build tasks, while most success lines describe outcomes.
-
-**Basis `linear`** only when every Linear project in the row has a target date and at least one issue, and none of them is an ongoing bucket (a standing backlog with no finish line). Progress is completed issues divided by all issues that aren't canceled or duplicate, summed across its Linear projects. If the result lands above the next ladder rung over the `steps` score, use `steps` and say why in `progressReason`.
-
-Score `steps` against the project's `success` line on this ladder:
-
-| % | Means |
-|---|---|
-| 0 | Not started |
-| 10 | Owner and success defined |
-| 25 | Plan or brief written and agreed |
-| 50 | Underway, with first results |
-| 75 | Most of the success line met |
-| 100 | Success line met |
-
-**Keep it honest and stable.** Start from yesterday's `progress` (Step 1). A `steps` score moves up only with new dated evidence, recorded in `progressReason`. It moves down only when scope was added or something was undone, and the reason says which. When the basis changes, score fresh and say so.
+- Set `progressBasis: "linear"` **only** when every Linear project in the row has a target date and at least one issue, and none of them is an ongoing bucket (a standing backlog with no finish line). `pulse_json.py` computes the deterministic percentage directly from completed vs. non-canceled/non-duplicate issues.
+- For all other projects (and all personal goals), leave `progress`, `progressBasis`, and `progressReason` as `null`.
+- Goal completion is measured deterministically by `milestones` (`successMet` checkboxes in `plan/quarter.md`) and quarter momentum by `effortByWeek` (deduplicated dated activity from `plan/history.jsonl` and today's pulse), both computed by `pulse_json.py`.
 
 ## Step 3d: Write each work goal's verdict
 
@@ -175,12 +162,12 @@ You write the judgment; a script does the arithmetic. Write a facts file to `~/.
 python3 .claude/skills/pulse/scripts/pulse_json.py --facts ~/.config/talos/pulse.facts.json --tz {{timezone}}
 ```
 
-- **Facts per project**, keyed by project `id`: `status`, `stallReason`, `summary` (Step 3a), `linear` (Step 2), `lastUpdate` (`{date, health, url}` of the latest status update, the stalest one for a roll-up, or null), `progress`, `progressBasis`, `progressReason` (Step 3c), `owner` (only when you fell back from the doc's owner, otherwise null), `url` (the project's best link) and `evidence`. Every project in quarterly-focus.json needs an entry, personal goals' included.
+- **Facts per project**, keyed by project `id`: `status`, `stallReason`, `summary` (Step 3a), `linear` (Step 2), `lastUpdate` (`{date, health, url}` of the latest status update, the stalest one for a roll-up, or null), `owner` (only when you fell back from the doc's owner, otherwise null), `url` (the project's best link) and `evidence`. Optionally include `progressBasis: "linear"` (with `progressReason`) only when Step 3c applies; omit or set `null` otherwise. Every project in quarterly-focus.json needs an entry, personal goals' included.
 - **Facts per goal**, keyed by goal `id`: `verdict` (Step 3d; required for every work goal, left out for personal goals), `todoist` (goal-level items that matched no project) and `tasks` (open tasks from its Quarterly Focus Todoist section, plus any overdue task from the goal's other Todoist projects, each `{text, due, overdue, url}` with `url` = `https://app.todoist.com/app/task/<id>`). Talos shows overdue tasks here, so every overdue task for the goal must be in this list.
 - Plus `date`, `sourceIssues` and the Step 3b `attention` candidates.
 - `url` values are https or null.
 
-The script computes the rest the same way every run: quarter elapsed, goal status (worst of its projects), goal progress (average), success met, counts, personal goals' nulls, attention order and overflow, the top 3 tasks, the evidence window, and each project's trend against last week (from `plan/history.jsonl`). After writing `pulse.json` it adds the day to `plan/history.jsonl` and rebuilds `feed.json`. It validates against `contracts/pulse.schema.json` and only then replaces `pulse.json`. On a problem it prints one line each and exits 1: fix the facts and run it again. If it still fails after one retry, keep yesterday's file and add `pulse.json: <first problem>` to Source Issues.
+The script computes the rest the same way every run: quarter elapsed, goal status (worst of its projects), deterministic milestone counts (`milestones` / `successMet`), deterministic Linear issue progress (if any), weekly effort counts (`effortByWeek`), counts, personal goals' nulls, attention order and overflow, the top 3 tasks, the evidence window, and each project's trend against last week (from `plan/history.jsonl`). After writing `pulse.json` it adds the day to `plan/history.jsonl` and rebuilds `feed.json`. It validates against `contracts/pulse.schema.json` and only then replaces `pulse.json`. On a problem it prints one line each and exits 1: fix the facts and run it again. If it still fails after one retry, keep yesterday's file and add `pulse.json: <first problem>` to Source Issues.
 
 ## Step 5: Write the note
 
@@ -201,10 +188,10 @@ Quarter 54% elapsed.
 
 ### Where things stand
 
-**🟡 Ship the new search** · 30% · 0/3 success met
+**🟡 Ship the new search** · 0/3 milestones
 *Indexing is moving and on track for the December cutover. The ranking work has had no update in three weeks.*
-- 🟢 [Indexing pipeline](url) · Priya · 50%: Nov 16, backfill finished for all tenants, cutover set for Dec 9.
-- 🔴 [Ranking v2](url) · Sam · 10%: no Linear update since it was created Oct 29.
+- 🟢 [Indexing pipeline](url) · Priya: Nov 16, backfill finished for all tenants, cutover set for Dec 9.
+- 🔴 [Ranking v2](url) · Sam: no Linear update since it was created Oct 29.
 
 **Get stronger** (personal)
 - Run three times a week · {{name}}: ran Monday and Thursday; skipped the weekend.
@@ -216,8 +203,8 @@ Quarter 54% elapsed.
 Rules:
 
 - **Needs your attention** shows the first 5 items of `attention`, in order, then `+N more in pulse.json` when `attentionOverflow` is above 0. When the list is empty, write `Nothing needs you today.`
-- **Where things stand** has one line per project: status icon, linked name, owner, progress, then the one-liner.
-- Goal lines are bold: status icon, title, goal progress, success met. A personal goal's line is just its title and `(personal)`. A work goal's `verdict` goes on the line below it, in italics.
+- **Where things stand** has one line per project: status icon, linked name, owner, deterministic Linear `%` only when present, then the one-liner.
+- Goal lines are bold: status icon, title, and `done/total milestones`. A personal goal's line is just its title and `(personal)`. A work goal's `verdict` goes on the line below it, in italics.
 - Icons: 🟢 moving, 🟡 slow, 🔴 stalled, ⚪ quiet. A new Linear project with no update yet is 🟢.
 - Link each project name to its main Linear project, otherwise its first doc link, otherwise none.
 - Goals in quarter.md order, projects in the order listed.

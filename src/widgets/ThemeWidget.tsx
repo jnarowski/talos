@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Circle, CircleCheck } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { useSource } from "../sdk/useSource";
@@ -8,8 +8,11 @@ import { type FeedActivity, parseFeed, shortDate } from "./feed";
 import { parseFocus, type QuarterlyFocus } from "./quarterlyFocus";
 import type { WidgetModule, WidgetProps } from "./types";
 
-// The year's theme from quarterly-focus.json: its title, the theme note's opening paragraphs, and a link to the note.
-// Below it, the year's theme moments from feed.json (pulse evidence marked `theme: true`), collapsed until opened.
+// The year's theme from quarterly-focus.json: its title, the theme note's opening paragraphs, optional yearly goals,
+// and a link to the note. Below it, the year's theme moments from feed.json (pulse evidence marked `theme: true`),
+// collapsed until opened.
+
+const plainButton = "block cursor-pointer appearance-none border-0 bg-transparent p-0 text-left [font-family:inherit]";
 
 /** null until there's a plan: /setup (or the quarter parser) writes quarterly-focus.json. */
 const loadFocus = async (): Promise<QuarterlyFocus | null> => {
@@ -22,9 +25,10 @@ const loadMoments = async (): Promise<FeedActivity[]> => parseFeed((await readCo
 
 function ThemeWidget(_: WidgetProps) {
   const { data: focus, error, loading } = useSource<QuarterlyFocus | null>(loadFocus, { intervalSec: 300, key: "quarterly-focus" });
-  const { data: moments } = useSource<FeedActivity[]>(loadMoments, { intervalSec: 300, key: "theme-moments" });
+  const { data: moments } = useSource<FeedActivity[]>(loadMoments, { intervalSec: 300, key: "theme-moments", reportFreshness: false });
   const [openError, setOpenError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [goalsExpanded, setGoalsExpanded] = useState(false);
   if (!focus) {
     if (error || loading) return <div className="theme p-5 text-sm text-muted-foreground">{error ? `⚠︎ ${error}` : "Loading…"}</div>;
     return (
@@ -37,6 +41,8 @@ function ThemeWidget(_: WidgetProps) {
     );
   }
 
+  const yearGoals = focus.yearGoals ?? [];
+  const doneYearGoals = yearGoals.filter((g) => g.done).length;
   const open = () => invoke("open_wikilink", { from: focus.source, target: focus.theme.note }).catch((e) => setOpenError(String(e)));
   return (
     <div className="focus theme">
@@ -44,7 +50,7 @@ function ThemeWidget(_: WidgetProps) {
       <button className="focus-theme" title="Open in Obsidian" onClick={open}>
         {focus.theme.title}
       </button>
-      {/* The summary and moments scroll; the title and the note link stay put. */}
+      {/* The summary, yearly goals and moments scroll; the title and the note link stay put. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!focus.theme.summary && (
           <p className="theme-summary-empty m-0 mt-3 text-[12.5px] leading-relaxed text-muted-foreground">
@@ -59,9 +65,44 @@ function ThemeWidget(_: WidgetProps) {
               {p}
             </p>
           ))}
+        {yearGoals.length > 0 && (
+          <div className="theme-year-goals mt-4">
+            <button
+              className={cn(plainButton, "text-[12px] font-medium text-foreground/85 hover:text-primary")}
+              aria-expanded={goalsExpanded}
+              onClick={() => setGoalsExpanded(!goalsExpanded)}
+            >
+              <span className="flex items-center gap-1">
+                <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", goalsExpanded && "rotate-90")} />
+                Yearly goals · {doneYearGoals > 0 ? `${doneYearGoals}/${yearGoals.length}` : yearGoals.length}
+              </span>
+            </button>
+            {goalsExpanded && (
+              <ul className="m-0 mt-2 list-none p-0 pl-[18px]">
+                {yearGoals.map((g, i) => (
+                  <li key={g.id ?? `${g.title}-${i}`} className="theme-year-goal flex items-start gap-2 py-1 text-[12.5px] leading-snug text-foreground/85">
+                    {g.done ? (
+                      <CircleCheck className="mt-0.5 size-3.5 shrink-0 text-primary" aria-label="Done" />
+                    ) : (
+                      <Circle className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/50" aria-label="In progress" />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className={cn("block font-medium", g.done && "text-muted-foreground line-through")}>{g.title}</span>
+                      {g.success && <span className="mt-0.5 block text-[11.5px] text-muted-foreground">{g.success}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         {!!moments?.length && (
           <div className="theme-moments mt-4">
-            <button className="text-[12px] font-medium text-foreground/85 hover:text-primary" onClick={() => setExpanded(!expanded)}>
+            <button
+              className={cn(plainButton, "text-[12px] font-medium text-foreground/85 hover:text-primary")}
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
               <span className="flex items-center gap-1">
                 <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")} />
                 Theme moments · {moments.length}
@@ -81,7 +122,7 @@ function ThemeWidget(_: WidgetProps) {
           </div>
         )}
       </div>
-      <button className="theme-open shrink-0 pt-3 text-[12px] text-muted-foreground hover:text-primary" onClick={open}>
+      <button className={cn(plainButton, "theme-open shrink-0 pt-3 text-[12px] text-muted-foreground hover:text-primary")} onClick={open}>
         Open the theme note ↗
       </button>
       {openError && <div className="mt-1.5 text-xs text-warning">⚠︎ {openError}</div>}
