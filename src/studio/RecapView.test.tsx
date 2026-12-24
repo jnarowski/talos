@@ -6,7 +6,7 @@ import type { YearGoal } from "../widgets/quarterlyFocus";
 import weekFixture from "../widgets/fixtures/week.json";
 import { parseWeek, type WeekData } from "../widgets/week";
 import RecapView from "./RecapView";
-import { buildRidgeGeometry } from "./recapUtils";
+import { applyDirectionEdits, buildRidgeGeometry, makeInitialDirectionDraft } from "./recapUtils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -493,8 +493,8 @@ describe("RecapView", () => {
       const payload = writeCall[1] as { content: string };
       const parsed = parseWeek(payload.content);
       expect(parsed).not.toBeNull();
-      expect(parsed?.plan?.status).toBe("confirmed");
-      expect(parsed?.plan?.confirmedAt).toBe("2027-02-15T08:45:00-07:00");
+      expect(parsed?.plan?.status).toBe("draft");
+      expect(parsed?.plan?.confirmedAt).toBeNull();
       expect(parsed?.plan?.focusBlocks).toHaveLength(1);
       expect(parsed?.plan?.priorities.map((p) => p.title)).toEqual([
         "Finish final 3 tenant migrations",
@@ -785,5 +785,82 @@ describe("RecapView", () => {
     } finally {
       unmount();
     }
+  });
+
+  // Regression tests for Wave 1 holistic review findings (#4 and #5)
+  it("prefills practice and letGo from recap suggestions when plan lacks them, persists them on save, and preserves explicit plan values", async () => {
+    // 1. When plan has null practice/letGo, prefill from recap.practice and recap.letGo
+    const base = makeRichWeek();
+    const weekWithNullPlanSuggestions: WeekData = {
+      ...base,
+      plan: {
+        ...base.plan!,
+        status: "draft",
+        confirmedAt: null,
+        practice: null,
+        letGo: null,
+      },
+    };
+    const draftFromNullPlan = makeInitialDirectionDraft(weekWithNullPlanSuggestions);
+    expect(draftFromNullPlan.practice).toBe("Protected three morning blocks before opening Slack.");
+    expect(draftFromNullPlan.letGo).toBe("Skipped optional telemetry refactor.");
+
+    // 2. When plan is null, prefill from recap.practice and recap.letGo
+    const weekWithoutPlan: WeekData = { ...base, plan: null };
+    const draftWithoutPlan = makeInitialDirectionDraft(weekWithoutPlan);
+    expect(draftWithoutPlan.practice).toBe("Protected three morning blocks before opening Slack.");
+    expect(draftWithoutPlan.letGo).toBe("Skipped optional telemetry refactor.");
+
+    // 3. When plan already sets practice/letGo, preserve plan values over recap suggestions
+    const draftWithPlanValues = makeInitialDirectionDraft(base);
+    expect(draftWithPlanValues.practice).toBe("Finish one concrete milestone before opening Slack.");
+    expect(draftWithPlanValues.letGo).toBe("Deferring telemetry cleanup until after Mar 15.");
+
+    // 4. RecapView displays Friday's suggested practice/letGo ready to edit and persists them instead of null
+    const { el, unmount } = await renderRecap({ week: weekWithNullPlanSuggestions });
+    try {
+      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const letGo = el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
+      expect(practice.value).toBe("Protected three morning blocks before opening Slack.");
+      expect(letGo.value).toBe("Skipped optional telemetry refactor.");
+
+      const saveBtn = el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
+      expect(saveBtn.disabled).toBe(false);
+      await act(async () => void saveBtn.click());
+
+      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
+      expect(writeCall).toBeDefined();
+      const parsed = parseWeek((writeCall[1] as { content: string }).content);
+      expect(parsed).not.toBeNull();
+      expect(parsed?.plan?.practice).toBe("Protected three morning blocks before opening Slack.");
+      expect(parsed?.plan?.letGo).toBe("Skipped optional telemetry refactor.");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("resets status to draft and confirmedAt to null when editing direction on a previously confirmed plan", () => {
+    const confirmedWeek = makeRichWeek();
+    expect(confirmedWeek.plan?.status).toBe("confirmed");
+    expect(confirmedWeek.plan?.confirmedAt).toBe("2027-02-15T08:45:00-07:00");
+
+    const updated = applyDirectionEdits(
+      confirmedWeek,
+      {
+        priorities: confirmedWeek.plan!.priorities,
+        practice: "Updated practice after confirmation.",
+        letGo: "Updated let-go after confirmation.",
+      },
+      "2027-02-19T17:30:00-07:00",
+    );
+
+    expect(updated.updatedAt).toBe("2027-02-19T17:30:00-07:00");
+    expect(updated.plan?.status).toBe("draft");
+    expect(updated.plan?.confirmedAt).toBeNull();
+    expect(updated.plan?.practice).toBe("Updated practice after confirmation.");
+    expect(updated.plan?.letGo).toBe("Updated let-go after confirmation.");
+    expect(updated.plan?.capacity).toEqual(confirmedWeek.plan?.capacity);
+    expect(updated.plan?.focusBlocks).toEqual(confirmedWeek.plan?.focusBlocks);
+    expect(parseWeek(JSON.stringify(updated))).not.toBeNull();
   });
 });

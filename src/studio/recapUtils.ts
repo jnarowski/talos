@@ -281,8 +281,8 @@ export function makeInitialDirectionDraft(week: WeekData): DirectionDraftState {
       : existing.map((p, i) => ({ key: p.id ?? `p-row-${i}`, raw: { ...p } }));
   return {
     priorities,
-    practice: week.plan?.practice ?? "",
-    letGo: week.plan?.letGo ?? "",
+    practice: week.plan?.practice ?? week.recap?.practice ?? "",
+    letGo: week.plan?.letGo ?? week.recap?.letGo ?? "",
   };
 }
 
@@ -300,8 +300,10 @@ export function validateDirectionDraft(draft: DirectionDraft): string | null {
 
 /**
  * Produces a schema-compliant WeekData with updated Next Week direction fields,
- * preserving every other section, plan.status, confirmedAt, capacity, existing metadata
- * on edited priorities, and reconciling any focusBlocks whose priorityId was removed.
+ * resetting plan.status to "draft" and confirmedAt to null so post-confirmation
+ * edits must be re-confirmed and reach downstream sync, while preserving every
+ * other section, capacity, existing metadata on edited priorities, and
+ * reconciling any focusBlocks whose priorityId was removed.
  */
 export function applyDirectionEdits(
   week: WeekData,
@@ -328,6 +330,8 @@ export function applyDirectionEdits(
   const nextPlan = existingPlan
     ? {
         ...existingPlan,
+        status: "draft" as const,
+        confirmedAt: null,
         priorities: cleanedPriorities,
         practice,
         letGo,
