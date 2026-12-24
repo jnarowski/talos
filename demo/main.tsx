@@ -58,34 +58,43 @@ const DEMO_SECTIONS = [
   { id: "sec-agent-review", project_id: "proj-agent", name: "Review" },
 ];
 
-const task = (id: string, content: string, due: string | null, extra: object = {}) => ({
+type DemoTask = {
+  id: string;
+  content: string;
+  priority: number;
+  due: { date: string; string?: string; is_recurring?: boolean; timezone?: string | null } | null;
+  labels: string[];
+  description: string;
+  checked: boolean;
+  project_id?: string;
+  section_id?: string | null;
+};
+
+const task = (id: string, content: string, due: string | null, extra: Partial<DemoTask> = {}): DemoTask => ({
   id, content, priority: 1, due: due ? { date: due } : null, labels: [], description: "", checked: false, ...extra,
 });
-const TASKS = [
+const TASKS: DemoTask[] = [
   task("t1", "Review Priya's backfill fix", "2027-02-18", { priority: 4, project_id: "proj-qf", section_id: "sec-search" }),
   task("t2", "Draft the events-column ticket for Ranking v2", "2027-02-18", { priority: 3, project_id: "proj-qf", section_id: "sec-search" }),
   task("t3", "Book the half marathon", "2027-02-18", { project_id: "proj-qf", section_id: "sec-stronger" }),
   task("t4", "Send weekly update", "2027-02-17", { priority: 2, project_id: "proj-qf", section_id: "sec-lead" }),
   task("t5", "Run, 5k easy", "2027-02-18T07:00:00", { project_id: "proj-qf", section_id: "sec-stronger" }),
 ];
-const OVERDUE_EXTRA = [
+const OVERDUE_EXTRA: DemoTask[] = [
   task("o2", "Audit stale search fallback flags", "2027-02-16", { priority: 3, project_id: "proj-qf", section_id: "sec-search" }),
 ];
-const INBOX_TASKS = [
+const INBOX_TASKS: DemoTask[] = [
   task("i1", "Write post-cutover tenant runbook note", null, { priority: 2, project_id: "proj-inbox" }),
   task("i2", "Confirm dentist follow-up appointment", null, { priority: 1, project_id: "proj-inbox" }),
 ];
-const GOAL_TASKS = [
+const GOAL_EXTRA: DemoTask[] = [
   task("g1", "Cut over tenants #8–#10 to new search index", "2027-02-19", { priority: 4, project_id: "proj-qf", section_id: "sec-search" }),
-  TASKS[1],
-  TASKS[2],
-  TASKS[3],
 ];
-const BACKLOG_TASKS = [
+const BACKLOG_TASKS: DemoTask[] = [
   task("b1", "Evaluate query cache warming strategy", null, { priority: 2 }),
   task("b2", "Clean up legacy telemetry alert dashboards", null, { priority: 1 }),
 ];
-const SUGGESTED = [
+const SUGGESTED: DemoTask[] = [
   task("s1", "Ask Sam to scope the nightly load test", null, {
     labels: ["suggested"],
     project_id: "proj-agent",
@@ -99,7 +108,7 @@ const SUGGESTED = [
     description: "Open question from the Ranking v2 review: who owns the events schema.\n\nFrom [Ranking v2 review](https://example.com/meeting/2)",
   }),
 ];
-const AGENT_PROPOSALS = [
+const AGENT_PROPOSALS: DemoTask[] = [
   task("ap1", "Prepare rollback verification script for tenants #8–#10", null, {
     priority: 3,
     project_id: "proj-agent",
@@ -113,7 +122,12 @@ const AGENT_PROPOSALS = [
     description: "Agent Ready queue proposal synthesized from Wednesday architecture notes.",
   }),
 ];
-const ALL_DEMO_TASKS = [...TASKS, ...OVERDUE_EXTRA, ...INBOX_TASKS, ...GOAL_TASKS, ...BACKLOG_TASKS, ...SUGGESTED, ...AGENT_PROPOSALS];
+const demoTasks = new Map<string, DemoTask>(
+  [...TASKS, ...OVERDUE_EXTRA, ...INBOX_TASKS, ...GOAL_EXTRA, ...BACKLOG_TASKS, ...SUGGESTED, ...AGENT_PROPOSALS].map(
+    (t) => [t.id, { ...t, labels: [...t.labels], due: t.due ? { ...t.due } : null }],
+  ),
+);
+let nextDemoTaskSeq = 1;
 const iso = (ms: number) => new Date(ms).toISOString();
 const CHECKS = [
   ["Daily brief", "up", at(7, 31)], ["Pulse", "up", at(7, 34)], ["Action items", "up", at(7, 36)],
@@ -176,29 +190,126 @@ function http(url: string, method = "GET", body?: string): unknown {
   if (url.includes("/labels")) return { results: [{ name: "suggested", color: "grey" }] };
   if (url.includes("todoist")) {
     const decoded = decodeURIComponent(url);
+    const activeTasks = () => [...demoTasks.values()].filter((t) => !t.checked);
+    const dueDayOf = (t: DemoTask) => (t.due?.date ? t.due.date.slice(0, 10) : null);
     if (url.includes("/projects")) return { results: DEMO_PROJECTS };
     if (url.includes("/sections")) return { results: DEMO_SECTIONS };
     if (url.includes("/sync") && method === "POST") {
       const params = new URLSearchParams(body ?? "");
-      const commands = JSON.parse(params.get("commands") ?? "[]") as Array<{ uuid?: string }>;
-      const sync_status = Object.fromEntries(commands.filter((c) => c.uuid).map((c) => [c.uuid!, "ok"]));
+      const commands = JSON.parse(params.get("commands") ?? "[]") as Array<{
+        type: string;
+        uuid?: string;
+        args?: Record<string, any>;
+      }>;
+      const sync_status: Record<string, string> = {};
+      for (const cmd of commands) {
+        if (!cmd.uuid) continue;
+        const t = cmd.args?.id ? demoTasks.get(String(cmd.args.id)) : undefined;
+        if (t) {
+          if (cmd.type === "item_update") {
+            if ("due" in cmd.args!) t.due = cmd.args!.due ? { ...cmd.args!.due } : null;
+            if (Array.isArray(cmd.args!.labels)) t.labels = [...cmd.args!.labels];
+          } else if (cmd.type === "item_move") {
+            if (cmd.args!.section_id) {
+              const sec = DEMO_SECTIONS.find((s) => s.id === cmd.args!.section_id);
+              t.section_id = String(cmd.args!.section_id);
+              if (sec) t.project_id = sec.project_id;
+            } else if (cmd.args!.project_id) {
+              t.project_id = String(cmd.args!.project_id);
+              t.section_id = null;
+            }
+          } else if (cmd.type === "item_close") {
+            t.checked = true;
+          }
+        }
+        sync_status[cmd.uuid] = "ok";
+      }
       return { sync_status };
     }
-    if (url.includes("/close") && method === "POST") return {};
+    if (url.includes("/close") && method === "POST") {
+      const match = /\/tasks\/([^/]+)\/close/.exec(decoded);
+      if (match && demoTasks.has(match[1])) demoTasks.get(match[1])!.checked = true;
+      return {};
+    }
     if (method === "POST" && url.endsWith("/tasks")) {
-      const payload = JSON.parse(body ?? "{}") as { content?: string };
-      return task(`created-${Date.now()}`, payload.content ?? "Created task", null);
+      const payload = JSON.parse(body ?? "{}") as {
+        content?: string;
+        description?: string;
+        due_string?: string;
+        priority?: number;
+        project_id?: string;
+        section_id?: string;
+      };
+      const dueIso =
+        payload.due_string && /^\d{4}-\d{2}-\d{2}$/.test(payload.due_string)
+          ? payload.due_string
+          : payload.due_string === "friday"
+            ? "2027-02-19"
+            : null;
+      const sec = payload.section_id ? DEMO_SECTIONS.find((s) => s.id === payload.section_id) : undefined;
+      const created = task(`created-${nextDemoTaskSeq++}`, payload.content ?? "Created task", dueIso, {
+        description: payload.description ?? "",
+        priority: payload.priority ?? 1,
+        project_id: payload.project_id ?? sec?.project_id ?? "proj-inbox",
+        section_id: payload.section_id ?? null,
+      });
+      demoTasks.set(created.id, created);
+      return created;
     }
     if (decoded.includes("ids=")) {
       const ids = (decoded.split("ids=")[1] ?? "").split("&")[0].split(",");
-      return { results: ALL_DEMO_TASKS.filter((t) => ids.includes(t.id)) };
+      return { results: activeTasks().filter((t) => ids.includes(t.id)) };
     }
-    if (decoded.includes("no date & !#Inbox")) return { results: BACKLOG_TASKS };
-    if (decoded.includes("#Agent") && decoded.includes("/Ready")) return { results: AGENT_PROPOSALS };
-    if (decoded.includes("@suggested") && !decoded.includes("!@suggested")) return { results: SUGGESTED };
-    if (decoded.includes("overdue & !@suggested")) return { results: [TASKS[3], ...OVERDUE_EXTRA] };
-    if (decoded.includes("#Inbox")) return { results: INBOX_TASKS };
-    if (decoded.includes("#Quarterly Focus")) return { results: GOAL_TASKS };
+    const rangeMatch = /due after:\s*(\d{4}-\d{2}-\d{2})\s*&\s*due before:\s*(\d{4}-\d{2}-\d{2})/.exec(decoded);
+    if (rangeMatch) {
+      const [, after, before] = rangeMatch;
+      return {
+        results: activeTasks().filter((t) => {
+          const d = dueDayOf(t);
+          return d !== null && d > after && d < before && !t.labels.includes("suggested") && t.project_id !== "proj-agent";
+        }),
+      };
+    }
+    if (decoded.includes("no date & !#Inbox")) {
+      return {
+        results: activeTasks().filter(
+          (t) =>
+            !dueDayOf(t) &&
+            t.project_id !== "proj-inbox" &&
+            t.project_id !== "proj-qf" &&
+            t.project_id !== "proj-agent" &&
+            !t.labels.includes("suggested"),
+        ),
+      };
+    }
+    if (decoded.includes("#Agent") && decoded.includes("/Ready")) {
+      return {
+        results: activeTasks().filter(
+          (t) => t.project_id === "proj-agent" && t.section_id === "sec-agent-ready" && !t.labels.includes("suggested"),
+        ),
+      };
+    }
+    if (decoded.includes("@suggested") && !decoded.includes("!@suggested")) {
+      return { results: activeTasks().filter((t) => t.labels.includes("suggested")) };
+    }
+    if (decoded.includes("overdue & !@suggested")) {
+      return {
+        results: activeTasks().filter((t) => {
+          const d = dueDayOf(t);
+          return d !== null && d < "2027-02-18" && !t.labels.includes("suggested") && t.project_id !== "proj-agent";
+        }),
+      };
+    }
+    if (decoded.includes("#Inbox")) {
+      return {
+        results: activeTasks().filter((t) => t.project_id === "proj-inbox" && !t.labels.includes("suggested")),
+      };
+    }
+    if (decoded.includes("#Quarterly Focus")) {
+      return {
+        results: activeTasks().filter((t) => t.project_id === "proj-qf" && !t.labels.includes("suggested")),
+      };
+    }
     return { results: TASKS };
   }
   return {};

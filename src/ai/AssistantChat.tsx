@@ -39,9 +39,15 @@ type Props = ThreadSubject & {
   placeholder?: string;
   autoFocus?: boolean;
   emptyState?: ReactNode;
+  /** Optional parent-owned set of already-processed assistant reply IDs (persists across unmounts). */
+  processedReplyIds?: Set<string>;
+  /** Optional parent-owned set of thread IDs whose initial historical turns have been seeded. */
+  seededThreads?: Set<string>;
   onAssistantReply?: (message: AssistantMessage) => void;
-  renderReplyText?: (text: string) => string;
+  renderReplyText?: (text: string, messageId: string) => string;
   quickPrompt?: { id: number; text: string } | null;
+  onQuickPromptConsumed?: () => void;
+  onNewChat?: () => void;
 };
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -70,6 +76,7 @@ export function AssistantChat(props: Props) {
   }, [threadId, session]);
 
   const startOver = async () => {
+    props.onNewChat?.();
     await newThread(threadId);
     setSession((s) => s + 1);
   };
@@ -111,9 +118,12 @@ function Chat({
   placeholder,
   autoFocus = true,
   emptyState,
+  processedReplyIds,
+  seededThreads,
   onAssistantReply,
   renderReplyText,
   quickPrompt,
+  onQuickPromptConsumed,
   loaded,
   folder,
   blocked,
@@ -142,33 +152,47 @@ function Chat({
   const last = messages[messages.length - 1];
   const replied = !working && last?.role === "assistant";
 
-  // Notify caller once for each newly completed assistant reply (skipping turns already finished before mount).
-  const seenRepliesRef = useRef<Set<string>>(
+  // Notify caller once for each newly completed assistant reply. When `processedReplyIds` and
+  // `seededThreads` are supplied by the parent, historical turns from before this session are
+  // seeded once, while any turn that finishes while unmounted (e.g. during Recap <-> Plan tab
+  // switches) is delivered exactly once on return.
+  const localSeenRepliesRef = useRef<Set<string>>(
     new Set(loaded.messages.filter((m) => m.role === "assistant").map((m) => m.id)),
   );
+  if (processedReplyIds && seededThreads && !seededThreads.has(threadId)) {
+    seededThreads.add(threadId);
+    for (const m of loaded.messages) {
+      if (m.role === "assistant") processedReplyIds.add(m.id);
+    }
+  }
   const onAssistantReplyRef = useRef(onAssistantReply);
   onAssistantReplyRef.current = onAssistantReply;
   useEffect(() => {
     if (working || !onAssistantReplyRef.current) return;
+    const seen = processedReplyIds ?? localSeenRepliesRef.current;
     for (const m of messages) {
-      if (m.role !== "assistant" || seenRepliesRef.current.has(m.id)) continue;
+      if (m.role !== "assistant" || seen.has(m.id)) continue;
       if (m.metadata?.status === "failed" || m.metadata?.status === "stopped") {
-        seenRepliesRef.current.add(m.id);
+        seen.add(m.id);
         continue;
       }
-      seenRepliesRef.current.add(m.id);
+      seen.add(m.id);
       onAssistantReplyRef.current(m);
     }
-  }, [messages, working]);
+  }, [messages, working, processedReplyIds]);
 
-  // Allow parent quick-prompt chips to submit cleanly through the same transport.
+  // Allow parent quick-prompt chips to submit cleanly through the same transport, and consume
+  // them immediately so remounts or New chat never replay an old prompt.
   const lastQuickPromptIdRef = useRef<number>(0);
+  const onQuickPromptConsumedRef = useRef(onQuickPromptConsumed);
+  onQuickPromptConsumedRef.current = onQuickPromptConsumed;
   useEffect(() => {
     if (!quickPrompt || quickPrompt.id === lastQuickPromptIdRef.current) return;
     if (working || blocked) return;
     const text = quickPrompt.text.trim();
     if (!text) return;
     lastQuickPromptIdRef.current = quickPrompt.id;
+    onQuickPromptConsumedRef.current?.();
     setError(null);
     void sendMessage({ text });
   }, [quickPrompt, working, blocked, sendMessage]);
@@ -381,7 +405,7 @@ function Reply({
 }: {
   message: AssistantMessage;
   live: boolean;
-  renderReplyText?: (text: string) => string;
+  renderReplyText?: (text: string, messageId: string) => string;
 }) {
   const { status, error } = message.metadata ?? {};
   const lastPart = message.parts[message.parts.length - 1];
@@ -390,7 +414,7 @@ function Reply({
       <MessageContent className="gap-1.5 text-[13px]">
         {message.parts.map((p, i) => {
           if (p.type === "text") {
-            const text = !live && renderReplyText ? renderReplyText(p.text) : p.text;
+            const text = !live && renderReplyText ? renderReplyText(p.text, message.id) : p.text;
             return <Markdown key={i} text={text} live={live && p === lastPart} />;
           }
           if (p.type !== "dynamic-tool") return null;

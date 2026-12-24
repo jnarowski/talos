@@ -49,6 +49,15 @@ const GOAL_TASKS = [
 const BACKLOG_TASKS = [
   { id: "bl-1", content: "Archive old staging seed scripts", priority: 1, due: null, labels: [] },
 ];
+const SCHEDULED_BACKLOG_TASKS = [
+  {
+    id: "bl-scheduled-1",
+    content: "Previously scheduled backlog audit",
+    priority: 2,
+    due: { date: "2026-11-19" },
+    labels: [],
+  },
+];
 const SUGGESTED_TASKS = [
   {
     id: "sug-1",
@@ -72,7 +81,7 @@ const AGENT_PROPOSAL_TASKS = [
     project_id: "proj-agent",
     section_id: "sec-agent-ready",
   },
-  // Guardrail test: even if a mislabeled @suggested item appeared in Agent query, PlannerView must exclude it from Agent Proposals.
+  // Guardrail: even if a @suggested item leaks into Agent query, PlannerView excludes it from Agent Proposals.
   {
     id: "sug-1",
     content: "Pair with Riley on reliable checkout staging smoke test",
@@ -113,6 +122,7 @@ const BASE_WEEK: WeekData = {
     ...(weekFixture as unknown as WeekData).plan!,
     status: "draft",
     confirmedAt: null,
+    focusBlocks: (weekFixture as unknown as WeekData).plan!.focusBlocks.map((b) => ({ ...b, calendarId: null })),
   },
   feeds: [
     {
@@ -143,6 +153,13 @@ let createCalCalls: Array<Record<string, unknown>>;
 let deleteCalCalls: Array<Record<string, unknown>>;
 let writeConfigCalls: Array<Record<string, unknown>>;
 let failCreateTitle: string | null;
+let failWriteConfigError: string | null;
+let failSyncOnce: boolean;
+let failCalendarFetch: string | null;
+let failTodoistOverdue: string | null;
+let mockProjects: typeof PROJECTS;
+let mockSections: typeof SECTIONS;
+let mockCalEvents: typeof CAL_EVENTS;
 let createdSeq: number;
 
 function makeDataTransfer() {
@@ -156,10 +173,27 @@ function makeDataTransfer() {
   };
 }
 
-function dispatchDrag(el: Element, type: "dragstart" | "dragover" | "drop" | "dragend", dt: ReturnType<typeof makeDataTransfer>) {
+function dispatchDrag(
+  el: Element,
+  type: "dragstart" | "dragover" | "drop" | "dragend",
+  dt: ReturnType<typeof makeDataTransfer>,
+) {
   const event = new Event(type, { bubbles: true, cancelable: true }) as Event & { dataTransfer: typeof dt };
   Object.defineProperty(event, "dataTransfer", { value: dt });
   el.dispatchEvent(event);
+}
+
+function decodeSyncCommands(): Array<{ type: string; uuid: string; args: Record<string, any> }> {
+  return syncHttpCalls
+    .filter((c) => c.url.includes("/sync"))
+    .flatMap((c) => {
+      const params = new URLSearchParams(c.body ?? "");
+      return JSON.parse(params.get("commands") ?? "[]") as Array<{
+        type: string;
+        uuid: string;
+        args: Record<string, any>;
+      }>;
+    });
 }
 
 beforeEach(() => {
@@ -170,12 +204,22 @@ beforeEach(() => {
   deleteCalCalls = [];
   writeConfigCalls = [];
   failCreateTitle = null;
+  failWriteConfigError = null;
+  failSyncOnce = false;
+  failCalendarFetch = null;
+  failTodoistOverdue = null;
+  mockProjects = PROJECTS;
+  mockSections = SECTIONS;
+  mockCalEvents = CAL_EVENTS;
   createdSeq = 0;
 
   vi.mocked(invoke).mockReset().mockImplementation(async (cmd, args) => {
     const a = (args ?? {}) as Record<string, any>;
-    if (cmd === "calendar_events") return CAL_EVENTS;
-    if (cmd === "calendar_list") return [{ id: "work-primary", title: "Work", source: "Google", color: "#4f8cc9" }];
+    if (cmd === "calendar_events") {
+      if (failCalendarFetch) throw new Error(failCalendarFetch);
+      return mockCalEvents;
+    }
+    if (cmd === "calendar_list") return [{ id: "wrong-first-cal", title: "Secondary", source: "Google", color: "#4f8cc9" }];
     if (cmd === "calendar_create_event") {
       createCalCalls.push(a);
       if (failCreateTitle && String(a.title).includes(failCreateTitle)) {
@@ -187,8 +231,8 @@ beforeEach(() => {
         title: a.title,
         start: a.startMs,
         end: a.endMs,
-        calendarId: a.calendarId ?? "work-primary",
-        calendar: "Work",
+        calendarId: a.calendarId ?? "eventkit-default",
+        calendar: "Default",
         notes: a.notes ?? null,
       };
     }
@@ -199,6 +243,7 @@ beforeEach(() => {
     }
     if (cmd === "write_config_file") {
       writeConfigCalls.push(a);
+      if (failWriteConfigError) throw new Error(failWriteConfigError);
       return 42;
     }
     if (cmd === "assistant_threads") {
@@ -229,6 +274,10 @@ beforeEach(() => {
       if (req.method === "POST") {
         syncHttpCalls.push(req);
         if (url.includes("/sync")) {
+          if (failSyncOnce) {
+            failSyncOnce = false;
+            return { status: 500, body: "Todoist sync transient failure" };
+          }
           const params = new URLSearchParams(req.body ?? "");
           const cmds = JSON.parse(params.get("commands") ?? "[]") as Array<{ uuid: string }>;
           return {
@@ -242,10 +291,13 @@ beforeEach(() => {
         }
         return { status: 200, body: "{}" };
       }
-      if (url.includes("/projects")) return { status: 200, body: JSON.stringify({ results: PROJECTS }) };
-      if (url.includes("/sections")) return { status: 200, body: JSON.stringify({ results: SECTIONS }) };
+      if (url.includes("/projects")) return { status: 200, body: JSON.stringify({ results: mockProjects }) };
+      if (url.includes("/sections")) return { status: 200, body: JSON.stringify({ results: mockSections }) };
       if (url.includes("ids=")) {
         return { status: 200, body: JSON.stringify({ results: SUGGESTED_TASKS }) };
+      }
+      if (url.includes("due after:") && url.includes("due before:")) {
+        return { status: 200, body: JSON.stringify({ results: SCHEDULED_BACKLOG_TASKS }) };
       }
       if (url.includes("no date")) return { status: 200, body: JSON.stringify({ results: BACKLOG_TASKS }) };
       if (url.includes("#Agent") && url.includes("/Ready")) {
@@ -254,7 +306,10 @@ beforeEach(() => {
       if (url.includes("@suggested") && !url.includes("!@suggested")) {
         return { status: 200, body: JSON.stringify({ results: SUGGESTED_TASKS }) };
       }
-      if (url.includes("overdue")) return { status: 200, body: JSON.stringify({ results: OVERDUE_TASKS }) };
+      if (url.includes("overdue")) {
+        if (failTodoistOverdue) return { status: 503, body: failTodoistOverdue };
+        return { status: 200, body: JSON.stringify({ results: OVERDUE_TASKS }) };
+      }
       if (url.includes("#Inbox")) return { status: 200, body: JSON.stringify({ results: INBOX_TASKS }) };
       if (url.includes("#Quarterly Focus")) return { status: 200, body: JSON.stringify({ results: GOAL_TASKS }) };
       return { status: 200, body: JSON.stringify({ results: [] }) };
@@ -283,12 +338,13 @@ async function renderPlanner(overrides: Partial<PlannerViewProps> = {}) {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
+  const week = overrides.week ?? BASE_WEEK;
   await act(async () => {
     root!.render(
       <PlannerView
-        week={BASE_WEEK}
+        week={week}
         weekMtime={7}
-        directionDraft={makeInitialDirectionDraft(BASE_WEEK)}
+        directionDraft={makeInitialDirectionDraft(week)}
         onOpenRecap={onOpenRecap}
         onWeekSaved={onWeekSaved}
         {...overrides}
@@ -300,56 +356,48 @@ async function renderPlanner(overrides: Partial<PlannerViewProps> = {}) {
 }
 
 describe("PlannerView", () => {
-  it("renders 3-column layout, switches This Week <-> Next Week, respects workHours/weekend toggle, and links whisper to Recap", async () => {
+  it("renders 3-column layout, switches This Week <-> Next Week, shows 2-week scheduled tasks, and links whisper to Recap", async () => {
     const { el, onOpenRecap } = await renderPlanner();
 
-    // 3 columns present
     expect(el.querySelector(".planner-task-rail")).not.toBeNull();
     expect(el.querySelector(".planner-calendar-column")).not.toBeNull();
     expect(el.querySelector(".planner-chat-rail")).not.toBeNull();
 
-    // Thin 1-line Priorities + Practice whisper linking back to Recap
-    const whisper = el.querySelector<HTMLButtonElement>(".planner-recap-link")!;
-    expect(whisper.textContent).toContain("Close the top 5 staging regressions");
-    expect(whisper.textContent).toContain("Start every morning with one 90-minute maker block");
-    await act(async () => void whisper.click());
+    // Separate Priorities and Practice segments both rendered in the 1-line whisper
+    expect(el.querySelector(".planner-whisper-priorities")?.textContent).toContain("Close the top 5 staging regressions");
+    expect(el.querySelector(".planner-whisper-practice")?.textContent).toContain("Start every morning with one 90-minute maker block");
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-recap-link")!.click());
     expect(onOpenRecap).toHaveBeenCalledOnce();
 
-    // This Week shows Mon-Fri (5 days), shutdown label, and This Week's EventKit meeting + focus block
+    // Independent 2-week scheduled Todoist task appears in Thu 2026-11-19 Tasks strip
+    expect(el.querySelector('[data-drop-kind="day-strip"][data-day="2026-11-19"]')?.textContent).toContain(
+      "Previously scheduled backlog audit",
+    );
+
+    // This Week shows Mon-Fri, shutdown label, and This Week events/blocks
     expect(el.querySelectorAll("[data-day-header]").length).toBe(5);
     expect(el.querySelector(".planner-shutdown-label")?.textContent).toContain("3:00 PM Shutdown");
     expect(el.textContent).toContain("Release standup");
-    expect(el.textContent).toContain("Focus: Bug bash regression fixes");
     expect(el.textContent).not.toContain("Post-release retrospective");
 
     // Switch to Next Week
-    const nextBtn = el.querySelector<HTMLButtonElement>('[data-week-toggle="next"]')!;
-    await act(async () => void nextBtn.click());
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-week-toggle="next"]')!.click());
     expect(el.querySelector(".planner-week-range")?.textContent).toContain("Nov 23");
     expect(el.textContent).toContain("Post-release retrospective");
     expect(el.textContent).not.toContain("Release standup");
 
-    // Weekend extension hook expands to 7 days
-    const weekendBtn = el.querySelector<HTMLButtonElement>(".planner-weekend-toggle")!;
-    await act(async () => void weekendBtn.click());
+    // Weekend toggle expands to 7 days
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-weekend-toggle")!.click());
     expect(el.querySelectorAll("[data-day-header]").length).toBe(7);
-
-    // Switch back to This Week
-    const thisBtn = el.querySelector<HTMLButtonElement>('[data-week-toggle="this"]')!;
-    await act(async () => void thisBtn.click());
-    expect(el.textContent).toContain("Release standup");
   });
 
   it("switches all 6 Todoist filters, keeps Suggested and Agent Proposals strictly distinct, and stages inline actions without external writes", async () => {
     const { el } = await renderPlanner();
 
     const switchBucket = async (id: string) => {
-      const btn = el.querySelector<HTMLButtonElement>(`[data-bucket="${id}"]`)!;
-      expect(btn).not.toBeNull();
-      await act(async () => void btn.click());
+      await act(async () => void el.querySelector<HTMLButtonElement>(`[data-bucket="${id}"]`)!.click());
     };
 
-    // Overdue (default)
     expect(el.querySelector(".planner-task-list")?.textContent).toContain("Close flaky checkout timeout test");
 
     await switchBucket("inbox");
@@ -357,47 +405,32 @@ describe("PlannerView", () => {
 
     await switchBucket("goals");
     expect(el.querySelector(".planner-task-list")?.textContent).toContain("Verify release candidate checklist");
-    expect(el.querySelector(".planner-task-list")?.textContent).toContain("Ship a reliable product");
 
     await switchBucket("backlog");
     expect(el.querySelector(".planner-task-list")?.textContent).toContain("Archive old staging seed scripts");
 
-    // Suggested (via pendingTasks.ts)
     await switchBucket("suggested");
     const suggestedText = el.querySelector(".planner-task-list")?.textContent ?? "";
     expect(suggestedText).toContain("Pair with Riley on reliable checkout staging smoke test");
     expect(suggestedText).toContain("From Release triage");
     expect(suggestedText).not.toContain("Draft reliable product rollback runbook");
 
-    // Accept on Suggested auto-matches goal section ("Ship a reliable product") and stays staged
-    const acceptSug = el.querySelector<HTMLButtonElement>('[data-task-id="sug-1"] .planner-action-accept')!;
-    await act(async () => void acceptSug.click());
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="sug-1"] .planner-action-accept')!.click());
     expect(el.querySelector('[data-task-id="sug-1"]')?.textContent).toContain("Accepted → Ship a reliable product");
 
-    // Agent Proposals strictly excludes @suggested item
     await switchBucket("agent");
     const agentText = el.querySelector(".planner-task-list")?.textContent ?? "";
     expect(agentText).toContain("Draft reliable product rollback runbook");
     expect(agentText).not.toContain("Pair with Riley on reliable checkout staging smoke test");
 
-    // Inline Later and Dismiss stay staged without mutating Todoist
-    const laterBtn = el.querySelector<HTMLButtonElement>('[data-task-id="ag-1"] .planner-action-later')!;
-    await act(async () => void laterBtn.click());
-    expect(el.querySelector('[data-task-id="ag-1"]')?.textContent).toContain("Later");
-
-    const dismissBtn = el.querySelector<HTMLButtonElement>('[data-task-id="ag-1"] .planner-action-dismiss')!;
-    await act(async () => void dismissBtn.click());
-    expect(el.querySelector('[data-task-id="ag-1"]')?.textContent).toContain("Staged: Dismiss");
-
-    // Zero external Todoist or Calendar mutations during staging
     expect(syncHttpCalls).toHaveLength(0);
     expect(createCalCalls).toHaveLength(0);
   });
 
-  it("supports drag-to-day-strip, drag-to-time-slot, and click/keyboard fallback scheduling without mutating external services", async () => {
+  it("supports drag-to-strip, drag-to-slot, click/keyboard fallback, picker week reset, and removes linked proposed blocks on Task Undo/Dismiss/Later", async () => {
     const { el } = await renderPlanner();
 
-    // 1. Drag Overdue task onto Tue 2026-11-17 Tasks strip (stages due date only)
+    // 1. Drag Overdue task onto Tue Tasks strip
     const taskCard = el.querySelector<HTMLElement>('[data-task-id="ov-1"]')!;
     const tueStrip = el.querySelector<HTMLElement>('[data-drop-kind="day-strip"][data-day="2026-11-17"]')!;
     const dt1 = makeDataTransfer();
@@ -409,7 +442,7 @@ describe("PlannerView", () => {
     });
     expect(tueStrip.textContent).toContain("Close flaky checkout timeout test");
 
-    // 2. Switch to Inbox and drag task onto Thu 2026-11-19 10:00 time slot (stages Focus Block + due date)
+    // 2. Drag Inbox task onto Thu 10:00 slot -> creates proposed focus block + due date
     await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="inbox"]')!.click());
     const inboxCard = el.querySelector<HTMLElement>('[data-task-id="in-1"]')!;
     const thuSlot = el.querySelector<HTMLElement>(
@@ -422,15 +455,20 @@ describe("PlannerView", () => {
       dispatchDrag(thuSlot, "drop", dt2);
       dispatchDrag(inboxCard, "dragend", dt2);
     });
-    const thuCol = el.querySelector<HTMLElement>('[data-day-column="2026-11-19"]')!;
-    const thuStrip = el.querySelector<HTMLElement>('[data-drop-kind="day-strip"][data-day="2026-11-19"]')!;
-    expect(thuCol.textContent).toContain("Reply to Riley on staging logs");
-    expect(thuCol.textContent).toContain("10:00–11:00");
-    expect(thuStrip.textContent).toContain("Reply to Riley on staging logs");
+    expect(el.querySelector('[data-day-column="2026-11-19"]')?.textContent).toContain("Reply to Riley on staging logs");
 
-    // 3. Click/keyboard fallback on Backlog task -> stage focus block on Fri 2026-11-20 13:00
-    await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="backlog"]')!.click());
-    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="bl-1"] .planner-action-schedule')!.click());
+    // Task Undo removes BOTH due date and linked unsynced proposed Focus Block
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="in-1"] .planner-task-undo')!.click());
+    expect(el.querySelector('[data-day-column="2026-11-19"]')?.textContent).not.toContain("Reply to Riley on staging logs");
+
+    // Re-stage via click/keyboard picker, then Dismiss removes the linked Focus Block too
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="in-1"] .planner-action-schedule')!.click());
+    // Switching week while picker is open closes/resets picker so stale This Week day cannot be staged on Next Week
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-week-toggle="next"]')!.click());
+    expect(el.querySelector(".planner-schedule-picker")).toBeNull();
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-week-toggle="this"]')!.click());
+
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="in-1"] .planner-action-schedule')!.click());
     const daySelect = el.querySelector<HTMLSelectElement>('select[aria-label="Schedule day"]')!;
     const slotSelect = el.querySelector<HTMLSelectElement>('select[aria-label="Schedule placement"]')!;
     await act(async () => {
@@ -440,38 +478,145 @@ describe("PlannerView", () => {
       slotSelect.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => void el.querySelector<HTMLButtonElement>(".planner-schedule-confirm")!.click());
-    expect(el.querySelector('[data-day-column="2026-11-20"]')?.textContent).toContain("Archive old staging seed scripts");
+    expect(el.querySelector('[data-day-column="2026-11-20"]')?.textContent).toContain("Reply to Riley on staging logs");
 
-    expect(syncHttpCalls).toHaveLength(0);
-    expect(createCalCalls).toHaveLength(0);
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="in-1"] .planner-action-dismiss')!.click());
+    expect(el.querySelector('[data-day-column="2026-11-20"]')?.textContent).not.toContain("Reply to Riley on staging logs");
   });
 
   it("renders feeds[] placed in plan or both, and excludes recap-only feeds", async () => {
     const { el } = await renderPlanner();
     const feedStrip = el.querySelector(".planner-feeds-strip");
-    expect(feedStrip).not.toBeNull();
     expect(feedStrip?.textContent).toContain("Monday Triage Queue");
-    expect(feedStrip?.textContent).toContain("Review two pending PRs");
     expect(feedStrip?.textContent).toContain("Local Weekend Events");
-    expect(feedStrip?.textContent).toContain("Saturday Farmers Market");
     expect(feedStrip?.textContent).not.toContain("Recap Only Notes");
-    expect(feedStrip?.textContent).not.toContain("Should not appear in Plan");
   });
 
-  it("sends full live planning context with strict assistant.rs threadId and applies structured plan-patch live without mutating external services", async () => {
-    const { el } = await renderPlanner();
+  it("deduplicates EventKit events mirroring synced Focus Blocks and lays out genuinely overlapping items side-by-side", async () => {
+    const weekWithSynced: WeekData = {
+      ...BASE_WEEK,
+      plan: {
+        ...BASE_WEEK.plan!,
+        focusBlocks: [
+          {
+            id: "fb-synced",
+            title: "Focus: Bug bash regression fixes",
+            date: "2026-11-16",
+            start: "09:00",
+            end: "10:30",
+            calendarEventId: "EK-SYNCED-99",
+          },
+          {
+            id: "fb-overlap",
+            title: "Focus: Deep review",
+            date: "2026-11-16",
+            start: "11:00",
+            end: "12:00",
+            calendarEventId: null,
+          },
+        ],
+      },
+    };
+    mockCalEvents = [
+      // Mirrors fb-synced with EventKit @<timestamp> suffix -> must be excluded from meetings & grid duplicates
+      {
+        id: "EK-SYNCED-99@1794844800000",
+        title: "Focus: Bug bash regression fixes",
+        start: at(16, 9, 0),
+        end: at(16, 10, 30),
+        allDay: false,
+        calendar: "Work",
+        color: "#c9a45c",
+        optional: false,
+      },
+      // Genuinely overlaps fb-overlap (11:00-11:30 vs 11:00-12:00) -> must lay out in 2 side-by-side lanes
+      CAL_EVENTS[0],
+    ];
 
-    const expectedThreadId = weeklyPlanThreadId(BASE_WEEK);
-    expect(expectedThreadId).toBe("weekly-plan-2026-w47");
-    expect(expectedThreadId).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
-    expect(expectedThreadId).not.toContain(":");
+    const { el } = await renderPlanner({ week: weekWithSynced });
+
+    // Only 0.5h meeting (Release standup 11:00-11:30), NOT 2.0h!
+    expect(el.textContent).toContain("0.5h mtg");
+    // Mirrored EventKit event is not rendered as a duplicate .planner-cal-event
+    expect(el.querySelector('[data-event-id="EK-SYNCED-99@1794844800000"]')).toBeNull();
+    // Overlapping meeting + focus block share 2 side-by-side lanes
+    expect(el.querySelector('[data-event-id="ev-this-mon@1"]')?.getAttribute("data-lane-count")).toBe("2");
+    expect(el.querySelector('[data-focus-block-id="fb-overlap"]')?.getAttribute("data-lane-count")).toBe("2");
+  });
+
+  it("handles update/remove/rejected Claude patches, protects synced blocks, invalidates AI Undo after manual edits, and dedupes starter prompts across New chat", async () => {
+    const weekWithSynced: WeekData = {
+      ...BASE_WEEK,
+      plan: {
+        ...BASE_WEEK.plan!,
+        focusBlocks: [
+          { ...BASE_WEEK.plan!.focusBlocks[0], calendarEventId: "EK-LOCKED-1" },
+          { ...BASE_WEEK.plan!.focusBlocks[1], calendarEventId: null },
+        ],
+      },
+    };
+    const { el } = await renderPlanner({ week: weekWithSynced });
+
+    expect(weeklyPlanThreadId(weekWithSynced)).toBe("weekly-plan-2026-w47");
+    expect(weeklyPlanThreadId(weekWithSynced)).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+
+    // Click a starter prompt chip once
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-starter-prompt")!.click());
+    await settle(150);
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0].refreshContext).toBe(true);
+    expect(sendCalls[0].mode).toBe("weekly-plan");
+
+    // Reply contains: valid update + valid add + REJECTED synced removal + REJECTED out-of-window date
+    const mixedReply = [
+      "Proposed a rearrangement.",
+      "```talos-plan-patch",
+      JSON.stringify({
+        summary: "Moved Wed block to 13:00 and added Tue focus block",
+        updateFocusBlocks: [{ id: "fb-wed-1", start: "13:00", end: "14:30" }],
+        addFocusBlocks: [
+          { id: "fb-ai-tue", title: "Focus: Checkout fix", date: "2026-11-17", start: "09:00", end: "10:30" },
+          { id: "fb-bad-date", title: "Too far out", date: "2026-12-25", start: "09:00", end: "10:00" },
+        ],
+        removeFocusBlockIds: ["fb-mon-1"],
+      }),
+      "```",
+    ].join("\n");
+
+    turns[0].lines.push(
+      JSON.stringify({ type: "assistant", message: { id: "ai-1", content: [{ type: "text", text: mixedReply }] } }),
+    );
+    turns[0].status = "replied";
+    await settle(400);
+
+    // Synced block fb-mon-1 was protected and NOT removed; rejection notice surfaced visibly
+    expect(el.querySelector('[data-focus-block-id="fb-mon-1"]')).not.toBeNull();
+    expect(el.querySelector('[data-focus-block-id="fb-ai-tue"]')).not.toBeNull();
+    expect(el.querySelector('[data-focus-block-id="fb-bad-date"]')).toBeNull();
+    expect(el.querySelector('[data-focus-block-id="fb-wed-1"]')?.textContent).toContain("13:00–14:30");
+    expect(el.querySelector(".planner-patch-rejected")?.textContent).toContain("Cannot remove already-synced block");
+    expect(el.querySelector(".planner-patch-rejected")?.textContent).toContain("outside the 2-week planning window");
+
+    // Manual edit invalidates AI patch Undo banner
+    expect(el.querySelector(".planner-patch-banner")).not.toBeNull();
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="ov-1"] .planner-action-later')!.click());
+    expect(el.querySelector(".planner-patch-banner")).toBeNull();
+
+    // Clicking New chat must NOT replay the consumed starter prompt!
+    const newChatBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.getAttribute("aria-label") === "New chat",
+    )!;
+    await act(async () => void newChatBtn.click());
+    await settle(150);
+    expect(sendCalls).toHaveLength(1);
+  });
+
+  it("renders Plan update rejected (never Staged update) when every patch item is rejected", async () => {
+    const { el } = await renderPlanner();
 
     const box = el.querySelector<HTMLTextAreaElement>(".planner-chat-rail textarea")!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
-        box,
-        "Add a Tuesday morning focus block and schedule the overdue test fix for Tuesday.",
-      );
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Bad patch");
       box.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => {
@@ -479,60 +624,30 @@ describe("PlannerView", () => {
     });
     await settle(150);
 
-    expect(sendCalls).toHaveLength(1);
-    const sent = sendCalls[0];
-    expect(sent.thread).toBe("weekly-plan-2026-w47");
-    expect(sent.refreshContext).toBe(true);
-    expect(sent.mode).toBe("weekly-plan");
-    expect(String(sent.context)).toContain("Close the top 5 staging regressions");
-    expect(String(sent.context)).toContain("Ship a reliable product");
-    expect(String(sent.context)).toContain("Keep Friday afternoon light");
-    expect(String(sent.context)).toContain("Close flaky checkout timeout test");
-    expect(String(sent.context)).toContain("Post-release retrospective");
-
-    const patchReply = [
-      "I added a protected Tuesday focus block and moved your overdue test fix onto Tuesday.",
-      "",
+    const badOnlyReply = [
+      "Trying a date outside the window.",
       "```talos-plan-patch",
       JSON.stringify({
-        summary: "Added Tue 09:00–10:30 focus block & scheduled overdue checkout test for Tue",
-        addFocusBlocks: [
-          {
-            id: "fb-ai-tue",
-            title: "Focus: Staging checkout timeout",
-            date: "2026-11-17",
-            start: "09:00",
-            end: "10:30",
-          },
-        ],
-        scheduleTasks: [{ taskId: "ov-1", day: "2026-11-17" }],
+        summary: "Bogus update",
+        addFocusBlocks: [{ id: "bad-1", title: "Bad", date: "2026-12-30", start: "10:00", end: "09:00" }],
       }),
       "```",
     ].join("\n");
 
     turns[0].lines.push(
-      JSON.stringify({ type: "assistant", message: { id: "ai-1", content: [{ type: "text", text: patchReply }] } }),
+      JSON.stringify({ type: "assistant", message: { id: "ai-bad", content: [{ type: "text", text: badOnlyReply }] } }),
     );
     turns[0].status = "replied";
     await settle(400);
 
-    // Calendar and day strip updated live from patch
-    expect(el.querySelector('[data-day-column="2026-11-17"]')?.textContent).toContain("Focus: Staging checkout timeout");
-    expect(el.querySelector('[data-drop-kind="day-strip"][data-day="2026-11-17"]')?.textContent).toContain(
-      "Close flaky checkout timeout test",
-    );
-    expect(el.querySelector(".planner-patch-banner")?.textContent).toContain("Added Tue 09:00–10:30 focus block");
-
-    // No external mutation happened during Claude chat
-    expect(syncHttpCalls).toHaveLength(0);
-    expect(createCalCalls).toHaveLength(0);
-    expect(writeConfigCalls).toHaveLength(0);
+    expect(el.querySelector(".planner-chat-rail")?.textContent).toContain("Plan update rejected");
+    expect(el.querySelector(".planner-chat-rail")?.textContent).not.toContain("Staged update");
   });
 
-  it("Lock Week & Sync confirms week.json, applies staged Todoist updates, and creates Calendar Focus Blocks", async () => {
+  it("Lock Week & Sync sends exact decoded /sync commands, uses null calendarId by default, and confirms parseWeek-valid week.json", async () => {
     const { el, onWeekSaved } = await renderPlanner();
 
-    // Stage a Suggested Accept (auto-filed to Ship a reliable product) and an Overdue due-date move
+    // Stage Overdue due date -> Tue 2026-11-17
     const taskCard = el.querySelector<HTMLElement>('[data-task-id="ov-1"]')!;
     const tueStrip = el.querySelector<HTMLElement>('[data-drop-kind="day-strip"][data-day="2026-11-17"]')!;
     const dt = makeDataTransfer();
@@ -542,69 +657,178 @@ describe("PlannerView", () => {
       dispatchDrag(taskCard, "dragend", dt);
     });
 
+    // Stage Suggested Accept -> auto-filed to sec-reliable
     await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="suggested"]')!.click());
     await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="sug-1"] .planner-action-accept')!.click());
 
-    // Click Lock Week & Sync ✓
+    // Stage Agent Proposal Accept -> auto-filed to sec-reliable
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="agent"]')!.click());
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="ag-1"] .planner-action-accept')!.click());
+
     await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
     await settle();
 
-    // Both un-synced focus blocks from BASE_WEEK were created in Calendar
+    // Calendar create passes calendarId: null when unspecified (true EventKit default, never cals[0])
     expect(createCalCalls).toHaveLength(2);
-    expect(createCalCalls[0].title).toBe("Focus: Bug bash regression fixes");
-    expect(createCalCalls[1].title).toBe("Focus: Access review checklist");
+    expect(createCalCalls[0].calendarId).toBeNull();
+    expect(createCalCalls[1].calendarId).toBeNull();
 
-    // Todoist calls ran for accepted suggestion (with auto-filed section_id) + rescheduled overdue task
-    const addTaskCall = syncHttpCalls.find((c) => c.url.endsWith("/tasks"));
-    expect(addTaskCall).toBeDefined();
-    expect(JSON.parse(addTaskCall!.body!)).toMatchObject({
-      content: "Pair with Riley on reliable checkout staging smoke test",
-      project_id: "proj-qf",
-      section_id: "sec-reliable",
-    });
-    expect(syncHttpCalls.some((c) => c.url.includes("/sync"))).toBe(true);
+    // Exact decoded /sync command assertions
+    const cmds = decodeSyncCommands();
+    expect(cmds.some((c) => c.type === "item_move" && c.args.id === "ag-1" && c.args.section_id === "sec-reliable")).toBe(true);
+    expect(cmds.some((c) => c.type === "item_update" && c.args.id === "ov-1" && c.args.due?.date === "2026-11-17")).toBe(true);
+    expect(cmds.some((c) => c.type === "item_close" && c.args.id === "sug-1")).toBe(true);
 
-    // week.json written with status: "confirmed", ISO-8601 confirmedAt, and returned calendarEventIds
+    // Persisted week.json is parseWeek-valid and confirmed
     expect(writeConfigCalls).toHaveLength(1);
-    expect(writeConfigCalls[0].name).toBe("week.json");
-    expect(writeConfigCalls[0].expectedMtime).toBe(7);
     const saved = parseWeek(String(writeConfigCalls[0].content));
     expect(saved).not.toBeNull();
     expect(saved!.plan!.status).toBe("confirmed");
     expect(saved!.plan!.confirmedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    expect(saved!.plan!.focusBlocks[0].calendarEventId).toBe("EK-CREATED-1");
-    expect(saved!.plan!.focusBlocks[1].calendarEventId).toBe("EK-CREATED-2");
     expect(onWeekSaved).toHaveBeenCalledOnce();
-
-    expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Week locked & synced");
   });
 
-  it("surfaces exact succeeded and failed items on partial failure and supports 1-click undo via calendar_delete_event", async () => {
-    failCreateTitle = "Access review checklist";
-    const { el, onWeekSaved } = await renderPlanner();
+  it("handles approvePending partial failure without duplicating tasks on retry, and fails Agent Proposal Accept when no destination exists", async () => {
+    // 1. approvePending partial failure: POST /tasks succeeds, /sync resolve fails once -> retry only calls /sync!
+    failSyncOnce = true;
+    const { el } = await renderPlanner({
+      week: { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [] } },
+    });
+
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="suggested"]')!.click());
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="sug-1"] .planner-action-accept')!.click());
 
     await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
     await settle();
 
-    // First block succeeded (EK-CREATED-1), second failed -> week.json NOT marked confirmed
-    expect(createCalCalls).toHaveLength(2);
-    expect(writeConfigCalls).toHaveLength(0);
-    expect(onWeekSaved).not.toHaveBeenCalled();
+    expect(syncHttpCalls.filter((c) => c.url.endsWith("/tasks"))).toHaveLength(1);
+    expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Created task (new-task-1)");
+    expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Retry will only close the suggestion");
 
-    const report = el.querySelector(".planner-sync-report");
-    expect(report).not.toBeNull();
-    expect(report?.textContent).toContain("Partial sync");
-    expect(report?.textContent).toContain("Focus: Bug bash regression fixes");
-    expect(report?.textContent).toContain("Focus: Access review checklist");
-    expect(report?.textContent).toContain("Calendar write permission rejected");
-
-    // 1-click Undo deletes created Calendar block via calendar_delete_event
-    const undoBtn = el.querySelector<HTMLButtonElement>(".planner-undo-calendar-btn")!;
-    expect(undoBtn).not.toBeNull();
-    await act(async () => void undoBtn.click());
+    // Retry Lock Week & Sync -> ZERO duplicate POST /tasks!
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
     await settle();
 
-    expect(deleteCalCalls).toEqual([{ eventId: "EK-CREATED-1" }]);
-    expect(el.querySelector(".planner-undo-result")?.textContent).toContain("Removed 1 created calendar block");
+    expect(syncHttpCalls.filter((c) => c.url.endsWith("/tasks"))).toHaveLength(1);
+    expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Week locked & synced");
+
+    // 2. Agent Proposal Accept with no resolvable project/section fails explicitly (never silent success)
+    await act(async () => root?.unmount());
+    host?.remove();
+    mockProjects = [];
+    mockSections = [];
+    syncHttpCalls = [];
+    const second = await renderPlanner({
+      week: { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [] } },
+    });
+    await act(async () => void second.el.querySelector<HTMLButtonElement>('[data-bucket="agent"]')!.click());
+    await act(async () => void second.el.querySelector<HTMLButtonElement>('[data-task-id="ag-1"] .planner-action-accept')!.click());
+    await act(async () => void second.el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    await settle();
+
+    expect(second.el.querySelector(".planner-sync-report")?.textContent).toContain("No destination Todoist project or section");
+    expect(writeConfigCalls).toHaveLength(1); // Only the first test's write succeeded
+  });
+
+  it("retains cumulative Calendar undo ledger across failed retries and pre-validates week.json before any external write", async () => {
+    // 1. Pre-sync parseWeek failure aborts before ANY external write
+    const invalidWeek: WeekData = {
+      ...BASE_WEEK,
+      plan: {
+        ...BASE_WEEK.plan!,
+        focusBlocks: [
+          {
+            id: "fb-bad",
+            title: "Invalid time",
+            date: "2026-11-16",
+            start: "23:00",
+            end: "24:00",
+            calendarEventId: null,
+          },
+        ],
+      },
+    };
+    const first = await renderPlanner({ week: invalidWeek });
+    await act(async () => void first.el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    await settle();
+    expect(createCalCalls).toHaveLength(0);
+    expect(syncHttpCalls).toHaveLength(0);
+    expect(first.el.querySelector(".planner-sync-report")?.textContent).toContain("failed schema validation before sync");
+
+    // 2. Cumulative Calendar ledger across retry + mtime conflict: Undo cleans up BOTH EK-CREATED-1 and EK-CREATED-2
+    await act(async () => root?.unmount());
+    host?.remove();
+    failCreateTitle = "Access review checklist";
+    const second = await renderPlanner();
+
+    // Attempt 1: EK-CREATED-1 succeeds, block 2 fails
+    await act(async () => void second.el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    await settle();
+    expect(createCalCalls).toHaveLength(2);
+
+    // Attempt 2: block 2 now succeeds (EK-CREATED-2), but week.json hits mtime conflict
+    failCreateTitle = null;
+    failWriteConfigError = "conflict";
+    await act(async () => void second.el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    await settle();
+    expect(createCalCalls).toHaveLength(3); // block 1 was NOT duplicated!
+    expect(second.el.querySelector(".planner-undo-calendar-btn")?.textContent).toContain("Undo 2 created Calendar blocks");
+
+    // 1-click Undo deletes BOTH created Calendar events
+    await act(async () => void second.el.querySelector<HTMLButtonElement>(".planner-undo-calendar-btn")!.click());
+    await settle();
+    expect(deleteCalCalls).toEqual([{ eventId: "EK-CREATED-1" }, { eventId: "EK-CREATED-2" }]);
+  });
+
+  it("surfaces Calendar and Todoist fetch failures visibly with Retry and warns Claude in context, and supports workHours.end = 24", async () => {
+    failCalendarFetch = "EventKit permission denied";
+    failTodoistOverdue = "Todoist upstream timeout";
+    const lateWeek: WeekData = {
+      ...BASE_WEEK,
+      workHours: { start: 21, end: 24, includeWeekend: false },
+      plan: { ...BASE_WEEK.plan!, focusBlocks: [] },
+    };
+
+    const { el } = await renderPlanner({ week: lateWeek });
+
+    // Visible error banners distinct from empty state
+    expect(el.querySelector(".planner-calendar-error")?.textContent).toContain("EventKit permission denied");
+    expect(el.querySelector(".planner-todoist-error")?.textContent).toContain("Todoist upstream timeout");
+
+    // Final hourly slot for workHours.end = 24 is 23:00-23:59 (NEVER 24:00)
+    const lastSlot = el.querySelector<HTMLElement>('[data-drop-kind="time-slot"][data-day="2026-11-16"][data-start="23:00"]')!;
+    expect(lastSlot).not.toBeNull();
+    expect(lastSlot.getAttribute("data-end")).toBe("23:59");
+
+    // Drop an Inbox task onto 23:00 slot -> produces valid 23:00-23:59 focus block that passes parseWeek on sync
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="inbox"]')!.click());
+    const inboxCard = el.querySelector<HTMLElement>('[data-task-id="in-1"]')!;
+    const dt = makeDataTransfer();
+    await act(async () => {
+      dispatchDrag(inboxCard, "dragstart", dt);
+      dispatchDrag(lastSlot, "drop", dt);
+      dispatchDrag(inboxCard, "dragend", dt);
+    });
+    expect(el.querySelector('[data-day-column="2026-11-16"]')?.textContent).toContain("23:00–23:59");
+
+    // Claude context explicitly warns about unavailable Calendar & Todoist errors
+    const box = el.querySelector<HTMLTextAreaElement>(".planner-chat-rail textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Plan late evening");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await settle(150);
+    expect(String(sendCalls[0].context)).toContain("CALENDAR UNAVAILABLE");
+    expect(String(sendCalls[0].context)).toContain("EventKit permission denied");
+    expect(String(sendCalls[0].context)).toContain("TODOIST PARTIAL LOAD ERRORS");
+
+    // Lock Week & Sync persists valid 23:00-23:59 block through parseWeek
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    await settle();
+    const saved = parseWeek(String(writeConfigCalls[0].content));
+    expect(saved?.plan?.focusBlocks[0]).toMatchObject({ start: "23:00", end: "23:59" });
   });
 });

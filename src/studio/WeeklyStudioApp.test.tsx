@@ -10,6 +10,10 @@ import WeeklyStudioApp from "./WeeklyStudioApp";
 
 let weekResponse: { content: string; mtime: number } | null | Error = null;
 let focusResponse: { content: string; mtime: number } | null = null;
+let assistantTurns: Array<{ message: string; lines: string[]; status: "working" | "replied" }> = [];
+let writeShouldFail = false;
+let calendarDeleteCalls: Array<Record<string, unknown>> = [];
+let calendarCreateSeq = 0;
 const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
   if (cmd === "read_config_file" && args?.name === "week.json") {
     if (weekResponse instanceof Error) throw weekResponse;
@@ -19,7 +23,58 @@ const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => 
     return focusResponse;
   }
   if (cmd === "write_config_file") {
+    if (writeShouldFail) throw new Error("conflict");
     return 99;
+  }
+  if (cmd === "calendar_events") return [];
+  if (cmd === "calendar_create_event") {
+    calendarCreateSeq += 1;
+    const a = (args ?? {}) as Record<string, unknown>;
+    return {
+      id: `STUDIO-EK-${calendarCreateSeq}`,
+      title: a.title,
+      start: a.startMs,
+      end: a.endMs,
+      calendarId: "default",
+      calendar: "Work",
+      notes: null,
+    };
+  }
+  if (cmd === "calendar_delete_event") {
+    calendarDeleteCalls.push((args ?? {}) as Record<string, unknown>);
+    return undefined;
+  }
+  if (cmd === "assistant_threads") {
+    return { threads: [], folder: "/Users/alex/notes", folder_exists: true, claude_found: true };
+  }
+  if (cmd === "assistant_send") {
+    const a = (args ?? {}) as Record<string, unknown>;
+    return assistantTurns.push({ message: String(a.message ?? ""), lines: [], status: "working" });
+  }
+  if (cmd === "assistant_read") {
+    const a = (args ?? {}) as Record<string, unknown>;
+    const t = assistantTurns[Number(a.turn) - 1];
+    if (!t) return null;
+    return {
+      message: t.message,
+      lines: t.lines.slice(Number(a.offset ?? 0)),
+      offset: t.lines.length,
+      status: t.status,
+      error: null,
+    };
+  }
+  if (cmd === "http_request") {
+    const req = (args as { request: { url: string } }).request;
+    const url = decodeURIComponent(req.url);
+    if (url.includes("#Inbox")) {
+      return {
+        status: 200,
+        body: JSON.stringify({
+          results: [{ id: "in-studio-1", content: "Studio inbox task", priority: 2, due: null, labels: [] }],
+        }),
+      };
+    }
+    return { status: 200, body: JSON.stringify({ results: [] }) };
   }
   return undefined;
 });
@@ -37,6 +92,10 @@ beforeEach(() => {
   invokeMock.mockClear();
   weekResponse = { content: JSON.stringify(weekFixture), mtime: 1 };
   focusResponse = null;
+  assistantTurns = [];
+  writeShouldFail = false;
+  calendarDeleteCalls = [];
+  calendarCreateSeq = 0;
 });
 
 async function renderStudio(props?: { initialTab?: "recap" | "plan"; initialWeekOffset?: 0 | 1 }) {
@@ -260,6 +319,90 @@ describe("WeeklyStudioApp", () => {
       });
       expect(el.querySelector(".planner-week-range")?.textContent).toContain("Nov 23");
       expect(el.querySelector(".planner-recap-link")?.textContent).toContain("Live whisper practice edit");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("preserves unsaved staged Plan focus blocks across Recap direction saves, retains Calendar undo ledger across Reload, and applies a Claude patch finished while on Recap", async () => {
+    const { el, unmount } = await renderStudio({ initialTab: "plan" });
+    try {
+      await act(async () => void (await new Promise((r) => setTimeout(r, 60))));
+
+      // 1. Stage a proposed focus block in Plan via click/keyboard picker
+      await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="inbox"]')!.click());
+      await act(async () => void el.querySelector<HTMLButtonElement>('[data-task-id="in-studio-1"] .planner-action-schedule')!.click());
+      const slotSelect = el.querySelector<HTMLSelectElement>('select[aria-label="Schedule placement"]')!;
+      await act(async () => {
+        slotSelect.value = "13:00";
+        slotSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await act(async () => void el.querySelector<HTMLButtonElement>(".planner-schedule-confirm")!.click());
+      expect(el.querySelector('[data-day-column="2026-11-16"]')?.textContent).toContain("Studio inbox task");
+
+      // 2. Start a Claude turn in Plan, then switch to Recap BEFORE it finishes
+      const box = el.querySelector<HTMLTextAreaElement>(".planner-chat-rail textarea")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Add Tue block");
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      });
+      await act(async () => void (await new Promise((r) => setTimeout(r, 60))));
+
+      // Switch to Recap, save direction edits, AND let the Claude turn finish while unmounted
+      await act(async () => void el.querySelector<HTMLButtonElement>(".planner-recap-link")!.click());
+      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      await act(async () => {
+        setter.call(practice, "Saved from Recap without wiping Plan");
+        practice.dispatchEvent(new Event("input", { bubbles: true }));
+        practice.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await act(async () => void el.querySelector<HTMLButtonElement>(".recap-save-direction")!.click());
+
+      const replyText = [
+        "Added a Tuesday morning block.",
+        "```talos-plan-patch",
+        JSON.stringify({
+          summary: "Added Tue 09:00–10:00 block",
+          addFocusBlocks: [{ id: "fb-while-away", title: "Focus: While on Recap", date: "2026-11-17", start: "09:00", end: "10:00" }],
+        }),
+        "```",
+      ].join("\n");
+      assistantTurns[0].lines.push(
+        JSON.stringify({ type: "assistant", message: { id: "reply-1", content: [{ type: "text", text: replyText }] } }),
+      );
+      assistantTurns[0].status = "replied";
+
+      // Switch back to Plan -> BOTH staged Studio inbox task AND Claude's while-away block are present!
+      const planTab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
+        b.textContent?.includes("Plan"),
+      )!;
+      await act(async () => {
+        planTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      });
+      await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+
+      expect(el.querySelector('[data-day-column="2026-11-16"]')?.textContent).toContain("Studio inbox task");
+      expect(el.querySelector('[data-day-column="2026-11-17"]')?.textContent).toContain("Focus: While on Recap");
+      expect(el.querySelector(".planner-whisper-practice")?.textContent).toContain("Saved from Recap without wiping Plan");
+
+      // 3. Trigger Lock Week & Sync where Calendar succeeds but week.json hits mtime conflict -> Reload -> Undo ledger persists!
+      writeShouldFail = true;
+      await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+      await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
+
+      const reloadBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')!;
+      await act(async () => void reloadBtn.click());
+      await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
+
+      const undoBtn = el.querySelector<HTMLButtonElement>(".planner-undo-calendar-btn");
+      expect(undoBtn).not.toBeNull();
+      await act(async () => void undoBtn!.click());
+      await act(async () => void (await new Promise((r) => setTimeout(r, 60))));
+      expect(calendarDeleteCalls.length).toBeGreaterThanOrEqual(1);
     } finally {
       unmount();
     }

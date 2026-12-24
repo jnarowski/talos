@@ -57,6 +57,9 @@ const resolve = (t: PendingTask, outcome: "approved" | "done" | "dismissed") =>
 
 export const dismissPending = (t: PendingTask) => resolve(t, "dismissed");
 
+/** Close an already-created suggestion as approved without creating a second task (retry-safe). */
+export const finalizeApprovedPending = (t: PendingTask) => resolve(t, "approved");
+
 /** You already did it: close the suggestion without creating a task. */
 export const donePending = (t: PendingTask) => resolve(t, "done");
 

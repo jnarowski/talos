@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Calendar, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readConfigFile } from "../widgets/configFiles";
@@ -9,7 +9,12 @@ import { parseFocus, type YearGoal } from "../widgets/quarterlyFocus";
 import { parseWeek, type WeekData } from "../widgets/week";
 import PlannerView from "./PlannerView";
 import RecapView from "./RecapView";
-import { createInitialStagedState, type StagedPlanState } from "./plannerUtils";
+import {
+  type CreatedBlockRef,
+  type ReplyPatchOutcome,
+  type StagedPlanState,
+  createInitialStagedState,
+} from "./plannerUtils";
 import {
   makeInitialDirectionDraft,
   sanitizeYearGoals,
@@ -67,6 +72,10 @@ export default function WeeklyStudioApp({
   const [personalHidden, setPersonalHidden] = useState(false);
   const [directionDraft, setDirectionDraft] = useState<DirectionDraftState | null>(null);
   const [stagedPlan, setStagedPlan] = useState<StagedPlanState | null>(null);
+  const [createdCalendarLedger, setCreatedCalendarLedger] = useState<CreatedBlockRef[]>([]);
+  const processedReplyIdsRef = useRef<Set<string>>(new Set());
+  const seededThreadsRef = useRef<Set<string>>(new Set());
+  const [replyPatchOutcomes, setReplyPatchOutcomes] = useState<Record<string, ReplyPatchOutcome>>({});
 
   const load = useCallback(async () => {
     setState({ kind: "loading" });
@@ -156,14 +165,49 @@ export default function WeeklyStudioApp({
   const week = state.kind === "ready" ? state.week : null;
   const weekMtime = state.kind === "ready" ? state.mtime : undefined;
 
-  const handleWeekSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
+  /**
+   * Recap direction save: updates week.json direction fields while preserving unsaved staged
+   * Plan focus blocks, due dates, and triage decisions (reconciling only removed priorityIds).
+   */
+  const handleRecapSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
     setDirectionDraft(makeInitialDirectionDraft(nextWeek));
+    const validPriorityIds = new Set(
+      (nextWeek.plan?.priorities ?? []).map((p) => p.id).filter((id): id is string => Boolean(id)),
+    );
+    setStagedPlan((prev) => {
+      if (!prev) return createInitialStagedState(nextWeek);
+      return {
+        ...prev,
+        focusBlocks: prev.focusBlocks.map((block) =>
+          block.priorityId && !validPriorityIds.has(block.priorityId)
+            ? { ...block, priorityId: null }
+            : block,
+        ),
+      };
+    });
+    setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
+  }, []);
+
+  /** Plan Lock & Sync confirmation: syncs focusBlocks to confirmed week.json and clears undo ledger. */
+  const handlePlanSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
+    setDirectionDraft(makeInitialDirectionDraft(nextWeek));
+    setCreatedCalendarLedger([]);
     setStagedPlan((prev) =>
       prev
         ? { ...prev, focusBlocks: (nextWeek.plan?.focusBlocks ?? []).map((b) => ({ ...b })) }
         : createInitialStagedState(nextWeek),
     );
     setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
+  }, []);
+
+  const handleReplyPatchOutcome = useCallback((replyId: string, outcome: ReplyPatchOutcome) => {
+    setReplyPatchOutcomes((prev) => ({ ...prev, [replyId]: outcome }));
+  }, []);
+
+  const handleResetThreadTracking = useCallback((tid: string) => {
+    seededThreadsRef.current.delete(tid);
+    processedReplyIdsRef.current.clear();
+    setReplyPatchOutcomes({});
   }, []);
 
   return (
@@ -274,7 +318,7 @@ export default function WeeklyStudioApp({
                 yearGoals={focusContext.yearGoals}
                 yearLabel={focusContext.yearLabel}
                 weekMtime={weekMtime}
-                onWeekSaved={handleWeekSaved}
+                onWeekSaved={handleRecapSaved}
                 personalHidden={personalHidden}
                 onPersonalHiddenChange={setPersonalHidden}
                 draft={directionDraft ?? undefined}
@@ -292,8 +336,15 @@ export default function WeeklyStudioApp({
                 onWeekOffsetChange={setPlannerWeekOffset}
                 staged={stagedPlan ?? undefined}
                 onStagedChange={setStagedPlan}
+                createdCalendarLedger={createdCalendarLedger}
+                onCreatedCalendarLedgerChange={setCreatedCalendarLedger}
+                processedReplyIds={processedReplyIdsRef.current}
+                seededThreads={seededThreadsRef.current}
+                replyPatchOutcomes={replyPatchOutcomes}
+                onReplyPatchOutcome={handleReplyPatchOutcome}
+                onResetThreadTracking={handleResetThreadTracking}
                 onOpenRecap={() => setTab("recap")}
-                onWeekSaved={handleWeekSaved}
+                onWeekSaved={handlePlanSaved}
               />
             </TabsContent>
           </>

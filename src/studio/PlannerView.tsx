@@ -20,12 +20,13 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AssistantChat } from "../ai/AssistantChat";
 import { type AssistantMessage, messageText } from "../ai/transport";
-import { type CalEvent, fetchCalendars } from "../widgets/calendar";
+import type { CalEvent } from "../widgets/calendar";
 import { isoDay } from "../widgets/todoist";
 import { type WeekData, type WeekFocusBlock, resolveWorkHours } from "../widgets/week";
 import {
   type BucketTask,
   type CreatedBlockRef,
+  type ReplyPatchOutcome,
   type StagedDecisionAction,
   type StagedPlanState,
   type SyncReport,
@@ -42,6 +43,7 @@ import {
   eventLocalDay,
   eventLocalMinutes,
   extractPlanPatches,
+  filterNonFocusEvents,
   filterPlanFeeds,
   formatAssistantReplyText,
   formatHourLabel,
@@ -49,11 +51,15 @@ import {
   formatWeekRange,
   formatWorkHoursBadge,
   getWeekDays,
+  hourlySlotEnd,
+  layoutDayTimelineItems,
   loadTodoistBuckets,
   loadTwoWeekEvents,
   matchGoalSection,
+  mergeCreatedCalendarLedger,
   minutesToTime,
   parseTimeMinutes,
+  removeLinkedProposedBlocks,
   resolveLiveDirection,
   syncLockedWeek,
   undoCreatedCalendarBlocks,
@@ -99,6 +105,13 @@ export type PlannerViewProps = {
   onWeekOffsetChange?: (next: 0 | 1) => void;
   staged?: StagedPlanState;
   onStagedChange?: (next: StagedPlanState) => void;
+  createdCalendarLedger?: CreatedBlockRef[];
+  onCreatedCalendarLedgerChange?: (next: CreatedBlockRef[]) => void;
+  processedReplyIds?: Set<string>;
+  seededThreads?: Set<string>;
+  replyPatchOutcomes?: Record<string, ReplyPatchOutcome>;
+  onReplyPatchOutcome?: (replyId: string, outcome: ReplyPatchOutcome) => void;
+  onResetThreadTracking?: (threadId: string) => void;
   onOpenRecap: () => void;
   onWeekSaved?: (nextWeek: WeekData, nextMtime: number) => void;
 };
@@ -117,6 +130,13 @@ export default function PlannerView({
   onWeekOffsetChange,
   staged: controlledStaged,
   onStagedChange,
+  createdCalendarLedger: controlledLedger,
+  onCreatedCalendarLedgerChange,
+  processedReplyIds: controlledProcessedReplyIds,
+  seededThreads: controlledSeededThreads,
+  replyPatchOutcomes: controlledReplyPatchOutcomes,
+  onReplyPatchOutcome,
+  onResetThreadTracking,
   onOpenRecap,
   onWeekSaved,
 }: PlannerViewProps) {
@@ -136,6 +156,7 @@ export default function PlannerView({
 
   const [workspace, setWorkspace] = useState<TodoistWorkspace>(() => ({
     buckets: emptyBuckets(),
+    scheduledTasks: [],
     projects: [],
     sections: [],
     quarterlyFocusProjectId: null,
@@ -144,8 +165,9 @@ export default function PlannerView({
     errors: [],
   }));
   const [loadingTasks, setLoadingTasks] = useState<boolean>(true);
+  const [loadingCalendar, setLoadingCalendar] = useState<boolean>(true);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
   const [events, setEvents] = useState<CalEvent[]>([]);
-  const [defaultCalendarId, setDefaultCalendarId] = useState<string | null>(null);
 
   const [uncontrolledStaged, setUncontrolledStaged] = useState<StagedPlanState>(() =>
     createInitialStagedState(week),
@@ -163,6 +185,38 @@ export default function PlannerView({
     },
     [onStagedChange],
   );
+
+  // Cumulative ledger of Calendar blocks created across failed/partial sync retries & reloads.
+  const [uncontrolledLedger, setUncontrolledLedger] = useState<CreatedBlockRef[]>([]);
+  const createdLedger = controlledLedger ?? uncontrolledLedger;
+  const createdLedgerRef = useRef<CreatedBlockRef[]>(createdLedger);
+  createdLedgerRef.current = createdLedger;
+  const setCreatedLedger = useCallback(
+    (nextOrUpdater: CreatedBlockRef[] | ((prev: CreatedBlockRef[]) => CreatedBlockRef[])) => {
+      const next =
+        typeof nextOrUpdater === "function" ? nextOrUpdater(createdLedgerRef.current) : nextOrUpdater;
+      createdLedgerRef.current = next;
+      if (onCreatedCalendarLedgerChange) onCreatedCalendarLedgerChange(next);
+      else setUncontrolledLedger(next);
+    },
+    [onCreatedCalendarLedgerChange],
+  );
+
+  // Parent-lifted (or local) tracking of applied Claude reply patches so Recap <-> Plan switches never replay or drop patches.
+  const localProcessedReplyIdsRef = useRef<Set<string>>(new Set());
+  const localSeededThreadsRef = useRef<Set<string>>(new Set());
+  const processedReplyIds = controlledProcessedReplyIds ?? localProcessedReplyIdsRef.current;
+  const seededThreads = controlledSeededThreads ?? localSeededThreadsRef.current;
+  const [uncontrolledReplyOutcomes, setUncontrolledReplyOutcomes] = useState<Record<string, ReplyPatchOutcome>>({});
+  const replyPatchOutcomes = controlledReplyPatchOutcomes ?? uncontrolledReplyOutcomes;
+  const recordReplyPatchOutcome = useCallback(
+    (replyId: string, outcome: ReplyPatchOutcome) => {
+      if (onReplyPatchOutcome) onReplyPatchOutcome(replyId, outcome);
+      else setUncontrolledReplyOutcomes((prev) => ({ ...prev, [replyId]: outcome }));
+    },
+    [onReplyPatchOutcome],
+  );
+
   const [draggingTask, setDraggingTask] = useState<BucketTask | null>(null);
   const draggingTaskRef = useRef<BucketTask | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -172,8 +226,9 @@ export default function PlannerView({
   const [pickerDay, setPickerDay] = useState<string>("");
   const [pickerSlot, setPickerSlot] = useState<string>("strip");
 
-  // AI patch undo + quick prompts
+  // AI patch undo + rejection banner + quick prompts
   const [lastPatchBanner, setLastPatchBanner] = useState<{ summary: string; previous: StagedPlanState } | null>(null);
+  const [patchRejected, setPatchRejected] = useState<string[]>([]);
   const [quickPrompt, setQuickPrompt] = useState<{ id: number; text: string } | null>(null);
 
   // Lock Week & Sync state
@@ -199,21 +254,35 @@ export default function PlannerView({
       setStaged(createInitialStagedState(week));
       setSyncReport(null);
       setUndoMessage(null);
+      setLastPatchBanner(null);
+      setPatchRejected([]);
     }
-  }, [week]);
+  }, [week, setStaged]);
 
-  const reloadExternalData = useCallback(async () => {
+  const reloadTodoist = useCallback(async () => {
     setLoadingTasks(true);
-    const [ws, calEvents, cals] = await Promise.all([
-      loadTodoistBuckets(),
-      loadTwoWeekEvents(week.period.start).catch(() => [] as CalEvent[]),
-      fetchCalendars().catch(() => []),
-    ]);
+    const ws = await loadTodoistBuckets(week.period.start);
     setWorkspace(ws);
-    setEvents(Array.isArray(calEvents) ? calEvents : []);
-    setDefaultCalendarId(Array.isArray(cals) ? cals[0]?.id ?? null : null);
     setLoadingTasks(false);
   }, [week.period.start]);
+
+  const reloadCalendar = useCallback(async () => {
+    setLoadingCalendar(true);
+    setCalendarError(null);
+    try {
+      const calEvents = await loadTwoWeekEvents(week.period.start);
+      setEvents(Array.isArray(calEvents) ? calEvents : []);
+    } catch (err) {
+      setEvents([]);
+      setCalendarError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingCalendar(false);
+    }
+  }, [week.period.start]);
+
+  const reloadExternalData = useCallback(async () => {
+    await Promise.all([reloadTodoist(), reloadCalendar()]);
+  }, [reloadTodoist, reloadCalendar]);
 
   useEffect(() => {
     void reloadExternalData();
@@ -225,6 +294,12 @@ export default function PlannerView({
   );
   const nextWeekStart = useMemo(() => addDaysIso(week.period.start, 7), [week.period.start]);
   const todayIso = useMemo(() => isoDay(new Date()), []);
+
+  // Reset/close Schedule picker whenever the visible week or day set changes so a stale day can never be staged.
+  useEffect(() => {
+    setSchedulingTaskId(null);
+    setPickerDay(days[0]?.iso ?? week.period.start);
+  }, [days, week.period.start]);
 
   const hours = useMemo(() => {
     const list: number[] = [];
@@ -255,6 +330,12 @@ export default function PlannerView({
 
   const planFeeds = useMemo(() => filterPlanFeeds(week.feeds), [week.feeds]);
 
+  // Exclude EventKit events that mirror tracked Focus Blocks so they are neither double-counted nor double-rendered.
+  const nonFocusEvents = useMemo(
+    () => filterNonFocusEvents(events, staged.focusBlocks),
+    [events, staged.focusBlocks],
+  );
+
   const capacity = useMemo(
     () => computeWeekCapacity({ ...workHours, includeWeekend }, days, events, staged.focusBlocks),
     [workHours, includeWeekend, days, events, staged.focusBlocks],
@@ -273,19 +354,21 @@ export default function PlannerView({
         workspace,
         events,
         staged,
+        calendarError,
+        todoistErrors: workspace.errors,
       }),
-    [week, directionDraft, personalHidden, weekOffset, includeWeekend, workspace, events, staged],
+    [week, directionDraft, personalHidden, weekOffset, includeWeekend, workspace, events, staged, calendarError],
   );
 
   const threadId = useMemo(() => weeklyPlanThreadId(week), [week]);
 
-  // Tasks appearing in each day's `Tasks` strip (existing due tasks + staged due tasks, excluding dismissed/deferred elsewhere).
+  // Tasks appearing in each day's `Tasks` strip (staged due dates + 2-week scheduled Todoist tasks + bucket tasks, deduped by ID).
   const dayTasksMap = useMemo(() => {
     const byDay = new Map<string, Array<{ id: string; title: string; staged: boolean; priority: number }>>();
     for (const d of days) byDay.set(d.iso, []);
 
     const seen = new Set<string>();
-    // Staged due dates take precedence.
+    // 1. Staged due dates take precedence.
     for (const entry of Object.values(staged.stagedDueDates)) {
       const decision = staged.stagedDecisions[entry.taskId];
       if (decision?.action === "dismiss") continue;
@@ -296,7 +379,7 @@ export default function PlannerView({
       }
     }
 
-    // Existing non-suggested, non-agent Todoist tasks with due dates in this week.
+    // 2. Bucket tasks (including deferred "Later" tasks).
     for (const bucketId of ["overdue", "inbox", "goals", "backlog"] as TaskBucket[]) {
       for (const item of workspace.buckets[bucketId]) {
         if (seen.has(item.id)) continue;
@@ -317,64 +400,45 @@ export default function PlannerView({
       }
     }
 
-    return byDay;
-  }, [days, staged.stagedDueDates, staged.stagedDecisions, workspace.buckets]);
-
-  // Stage due date onto a day's Tasks strip.
-  const stageTaskToDay = useCallback((item: BucketTask, dayIso: string) => {
-    setStaged((prev) => {
-      const nextDecisions = { ...prev.stagedDecisions };
-      if (nextDecisions[item.id]?.action === "dismiss" || nextDecisions[item.id]?.action === "later") {
-        delete nextDecisions[item.id];
+    // 3. Independent 2-week scheduled Todoist tasks (keeps scheduled Backlog tasks visible after refresh).
+    for (const task of workspace.scheduledTasks) {
+      if (seen.has(task.id)) continue;
+      const decision = staged.stagedDecisions[task.id];
+      if (decision?.action === "dismiss") continue;
+      const rawDay = task.due?.date ? task.due.date.slice(0, 10) : null;
+      const effectiveDay = decision?.action === "later" && decision.deferDate ? decision.deferDate : rawDay;
+      if (!effectiveDay) continue;
+      const list = byDay.get(effectiveDay);
+      if (list) {
+        seen.add(task.id);
+        list.push({
+          id: task.id,
+          title: task.content,
+          staged: Boolean(decision?.action === "later"),
+          priority: task.priority,
+        });
       }
-      return {
-        ...prev,
-        stagedDecisions: nextDecisions,
-        stagedDueDates: {
-          ...prev.stagedDueDates,
-          [item.id]: {
-            taskId: item.id,
-            title: item.title,
-            task: item.task,
-            day: dayIso,
-            bucket: item.bucket,
-          },
-        },
-      };
-    });
+    }
+
+    return byDay;
+  }, [days, staged.stagedDueDates, staged.stagedDecisions, workspace.buckets, workspace.scheduledTasks]);
+
+  // Any manual edit invalidates the prior AI patch undo snapshot so Undo can never revert subsequent edits or synced IDs.
+  const invalidateAiPatchUndo = useCallback(() => {
+    setLastPatchBanner(null);
   }, []);
 
-  // Stage BOTH a proposed brass Focus Block + the task's due date onto a time slot.
-  const stageTaskToSlot = useCallback(
-    (item: BucketTask, dayIso: string, startTime: string, endTime?: string) => {
-      const startMin = parseTimeMinutes(startTime);
-      const resolvedEnd = endTime ?? clampSlotEnd(startMin, DEFAULT_BLOCK_MINUTES, workHours.end);
+  // Stage due date onto a day's Tasks strip.
+  const stageTaskToDay = useCallback(
+    (item: BucketTask, dayIso: string) => {
+      invalidateAiPatchUndo();
       setStaged((prev) => {
         const nextDecisions = { ...prev.stagedDecisions };
         if (nextDecisions[item.id]?.action === "dismiss" || nextDecisions[item.id]?.action === "later") {
           delete nextDecisions[item.id];
         }
-        const blockId = `fb-stage-${item.id}-${dayIso}-${startTime.replace(":", "")}`;
-        const taskBlockPrefix = `fb-stage-${item.id}-`;
-        const block: WeekFocusBlock = {
-          id: blockId,
-          title: item.title,
-          date: dayIso,
-          start: startTime,
-          end: resolvedEnd,
-          goalId: null,
-          priorityId: null,
-          calendarId: defaultCalendarId,
-          calendarEventId: null,
-          notes: `Scheduled from Todoist (${item.bucket})`,
-        };
-        const focusBlocks = [
-          ...prev.focusBlocks.filter((b) => !(b.id.startsWith(taskBlockPrefix) && !b.calendarEventId)),
-          block,
-        ];
-
         return {
-          focusBlocks,
+          ...prev,
           stagedDecisions: nextDecisions,
           stagedDueDates: {
             ...prev.stagedDueDates,
@@ -389,12 +453,62 @@ export default function PlannerView({
         };
       });
     },
-    [workHours.end, defaultCalendarId],
+    [invalidateAiPatchUndo, setStaged],
+  );
+
+  // Stage BOTH a proposed brass Focus Block + the task's due date onto a time slot.
+  const stageTaskToSlot = useCallback(
+    (item: BucketTask, dayIso: string, startTime: string, endTime?: string) => {
+      invalidateAiPatchUndo();
+      const startMin = parseTimeMinutes(startTime);
+      const resolvedEnd = endTime ?? clampSlotEnd(startMin, DEFAULT_BLOCK_MINUTES, workHours.end);
+      setStaged((prev) => {
+        const cleaned = removeLinkedProposedBlocks(prev, item.id);
+        const nextDecisions = { ...cleaned.stagedDecisions };
+        if (nextDecisions[item.id]?.action === "dismiss" || nextDecisions[item.id]?.action === "later") {
+          delete nextDecisions[item.id];
+        }
+        const blockId = `fb-stage-${item.id}-${dayIso}-${startTime.replace(":", "")}`;
+        const block: WeekFocusBlock = {
+          id: blockId,
+          title: item.title,
+          date: dayIso,
+          start: startTime,
+          end: resolvedEnd,
+          goalId: null,
+          priorityId: null,
+          calendarId: null,
+          calendarEventId: null,
+          notes: `Scheduled from Todoist (${item.bucket})`,
+        };
+        return {
+          focusBlocks: [...cleaned.focusBlocks, block],
+          stagedDecisions: nextDecisions,
+          stagedDueDates: {
+            ...cleaned.stagedDueDates,
+            [item.id]: {
+              taskId: item.id,
+              title: item.title,
+              task: item.task,
+              day: dayIso,
+              bucket: item.bucket,
+            },
+          },
+          taskFocusBlockIds: {
+            ...cleaned.taskFocusBlockIds,
+            [item.id]: [blockId],
+          },
+        };
+      });
+    },
+    [invalidateAiPatchUndo, workHours.end, setStaged],
   );
 
   // Stage inline Later / Accept / Dismiss decision on a task.
+  // Dismiss and Later also remove any linked unsynced proposed Focus Block.
   const stageDecision = useCallback(
     (item: BucketTask, action: StagedDecisionAction) => {
+      invalidateAiPatchUndo();
       const goalMatch =
         action === "accept" && autoFileGoals
           ? matchGoalSection(
@@ -406,13 +520,14 @@ export default function PlannerView({
           : null;
 
       setStaged((prev) => {
-        const nextDue = { ...prev.stagedDueDates };
-        if (action === "dismiss") delete nextDue[item.id];
+        const base = action === "dismiss" || action === "later" ? removeLinkedProposedBlocks(prev, item.id) : prev;
+        const nextDue = { ...base.stagedDueDates };
+        if (action === "dismiss" || action === "later") delete nextDue[item.id];
         return {
-          ...prev,
+          ...base,
           stagedDueDates: nextDue,
           stagedDecisions: {
-            ...prev.stagedDecisions,
+            ...base.stagedDecisions,
             [item.id]: {
               taskId: item.id,
               title: item.title,
@@ -430,25 +545,43 @@ export default function PlannerView({
         };
       });
     },
-    [autoFileGoals, goalsList, workspace.sections, workspace.quarterlyFocusProjectId, nextWeekStart],
+    [invalidateAiPatchUndo, autoFileGoals, goalsList, workspace.sections, workspace.quarterlyFocusProjectId, nextWeekStart, setStaged],
   );
 
-  const unstageTask = useCallback((taskId: string) => {
-    setStaged((prev) => {
-      const nextDue = { ...prev.stagedDueDates };
-      const nextDec = { ...prev.stagedDecisions };
-      delete nextDue[taskId];
-      delete nextDec[taskId];
-      return { ...prev, stagedDueDates: nextDue, stagedDecisions: nextDec };
-    });
-  }, []);
+  // Task Undo removes staged due date, staged decision, AND any linked unsynced proposed Focus Block.
+  const unstageTask = useCallback(
+    (taskId: string) => {
+      invalidateAiPatchUndo();
+      setStaged((prev) => {
+        const base = removeLinkedProposedBlocks(prev, taskId);
+        const nextDue = { ...base.stagedDueDates };
+        const nextDec = { ...base.stagedDecisions };
+        delete nextDue[taskId];
+        delete nextDec[taskId];
+        return { ...base, stagedDueDates: nextDue, stagedDecisions: nextDec };
+      });
+    },
+    [invalidateAiPatchUndo, setStaged],
+  );
 
-  const removeFocusBlock = useCallback((blockId: string) => {
-    setStaged((prev) => ({
-      ...prev,
-      focusBlocks: prev.focusBlocks.filter((b) => b.id !== blockId),
-    }));
-  }, []);
+  const removeFocusBlock = useCallback(
+    (blockId: string) => {
+      invalidateAiPatchUndo();
+      setStaged((prev) => {
+        const nextTaskLinks: Record<string, string[]> = {};
+        for (const [tid, ids] of Object.entries(prev.taskFocusBlockIds)) {
+          const remaining = ids.filter((id) => id !== blockId);
+          if (remaining.length > 0) nextTaskLinks[tid] = remaining;
+        }
+        return {
+          ...prev,
+          focusBlocks: prev.focusBlocks.filter((b) => b.id !== blockId),
+          taskFocusBlockIds: nextTaskLinks,
+        };
+      });
+    },
+    [invalidateAiPatchUndo, setStaged],
+  );
 
   // Drag-and-drop helpers supporting both DataTransfer payloads and React ref fallback.
   const resolveDraggedTask = useCallback(
@@ -510,7 +643,7 @@ export default function PlannerView({
     if (item) stageTaskToSlot(item, dayIso, start, end);
   };
 
-  // Click/keyboard fallback scheduler
+  // Click/keyboard fallback scheduler (strictly bounded to visible week's days)
   const openSchedulePicker = (item: BucketTask) => {
     if (schedulingTaskId === item.id) {
       setSchedulingTaskId(null);
@@ -522,11 +655,15 @@ export default function PlannerView({
   };
 
   const confirmSchedulePicker = (item: BucketTask) => {
-    const targetDay = pickerDay || days[0]?.iso || week.period.start;
+    const validDay = days.some((d) => d.iso === pickerDay) ? pickerDay : days[0]?.iso;
+    if (!validDay) {
+      setSchedulingTaskId(null);
+      return;
+    }
     if (pickerSlot === "strip") {
-      stageTaskToDay(item, targetDay);
+      stageTaskToDay(item, validDay);
     } else {
-      stageTaskToSlot(item, targetDay, pickerSlot);
+      stageTaskToSlot(item, validDay, pickerSlot);
     }
     setSchedulingTaskId(null);
   };
@@ -537,83 +674,136 @@ export default function PlannerView({
       const text = messageText(msg);
       const patches = extractPlanPatches(text);
       if (patches.length === 0) return;
-      setStaged((prev) => {
-        let current = prev;
-        let totalApplied = 0;
-        const summaries: string[] = [];
-        for (const patch of patches) {
-          const applied = applyPlanPatch(current, patch, taskCatalog, {
-            nextWeekStart,
-            goals: goalsList,
-            sections: workspace.sections,
-            quarterlyFocusProjectId: workspace.quarterlyFocusProjectId,
-            autoFileGoals,
-          });
-          current = applied.next;
-          totalApplied += applied.appliedCount;
-          if (applied.appliedCount > 0) summaries.push(applied.summary);
-        }
-        if (totalApplied > 0) {
-          setLastPatchBanner({
-            summary: summaries.join(" · "),
-            previous: prev,
-          });
-        }
-        return current;
-      });
+
+      const prev = stagedRef.current;
+      let current = prev;
+      let totalApplied = 0;
+      const summaries: string[] = [];
+      const allRejected: string[] = [];
+
+      for (const patch of patches) {
+        const applied = applyPlanPatch(current, patch, taskCatalog, {
+          weekStartIso: week.period.start,
+          nextWeekStart,
+          goals: goalsList,
+          sections: workspace.sections,
+          quarterlyFocusProjectId: workspace.quarterlyFocusProjectId,
+          autoFileGoals,
+        });
+        current = applied.next;
+        totalApplied += applied.appliedCount;
+        if (applied.appliedCount > 0) summaries.push(applied.summary);
+        allRejected.push(...applied.rejected);
+      }
+
+      const outcome: ReplyPatchOutcome = {
+        appliedCount: totalApplied,
+        summary: summaries.join(" · "),
+        rejected: allRejected,
+      };
+      recordReplyPatchOutcome(msg.id, outcome);
+      setPatchRejected(allRejected);
+
+      if (totalApplied > 0) {
+        setStaged(current);
+        setLastPatchBanner({
+          summary: outcome.summary,
+          previous: prev,
+        });
+      }
     },
-    [taskCatalog, nextWeekStart, goalsList, workspace.sections, workspace.quarterlyFocusProjectId, autoFileGoals],
+    [
+      taskCatalog,
+      week.period.start,
+      nextWeekStart,
+      goalsList,
+      workspace.sections,
+      workspace.quarterlyFocusProjectId,
+      autoFileGoals,
+      recordReplyPatchOutcome,
+      setStaged,
+    ],
   );
+
+  const handleUndoAiPatch = () => {
+    if (!lastPatchBanner) return;
+    // Defense in depth: preserve any calendarEventId already synced on current blocks.
+    const syncedById = new Map(
+      stagedRef.current.focusBlocks
+        .filter((b) => Boolean(b.calendarEventId))
+        .map((b) => [b.id, b.calendarEventId]),
+    );
+    const restored: StagedPlanState = {
+      ...lastPatchBanner.previous,
+      focusBlocks: lastPatchBanner.previous.focusBlocks.map((b) =>
+        syncedById.has(b.id) ? { ...b, calendarEventId: syncedById.get(b.id)! } : b,
+      ),
+    };
+    setStaged(restored);
+    setLastPatchBanner(null);
+  };
 
   // Lock Week & Sync ✓
   const handleLockAndSync = async () => {
     if (syncing) return;
     setSyncing(true);
     setUndoMessage(null);
+    setLastPatchBanner(null);
     try {
       const report = await syncLockedWeek({
         week,
         weekMtime: localMtime,
         directionDraft,
-        staged,
+        staged: stagedRef.current,
         events,
-        defaultCalendarId,
         inboxProjectId: workspace.inboxProjectId,
       });
       setSyncReport(report);
       setStaged(report.remainingState);
-      if (report.updatedWeek && typeof report.updatedMtime === "number") {
-        setLocalMtime(report.updatedMtime);
-        onWeekSaved?.(report.updatedWeek, report.updatedMtime);
-      }
       if (report.status === "confirmed") {
+        setCreatedLedger([]);
+        if (report.updatedWeek && typeof report.updatedMtime === "number") {
+          setLocalMtime(report.updatedMtime);
+          onWeekSaved?.(report.updatedWeek, report.updatedMtime);
+        }
         void reloadExternalData();
+      } else if (report.createdCalendarBlocks.length > 0) {
+        setCreatedLedger((prev) => mergeCreatedCalendarLedger(prev, report.createdCalendarBlocks));
       }
     } finally {
       setSyncing(false);
     }
   };
 
-  // 1-click Undo of created Calendar blocks via `calendar_delete_event`
+  // 1-click Undo of all created Calendar blocks in the cumulative ledger via `calendar_delete_event`
   const handleUndoCalendarBlocks = async (created: CreatedBlockRef[]) => {
     if (undoingCalendar || created.length === 0) return;
     setUndoingCalendar(true);
+    setLastPatchBanner(null);
     try {
       const res = await undoCreatedCalendarBlocks(created);
       const deletedSet = new Set(res.deletedBlockIds);
+      const deletedEventIds = new Set(
+        created.filter((c) => deletedSet.has(c.blockId)).map((c) => c.calendarEventId),
+      );
       if (deletedSet.size > 0) {
         setStaged((prev) => ({
           ...prev,
           focusBlocks: prev.focusBlocks.map((b) =>
-            deletedSet.has(b.id) ? { ...b, calendarEventId: null } : b,
+            deletedSet.has(b.id) || (b.calendarEventId && deletedEventIds.has(b.calendarEventId))
+              ? { ...b, calendarEventId: null }
+              : b,
           ),
         }));
       }
+      setCreatedLedger((prev) => prev.filter((c) => !deletedEventIds.has(c.calendarEventId)));
       setSyncReport((prev) =>
         prev
           ? {
               ...prev,
-              createdCalendarBlocks: prev.createdCalendarBlocks.filter((c) => !deletedSet.has(c.blockId)),
+              createdCalendarBlocks: prev.createdCalendarBlocks.filter(
+                (c) => !deletedEventIds.has(c.calendarEventId),
+              ),
             }
           : null,
       );
@@ -631,13 +821,29 @@ export default function PlannerView({
     }
   };
 
+  const handleNewChat = useCallback(() => {
+    setQuickPrompt(null);
+    setLastPatchBanner(null);
+    setPatchRejected([]);
+    if (onResetThreadTracking) {
+      onResetThreadTracking(threadId);
+    } else {
+      localSeededThreadsRef.current.delete(threadId);
+      localProcessedReplyIdsRef.current.clear();
+      setUncontrolledReplyOutcomes({});
+    }
+  }, [onResetThreadTracking, threadId]);
+
   const activeItems = workspace.buckets[activeBucket];
   const activeMeta = TASK_BUCKETS.find((b) => b.id === activeBucket) ?? TASK_BUCKETS[0];
 
-  const primaryPriorityText =
-    liveDirection.priorities.length > 0
-      ? liveDirection.priorities.map((p) => p.title).join(" · ")
-      : "No priorities chosen yet";
+  const primaryPrioritySummary = useMemo(() => {
+    if (liveDirection.priorities.length === 0) return "No priorities chosen yet";
+    if (liveDirection.priorities.length === 1) return liveDirection.priorities[0].title;
+    return `${liveDirection.priorities[0].title} (+${liveDirection.priorities.length - 1})`;
+  }, [liveDirection.priorities]);
+
+  const fullPriorityTitle = liveDirection.priorities.map((p) => p.title).join(" · ");
 
   const dayGridCols = includeWeekend ? "grid-cols-7" : "grid-cols-5";
   const workStartMin = workHours.start * 60;
@@ -656,11 +862,11 @@ export default function PlannerView({
             <div className="text-[11px] font-medium tracking-[0.14em] text-[#c9a45c]/85 uppercase">
               Todoist Tasks
             </div>
-            <div className="mt-0.5 text-[11px] text-[#eeece6]/45">
-              Drag onto calendar or use Schedule
+            <div className="mt-0.5 truncate text-[11px] text-[#eeece6]/45">
+              Drag onto calendar or Schedule
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => setAutoFileGoals((v) => !v)}
@@ -668,7 +874,7 @@ export default function PlannerView({
               title="Auto-file accepted suggestions and agent proposals into matching Quarterly Focus goal sections"
               className={cn(
                 plainButton,
-                "planner-autofile-toggle rounded-md border border-solid px-2 py-1 text-[10.5px] transition-colors",
+                "planner-autofile-toggle shrink-0 whitespace-nowrap rounded-md border border-solid px-2 py-1 text-[10.5px] transition-colors",
                 autoFileGoals
                   ? "border-[#c9a45c]/45 bg-[#c9a45c]/12 text-[#e6cca0]"
                   : "border-white/[0.08] bg-transparent text-[#eeece6]/45 hover:text-[#eeece6]/75",
@@ -679,8 +885,8 @@ export default function PlannerView({
             <Button
               variant="ghost"
               size="icon-xs"
-              className="cursor-pointer appearance-none border-0 bg-transparent text-[#eeece6]/50 hover:bg-white/[0.06] hover:text-[#eeece6]"
-              onClick={() => void reloadExternalData()}
+              className="shrink-0 cursor-pointer appearance-none border-0 bg-transparent text-[#eeece6]/50 hover:bg-white/[0.06] hover:text-[#eeece6]"
+              onClick={() => void reloadTodoist()}
               aria-label="Refresh Todoist tasks"
               title="Refresh Todoist tasks"
             >
@@ -689,11 +895,11 @@ export default function PlannerView({
           </div>
         </div>
 
-        {/* 6 Distinct Todoist Bucket Filters */}
+        {/* 6 Distinct Todoist Bucket Filters (2x3 grid so every label renders untruncated) */}
         <div
           role="tablist"
           aria-label="Todoist task views"
-          className="planner-filter-switcher grid grid-cols-3 gap-1 border-0 border-b border-solid border-white/[0.065] bg-[#12110f] p-2"
+          className="planner-filter-switcher grid grid-cols-2 gap-1 border-0 border-b border-solid border-white/[0.065] bg-[#12110f] p-2"
         >
           {TASK_BUCKETS.map((b) => {
             const selected = activeBucket === b.id;
@@ -711,15 +917,13 @@ export default function PlannerView({
                 }}
                 className={cn(
                   plainButton,
-                  "planner-bucket-tab flex items-center justify-between gap-1 rounded-md border border-solid px-2 py-1.5 text-[11.5px] transition-colors",
+                  "planner-bucket-tab flex items-center justify-between gap-1.5 rounded-md border border-solid px-2.5 py-1.5 text-[11.5px] transition-colors",
                   selected
                     ? "border-[#c9a45c]/45 bg-[#1c1a16] font-medium text-[#f4f2ec]"
                     : "border-transparent bg-transparent text-[#eeece6]/55 hover:bg-white/[0.04] hover:text-[#eeece6]/85",
                 )}
               >
-                <span className="truncate" title={b.label}>
-                  {b.label}
-                </span>
+                <span className="whitespace-nowrap">{b.label}</span>
                 <span
                   className={cn(
                     "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] tabular-nums",
@@ -747,13 +951,33 @@ export default function PlannerView({
           <span className="tabular-nums">{activeItems.length}</span>
         </div>
 
+        {/* Visible Todoist Load Failure Banner (distinct from empty state) */}
+        {workspace.errors.length > 0 && (
+          <div
+            role="alert"
+            className="planner-todoist-error mx-3 mt-2.5 flex items-start justify-between gap-2 rounded-lg border border-solid border-[#e5674e]/40 bg-[#e5674e]/10 px-2.5 py-2 text-[11px] text-[#ffb8aa]"
+          >
+            <span className="min-w-0 leading-snug">
+              Todoist load error: {workspace.errors[0]}
+              {workspace.errors.length > 1 ? ` (+${workspace.errors.length - 1} more)` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={() => void reloadTodoist()}
+              className={cn(plainButton, "shrink-0 font-medium text-[#ffd0c7] underline")}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Scrollable Task Cards */}
         <div className="planner-task-list min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
           {loadingTasks && activeItems.length === 0 ? (
             <div className="px-2 py-6 text-center text-[12px] text-[#eeece6]/45">Loading Todoist tasks…</div>
           ) : activeItems.length === 0 ? (
             <div className="rounded-lg border border-dashed border-white/[0.08] px-3 py-6 text-center text-[12px] text-[#eeece6]/45">
-              {activeMeta.emptyHint}
+              {workspace.errors.length > 0 ? "Unable to load tasks right now." : activeMeta.emptyHint}
             </div>
           ) : (
             activeItems.map((item) => {
@@ -811,7 +1035,10 @@ export default function PlannerView({
                             {item.pending.url ? (
                               <button
                                 type="button"
-                                className={cn(plainButton, "inline-flex items-center gap-1 text-[11px] text-[#c9a45c]/85 hover:underline")}
+                                className={cn(
+                                  plainButton,
+                                  "inline-flex items-center gap-1 text-[11px] text-[#c9a45c]/85 hover:underline",
+                                )}
                                 onClick={() => openExternal(item.pending!.url!)}
                               >
                                 <span>From {item.pending.meeting}</span>
@@ -871,7 +1098,10 @@ export default function PlannerView({
                           </span>
                           <button
                             type="button"
-                            className={cn(plainButton, "shrink-0 text-[10px] text-[#eeece6]/65 hover:text-[#f4f2ec]")}
+                            className={cn(
+                              plainButton,
+                              "planner-task-undo shrink-0 text-[10px] text-[#eeece6]/65 hover:text-[#f4f2ec]",
+                            )}
                             onClick={() => unstageTask(item.id)}
                           >
                             Undo
@@ -1032,7 +1262,7 @@ export default function PlannerView({
         aria-label="Weekly Planning Calendar"
         className="planner-calendar-column flex min-w-0 flex-1 flex-col overflow-hidden bg-[#111110]"
       >
-        {/* Quiet 1-line Priorities + Practice whisper linking back to Recap */}
+        {/* Quiet 1-line Priorities + Practice whisper linking back to Recap (two balanced segments so both stay visible) */}
         <div className="planner-recap-whisper flex shrink-0 items-center justify-between gap-3 border-0 border-b border-solid border-white/[0.065] bg-[#151412] px-5 py-2">
           <button
             type="button"
@@ -1041,27 +1271,35 @@ export default function PlannerView({
               plainButton,
               "planner-recap-link group flex min-w-0 flex-1 items-center gap-2 text-[12px] text-[#eeece6]/65 transition-colors hover:text-[#f4f2ec]",
             )}
-            title="Edit weekly priorities and practice in Recap"
+            title={
+              liveDirection.practice
+                ? `Priorities: ${fullPriorityTitle} · Practice: ${liveDirection.practice}`
+                : `Priorities: ${fullPriorityTitle}`
+            }
           >
             <span className="size-1.5 shrink-0 rounded-full bg-[#c9a45c]" aria-hidden="true" />
-            <span className="truncate">
+            <span className="planner-whisper-priorities min-w-0 flex-1 truncate">
               <span className="text-[#c9a45c]/85">Priorities:</span>{" "}
-              <span className="text-[#eeece6]/85">{primaryPriorityText}</span>
-              {liveDirection.practice && (
-                <>
-                  <span className="mx-2 text-[#eeece6]/25">·</span>
-                  <span className="text-[#eeece6]/48">Practice:</span>{" "}
-                  <span className="italic text-[#eeece6]/75">{liveDirection.practice}</span>
-                </>
-              )}
+              <span className="text-[#eeece6]/85">{primaryPrioritySummary}</span>
             </span>
+            {liveDirection.practice && (
+              <>
+                <span className="shrink-0 text-[#eeece6]/25" aria-hidden="true">
+                  ·
+                </span>
+                <span className="planner-whisper-practice min-w-0 max-w-[44%] shrink-0 truncate">
+                  <span className="text-[#eeece6]/48">Practice:</span>{" "}
+                  <span className="italic text-[#eeece6]/78">{liveDirection.practice}</span>
+                </span>
+              </>
+            )}
           </button>
           <button
             type="button"
             onClick={onOpenRecap}
             className={cn(
               plainButton,
-              "inline-flex shrink-0 items-center gap-1 text-[11.5px] text-[#c9a45c]/85 hover:text-[#c9a45c]",
+              "inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-[#c9a45c]/85 hover:text-[#c9a45c]",
             )}
           >
             <span>Recap</span>
@@ -1126,7 +1364,7 @@ export default function PlannerView({
               aria-pressed={includeWeekend}
               className={cn(
                 plainButton,
-                "planner-weekend-toggle rounded border border-solid px-2 py-0.5 text-[11px] transition-colors",
+                "planner-weekend-toggle whitespace-nowrap rounded border border-solid px-2 py-0.5 text-[11px] transition-colors",
                 includeWeekend
                   ? "border-[#c9a45c]/45 bg-[#c9a45c]/12 text-[#e6cca0]"
                   : "border-white/[0.08] text-[#eeece6]/48 hover:text-[#eeece6]/80",
@@ -1137,8 +1375,29 @@ export default function PlannerView({
           </div>
         </div>
 
+        {/* Visible Calendar Load Failure Banner (never mimics an empty calendar) */}
+        {calendarError && (
+          <div
+            role="alert"
+            className="planner-calendar-error mx-5 mt-3 flex items-center justify-between gap-3 rounded-lg border border-solid border-[#e5674e]/40 bg-[#e5674e]/10 px-3.5 py-2 text-[12px] text-[#ffb8aa]"
+          >
+            <span>Calendar events failed to load ({calendarError}). Open slots may contain meetings.</span>
+            <button
+              type="button"
+              onClick={() => void reloadCalendar()}
+              className={cn(plainButton, "shrink-0 font-medium text-[#ffd0c7] underline")}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Calendar Grid Area */}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-4">
+          {loadingCalendar && events.length === 0 && !calendarError && (
+            <div className="mb-2 text-right text-[11px] text-[#eeece6]/42">Loading calendar events…</div>
+          )}
+
           {/* Day Headers Row */}
           <div className="flex">
             <div className="w-12 shrink-0" />
@@ -1259,14 +1518,44 @@ export default function PlannerView({
             {/* Day Columns */}
             <div className={cn("grid min-w-0 flex-1 gap-2", dayGridCols)}>
               {days.map((d) => {
-                const dayEvents = events.filter(
+                const dayEvents = nonFocusEvents.filter(
                   (ev) => !ev.allDay && eventLocalDay(ev.start) === d.iso,
                 );
                 const inWindowEvents = dayEvents.filter(
                   (ev) => eventLocalMinutes(ev.end) > workStartMin && eventLocalMinutes(ev.start) < workEndMin,
                 );
                 const afterHoursEvents = dayEvents.filter((ev) => eventLocalMinutes(ev.start) >= workEndMin);
-                const dayBlocks = staged.focusBlocks.filter((fb) => fb.date === d.iso);
+                const dayBlocks = staged.focusBlocks.filter((fb) => {
+                  if (fb.date !== d.iso) return false;
+                  const s = parseTimeMinutes(fb.start);
+                  const e = parseTimeMinutes(fb.end);
+                  return e > workStartMin && s < workEndMin;
+                });
+
+                // Side-by-side lane layout for any overlapping events & focus blocks on this day.
+                const lanePositions = layoutDayTimelineItems([
+                  ...inWindowEvents.map((ev) => ({
+                    key: `ev:${ev.id}`,
+                    startMin: Math.max(workStartMin, eventLocalMinutes(ev.start)),
+                    endMin: Math.min(workEndMin, eventLocalMinutes(ev.end)),
+                  })),
+                  ...dayBlocks.map((fb) => ({
+                    key: `fb:${fb.id}`,
+                    startMin: Math.max(workStartMin, parseTimeMinutes(fb.start)),
+                    endMin: Math.min(workEndMin, parseTimeMinutes(fb.end)),
+                  })),
+                ]);
+
+                const laneBoxStyle = (key: string) => {
+                  const pos = lanePositions.get(key) ?? { lane: 0, laneCount: 1 };
+                  const widthPct = 100 / pos.laneCount;
+                  const leftPct = pos.lane * widthPct;
+                  return {
+                    left: `calc(${leftPct}% + 3px)`,
+                    width: `calc(${widthPct}% - 6px)`,
+                    laneCount: pos.laneCount,
+                  };
+                };
 
                 return (
                   <div key={d.iso} className="min-w-0">
@@ -1278,7 +1567,7 @@ export default function PlannerView({
                       {/* Hourly Drop Slots */}
                       {hours.map((h, i) => {
                         const startStr = `${String(h).padStart(2, "0")}:00`;
-                        const endStr = `${String(h + 1).padStart(2, "0")}:00`;
+                        const endStr = hourlySlotEnd(h);
                         const isOver =
                           dropTarget?.kind === "time-slot" &&
                           dropTarget.day === d.iso &&
@@ -1321,21 +1610,25 @@ export default function PlannerView({
                         );
                       })}
 
-                      {/* EventKit Meetings */}
+                      {/* EventKit Meetings (side-by-side lanes when overlapping) */}
                       {inWindowEvents.map((ev) => {
                         const startMin = Math.max(workStartMin, eventLocalMinutes(ev.start));
                         const endMin = Math.min(workEndMin, eventLocalMinutes(ev.end));
                         const top = ((startMin - workStartMin) / 60) * HOUR_HEIGHT_PX;
                         const height = Math.max(22, ((endMin - startMin) / 60) * HOUR_HEIGHT_PX - 2);
+                        const box = laneBoxStyle(`ev:${ev.id}`);
                         return (
                           <div
                             key={ev.id}
                             data-event-id={ev.id}
+                            data-lane-count={box.laneCount}
                             title={`${ev.title} (${formatEventTimeShort(ev.start, ev.end)})`}
-                            className="planner-cal-event pointer-events-none absolute right-1 left-1 overflow-hidden rounded-md border border-solid border-white/[0.08] bg-[#1e2430]/90 px-2 py-1"
+                            className="planner-cal-event pointer-events-none absolute overflow-hidden rounded-md border border-solid border-white/[0.08] bg-[#1e2430]/90 px-1.5 py-1"
                             style={{
                               top: top + 1,
                               height,
+                              left: box.left,
+                              width: box.width,
                               borderLeftWidth: 3,
                               borderLeftColor: ev.color || "#4f8cc9",
                             }}
@@ -1344,7 +1637,7 @@ export default function PlannerView({
                               {ev.title}
                             </div>
                             {height >= 34 && (
-                              <div className="mt-0.5 truncate text-[10px] text-[#c7d1e0]/68 tabular-nums">
+                              <div className="mt-0.5 truncate whitespace-nowrap text-[10px] text-[#c7d1e0]/68 tabular-nums">
                                 {formatEventTimeShort(ev.start, ev.end)}
                               </div>
                             )}
@@ -1352,24 +1645,28 @@ export default function PlannerView({
                         );
                       })}
 
-                      {/* Proposed / Synced Brass Focus Blocks */}
+                      {/* Proposed / Synced Brass Focus Blocks (side-by-side lanes + zero clipping at 1280px) */}
                       {dayBlocks.map((fb) => {
                         const startMin = Math.max(workStartMin, parseTimeMinutes(fb.start));
                         const endMin = Math.min(workEndMin, parseTimeMinutes(fb.end));
-                        if (endMin <= workStartMin || startMin >= workEndMin) return null;
                         const top = ((startMin - workStartMin) / 60) * HOUR_HEIGHT_PX;
                         const height = Math.max(28, ((endMin - startMin) / 60) * HOUR_HEIGHT_PX - 2);
                         const synced = Boolean(fb.calendarEventId);
+                        const box = laneBoxStyle(`fb:${fb.id}`);
                         return (
                           <div
                             key={fb.id}
                             data-focus-block-id={fb.id}
                             data-synced={synced ? "true" : "false"}
-                            className="planner-focus-block absolute right-1 left-1 flex flex-col justify-between overflow-hidden rounded-md border border-solid border-[#c9a45c]/65 bg-[#c9a45c]/16 px-2 py-1 text-[#f5e9cf] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                            style={{ top: top + 1, height }}
+                            data-lane-count={box.laneCount}
+                            title={`${fb.title} (${fb.start}–${fb.end} · ${synced ? "Synced" : "Proposed"})`}
+                            className="planner-focus-block absolute flex flex-col justify-between overflow-hidden rounded-md border border-solid border-[#c9a45c]/65 bg-[#c9a45c]/16 px-1.5 py-1 text-[#f5e9cf] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                            style={{ top: top + 1, height, left: box.left, width: box.width }}
                           >
                             <div className="flex items-start justify-between gap-1">
-                              <span className="truncate text-[11px] font-medium leading-tight">{fb.title}</span>
+                              <span className="min-w-0 truncate text-[11px] font-medium leading-tight">
+                                {fb.title}
+                              </span>
                               {!synced && (
                                 <button
                                   type="button"
@@ -1385,13 +1682,22 @@ export default function PlannerView({
                               )}
                             </div>
                             {height >= 36 && (
-                              <div className="flex items-center justify-between gap-1 text-[10px] text-[#e6cca0]/85 tabular-nums">
-                                <span>
+                              <div className="flex flex-col gap-0.5 text-[10px] leading-none text-[#e6cca0]/85 tabular-nums">
+                                <span className="truncate whitespace-nowrap">
                                   {fb.start}–{fb.end}
                                 </span>
-                                <span className="text-[9.5px] tracking-wide uppercase">
-                                  {synced ? "Synced" : "Proposed"}
-                                </span>
+                                {height >= 54 && (
+                                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-[9px] tracking-wide uppercase opacity-80">
+                                    <span
+                                      className={cn(
+                                        "size-1.5 shrink-0 rounded-full",
+                                        synced ? "bg-emerald-300/85" : "bg-[#c9a45c]",
+                                      )}
+                                      aria-hidden="true"
+                                    />
+                                    {synced ? "Synced" : "Proposed"}
+                                  </span>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1422,7 +1728,7 @@ export default function PlannerView({
           {/* Configurable Shutdown Boundary Cue */}
           <div className="mt-2 flex items-center gap-2 pl-12">
             <div className="h-px flex-1 border-0 border-t border-dashed border-[#c9a45c]/35" />
-            <span className="planner-shutdown-label inline-flex items-center gap-1 text-[10.5px] font-medium tracking-wide text-[#c9a45c]/75 uppercase">
+            <span className="planner-shutdown-label inline-flex items-center gap-1 whitespace-nowrap text-[10.5px] font-medium tracking-wide text-[#c9a45c]/75 uppercase">
               <Clock className="size-3" />
               {formatShutdownLabel(workHours.end)}
             </span>
@@ -1512,18 +1818,40 @@ export default function PlannerView({
             </span>
             <button
               type="button"
-              onClick={() => {
-                setStaged(lastPatchBanner.previous);
-                setLastPatchBanner(null);
-              }}
+              onClick={handleUndoAiPatch}
               className={cn(
                 plainButton,
-                "inline-flex shrink-0 items-center gap-1 text-[11px] text-[#f3dfb6] hover:underline",
+                "planner-patch-undo inline-flex shrink-0 items-center gap-1 text-[11px] text-[#f3dfb6] hover:underline",
               )}
             >
               <RotateCcw className="size-3" />
               Undo
             </button>
+          </div>
+        )}
+
+        {/* Rejected AI Patch Operations Banner */}
+        {patchRejected.length > 0 && (
+          <div
+            role="alert"
+            className="planner-patch-rejected shrink-0 border-0 border-b border-solid border-[#e5674e]/35 bg-[#e5674e]/10 px-4 py-2 text-[11px] text-[#ffb8aa]"
+          >
+            <div className="flex items-center justify-between gap-2 font-medium">
+              <span>Skipped invalid patch {patchRejected.length === 1 ? "item" : "items"}</span>
+              <button
+                type="button"
+                onClick={() => setPatchRejected([])}
+                aria-label="Dismiss rejected patch notice"
+                className={cn(plainButton, "text-current opacity-70 hover:opacity-100")}
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+            <ul className="m-0 mt-1 list-none space-y-0.5 p-0">
+              {patchRejected.map((reason, idx) => (
+                <li key={idx}>• {reason}</li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -1540,9 +1868,15 @@ export default function PlannerView({
             className="mt-0 flex min-h-0 flex-1 flex-col border-0 pt-0"
             scrollerClassName="min-h-0 flex-1 max-h-none"
             composerClassName="static bottom-auto mb-0 bg-[#141311] pb-1 pt-2"
+            processedReplyIds={processedReplyIds}
+            seededThreads={seededThreads}
             onAssistantReply={handleAssistantReply}
-            renderReplyText={formatAssistantReplyText}
+            renderReplyText={(text, messageId) =>
+              formatAssistantReplyText(text, replyPatchOutcomes[messageId])
+            }
             quickPrompt={quickPrompt}
+            onQuickPromptConsumed={() => setQuickPrompt(null)}
+            onNewChat={handleNewChat}
             emptyState={
               <div className="flex flex-1 flex-col justify-end space-y-2 pb-2">
                 <p className="m-0 text-[12px] leading-relaxed text-[#eeece6]/52">
@@ -1569,7 +1903,7 @@ export default function PlannerView({
           />
         </div>
 
-        {/* Lock Week & Sync ✓ Footer + Partial-Failure / Undo Surface */}
+        {/* Lock Week & Sync ✓ Footer + Partial-Failure / Cumulative Undo Surface */}
         <div className="planner-sync-footer shrink-0 space-y-2.5 border-0 border-t border-solid border-white/[0.065] bg-[#12110f] p-3.5">
           <div className="flex items-center justify-between text-[11px] text-[#eeece6]/52 tabular-nums">
             <span className="inline-flex items-center gap-1.5">
@@ -1649,23 +1983,24 @@ export default function PlannerView({
                   ))}
                 </ul>
               )}
-
-              {syncReport.status === "partial" && syncReport.createdCalendarBlocks.length > 0 && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="secondary"
-                  disabled={undoingCalendar}
-                  onClick={() => void handleUndoCalendarBlocks(syncReport.createdCalendarBlocks)}
-                  className="planner-undo-calendar-btn mt-1 w-full cursor-pointer appearance-none border border-solid border-[#e6b566]/45 bg-[#1a1712] font-[inherit] text-[11px] text-[#f3dfb6] hover:bg-[#262118]"
-                >
-                  <Undo2 className="size-3" />
-                  {undoingCalendar
-                    ? "Removing created blocks…"
-                    : `Undo ${syncReport.createdCalendarBlocks.length} created Calendar ${syncReport.createdCalendarBlocks.length === 1 ? "block" : "blocks"}`}
-                </Button>
-              )}
             </div>
+          )}
+
+          {/* Cumulative 1-click Calendar Undo persists across retries and mtime-conflict reloads */}
+          {createdLedger.length > 0 && (
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              disabled={undoingCalendar}
+              onClick={() => void handleUndoCalendarBlocks(createdLedger)}
+              className="planner-undo-calendar-btn w-full cursor-pointer appearance-none border border-solid border-[#e6b566]/45 bg-[#1a1712] font-[inherit] text-[11px] text-[#f3dfb6] hover:bg-[#262118]"
+            >
+              <Undo2 className="size-3" />
+              {undoingCalendar
+                ? "Removing created blocks…"
+                : `Undo ${createdLedger.length} created Calendar ${createdLedger.length === 1 ? "block" : "blocks"}`}
+            </Button>
           )}
 
           {undoMessage && (
