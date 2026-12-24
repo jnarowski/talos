@@ -294,7 +294,9 @@ describe("RecapView", () => {
       // Beat 1: headline, lede, Mountain Ridge SVG, Peak & Dip, 5-day whisper strip
       expect(el.textContent).toContain("Seven of ten large tenants are now on the new search index");
       expect(el.textContent).toContain("p95 latency dropped from 410 ms to 240 ms");
-      expect(el.querySelector("svg.recap-ridge-svg")).not.toBeNull();
+      expect(el.querySelector('svg.recap-ridge-svg[role="img"]')?.getAttribute("aria-label")).toBe(
+        "Weekly rhythm mountain ridge derived from daily focus and meeting hours",
+      );
       expect(el.textContent).toContain("Peak");
       expect(el.textContent).toContain("Watching search p95 drop by nearly half on live tenants.");
       expect(el.textContent).toContain("Dip");
@@ -590,6 +592,24 @@ describe("RecapView", () => {
     }
   });
 
+  it("announces daily highlight counts when the ridge has no recorded hours", async () => {
+    const week = makeRichWeek();
+    week.recap!.days = week.recap!.days.map(({ date, weekday, summary }, i) => ({
+      date,
+      weekday,
+      summary,
+      highlights: i === 1 ? ["Cut over four tenants"] : [],
+    }));
+    const { el, unmount } = await renderRecap({ week });
+    try {
+      expect(el.querySelector('svg.recap-ridge-svg[role="img"]')?.getAttribute("aria-label")).toBe(
+        "Weekly rhythm mountain ridge derived from daily highlight counts",
+      );
+    } finally {
+      unmount();
+    }
+  });
+
   // Regression tests for Pass 1 review findings
   it("does not pin Peak/Dip labels onto arbitrary weekdays on week fixture and uses a neutral horizon for metric-less weeks", async () => {
     // 1. src/widgets/fixtures/week.json has Thursday's staging deploy as recap.high, while Monday has higher focusHours.
@@ -626,6 +646,7 @@ describe("RecapView", () => {
     try {
       const svg = metriclessRender.el.querySelector("svg.recap-ridge-svg")!;
       expect(svg.getAttribute("data-has-signal")).toBe("false");
+      expect(svg.getAttribute("aria-label")).toBe("Weekly rhythm neutral horizon");
       expect(svg.textContent).not.toContain("PEAK");
       expect(svg.textContent).not.toContain("DIP");
       expect(metriclessRender.el.querySelector(".recap-peak-callout")?.textContent).toContain(metriclessWeek.recap!.high!);

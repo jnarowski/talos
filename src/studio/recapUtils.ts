@@ -128,6 +128,7 @@ export type RidgeGeometry = {
   viewHeight: number;
   baselineY: number;
   hasSignal: boolean;
+  source: "hours" | "highlights" | "neutral";
   points: RidgePoint[];
   linePath: string;
   areaPath: string;
@@ -153,6 +154,7 @@ export function buildRidgeGeometry(days: WeekRecapDay[]): RidgeGeometry {
       viewHeight,
       baselineY,
       hasSignal: false,
+      source: "neutral",
       points: [],
       linePath: "",
       areaPath: "",
@@ -193,6 +195,7 @@ export function buildRidgeGeometry(days: WeekRecapDay[]): RidgeGeometry {
     viewHeight,
     baselineY,
     hasSignal,
+    source: !hasSignal ? "neutral" : hasHours ? "hours" : "highlights",
     points,
     linePath,
     areaPath,

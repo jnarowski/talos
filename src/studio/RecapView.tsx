@@ -50,6 +50,12 @@ const CHAPTERS = [
 
 type ChapterId = (typeof CHAPTERS)[number]["id"];
 
+const RIDGE_LABELS = {
+  hours: "Weekly rhythm mountain ridge derived from daily focus and meeting hours",
+  highlights: "Weekly rhythm mountain ridge derived from daily highlight counts",
+  neutral: "Weekly rhythm neutral horizon",
+};
+
 const MAX_RING_SEGMENTS = 24;
 
 const plainButton =
@@ -771,11 +777,7 @@ export default function RecapView({
                       className="recap-ridge-svg block h-auto w-full"
                       data-has-signal={ridge.hasSignal ? "true" : "false"}
                       role="img"
-                      aria-label={
-                        ridge.hasSignal
-                          ? "Weekly rhythm mountain ridge derived from daily focus and meeting hours"
-                          : "Weekly rhythm neutral horizon"
-                      }
+                      aria-label={RIDGE_LABELS[ridge.source]}
                     >
                       <defs>
                         <linearGradient id="recap-ridge-fill" x1="0" y1="0" x2="0" y2="1">
