@@ -788,22 +788,25 @@ describe("RecapView", () => {
   });
 
   // Regression tests for Wave 1 holistic review findings (#4 and #5)
-  it("prefills practice and letGo from recap suggestions when plan lacks them, persists them on save, and preserves explicit plan values", async () => {
-    // 1. When plan has null practice/letGo, prefill from recap.practice and recap.letGo
+  it("prefills practice and letGo from recap suggestions when plan is null or omits them, persists them on save, and preserves explicit plan values", async () => {
+    // 1. When plan omits practice/letGo, prefill from recap.practice and recap.letGo (including after JSON round-trip)
     const base = makeRichWeek();
-    const weekWithNullPlanSuggestions: WeekData = {
-      ...base,
-      plan: {
-        ...base.plan!,
-        status: "draft",
-        confirmedAt: null,
-        practice: null,
-        letGo: null,
-      },
-    };
-    const draftFromNullPlan = makeInitialDirectionDraft(weekWithNullPlanSuggestions);
-    expect(draftFromNullPlan.practice).toBe("Protected three morning blocks before opening Slack.");
-    expect(draftFromNullPlan.letGo).toBe("Skipped optional telemetry refactor.");
+    const { practice: _planPractice, letGo: _planLetGo, ...planWithoutSuggestions } = base.plan!;
+    const weekWithOmittedPlanSuggestions = parseWeek(
+      JSON.stringify({
+        ...base,
+        plan: {
+          ...planWithoutSuggestions,
+          status: "draft",
+          confirmedAt: null,
+        },
+      }),
+    )!;
+    expect(weekWithOmittedPlanSuggestions.plan?.practice).toBeUndefined();
+    expect(weekWithOmittedPlanSuggestions.plan?.letGo).toBeUndefined();
+    const draftFromOmittedPlan = makeInitialDirectionDraft(weekWithOmittedPlanSuggestions);
+    expect(draftFromOmittedPlan.practice).toBe("Protected three morning blocks before opening Slack.");
+    expect(draftFromOmittedPlan.letGo).toBe("Skipped optional telemetry refactor.");
 
     // 2. When plan is null, prefill from recap.practice and recap.letGo
     const weekWithoutPlan: WeekData = { ...base, plan: null };
@@ -817,7 +820,7 @@ describe("RecapView", () => {
     expect(draftWithPlanValues.letGo).toBe("Deferring telemetry cleanup until after Mar 15.");
 
     // 4. RecapView displays Friday's suggested practice/letGo ready to edit and persists them instead of null
-    const { el, unmount } = await renderRecap({ week: weekWithNullPlanSuggestions });
+    const { el, unmount } = await renderRecap({ week: weekWithOmittedPlanSuggestions });
     try {
       const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
       const letGo = el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
@@ -836,6 +839,126 @@ describe("RecapView", () => {
       expect(parsed?.plan?.letGo).toBe("Skipped optional telemetry refactor.");
     } finally {
       unmount();
+    }
+  });
+
+  it("keeps explicitly cleared practice and letGo blank across save, JSON round-trip, and reload instead of restoring recap suggestions", async () => {
+    const base = makeRichWeek();
+    expect(base.recap?.practice).toBe("Protected three morning blocks before opening Slack.");
+    expect(base.recap?.letGo).toBe("Skipped optional telemetry refactor.");
+
+    // Clear both fields in RecapView and save
+    const first = await renderRecap({ week: base });
+    let savedJson = "";
+    try {
+      const practice = first.el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const letGo = first.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
+      await act(async () => {
+        setInputValue(practice, "");
+        setInputValue(letGo, "   ");
+      });
+
+      const saveBtn = first.el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
+      expect(saveBtn.disabled).toBe(false);
+      await act(async () => void saveBtn.click());
+
+      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
+      expect(writeCall).toBeDefined();
+      savedJson = (writeCall[1] as { content: string }).content;
+    } finally {
+      first.unmount();
+    }
+
+    // Round-trip through JSON.stringify -> parseWeek -> makeInitialDirectionDraft
+    const parsedFromDisk = parseWeek(savedJson);
+    expect(parsedFromDisk).not.toBeNull();
+    expect(parsedFromDisk?.plan?.practice).toBeNull();
+    expect(parsedFromDisk?.plan?.letGo).toBeNull();
+
+    const roundTripped = parseWeek(JSON.stringify(parsedFromDisk))!;
+    expect(roundTripped.plan?.practice).toBeNull();
+    expect(roundTripped.plan?.letGo).toBeNull();
+
+    const reloadedDraft = makeInitialDirectionDraft(roundTripped);
+    expect(reloadedDraft.practice).toBe("");
+    expect(reloadedDraft.letGo).toBe("");
+
+    // Re-rendering RecapView with the reloaded week keeps both fields blank and clean (not dirty)
+    const reloaded = await renderRecap({ week: roundTripped });
+    try {
+      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-practice")!.value).toBe("");
+      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!.value).toBe("");
+      expect(reloaded.el.querySelector<HTMLButtonElement>(".recap-save-direction")!.disabled).toBe(true);
+    } finally {
+      reloaded.unmount();
+    }
+  });
+
+  it("enables Save direction when clearing prefilled recap suggestions on a plan that omits practice and letGo without changing priorities", async () => {
+    const base = makeRichWeek();
+    const { practice: _planPractice, letGo: _planLetGo, ...planWithoutSuggestions } = base.plan!;
+    const weekWithOmittedSuggestions = parseWeek(
+      JSON.stringify({
+        ...base,
+        plan: {
+          ...planWithoutSuggestions,
+          status: "draft",
+          confirmedAt: null,
+        },
+      }),
+    )!;
+    expect(weekWithOmittedSuggestions.plan?.practice).toBeUndefined();
+    expect(weekWithOmittedSuggestions.plan?.letGo).toBeUndefined();
+
+    const onWeekSaved = vi.fn();
+    const first = await renderRecap({ week: weekWithOmittedSuggestions, onWeekSaved });
+    let savedJson = "";
+    try {
+      const practice = first.el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const letGo = first.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
+      expect(practice.value).toBe("Protected three morning blocks before opening Slack.");
+      expect(letGo.value).toBe("Skipped optional telemetry refactor.");
+
+      // Clear BOTH prefilled inputs without touching priorities
+      await act(async () => {
+        setInputValue(practice, "");
+        setInputValue(letGo, "");
+      });
+
+      const saveBtn = first.el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
+      expect(saveBtn.disabled).toBe(false);
+      expect(first.el.textContent).not.toContain("Synced with week.json");
+
+      await act(async () => void saveBtn.click());
+
+      expect(onWeekSaved).toHaveBeenCalledTimes(1);
+      const savedWeekArg = onWeekSaved.mock.calls[0][0] as WeekData;
+      expect(savedWeekArg.plan?.practice).toBeNull();
+      expect(savedWeekArg.plan?.letGo).toBeNull();
+
+      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
+      expect(writeCall).toBeDefined();
+      savedJson = (writeCall[1] as { content: string }).content;
+    } finally {
+      first.unmount();
+    }
+
+    // Round-trip via JSON.stringify -> parseWeek and reload RecapView
+    const parsed = parseWeek(savedJson)!;
+    expect(parsed.plan?.practice).toBeNull();
+    expect(parsed.plan?.letGo).toBeNull();
+    const roundTripped = parseWeek(JSON.stringify(parsed))!;
+    expect(roundTripped.plan?.practice).toBeNull();
+    expect(roundTripped.plan?.letGo).toBeNull();
+
+    const reloaded = await renderRecap({ week: roundTripped });
+    try {
+      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-practice")!.value).toBe("");
+      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!.value).toBe("");
+      expect(reloaded.el.querySelector<HTMLButtonElement>(".recap-save-direction")!.disabled).toBe(true);
+      expect(reloaded.el.textContent).toContain("Synced with week.json");
+    } finally {
+      reloaded.unmount();
     }
   });
 

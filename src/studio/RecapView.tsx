@@ -580,10 +580,16 @@ export default function RecapView({
     const currentTitles = priorities.map((p) => p.raw.title.trim()).filter(Boolean);
     const titlesChanged =
       savedTitles.length !== currentTitles.length || savedTitles.some((t, i) => t !== currentTitles[i]);
-    const practiceChanged = (week.plan?.practice ?? "").trim() !== practice.trim();
-    const letGoChanged = (week.plan?.letGo ?? "").trim() !== letGo.trim();
+    const practiceOmittedWithSuggestion =
+      (week.plan == null || week.plan.practice === undefined) && Boolean(week.recap?.practice?.trim());
+    const letGoOmittedWithSuggestion =
+      (week.plan == null || week.plan.letGo === undefined) && Boolean(week.recap?.letGo?.trim());
+    const practiceChanged =
+      practiceOmittedWithSuggestion || (week.plan?.practice ?? "").trim() !== practice.trim();
+    const letGoChanged =
+      letGoOmittedWithSuggestion || (week.plan?.letGo ?? "").trim() !== letGo.trim();
     return titlesChanged || practiceChanged || letGoChanged;
-  }, [week.plan, priorities, practice, letGo]);
+  }, [week.plan, week.recap?.practice, week.recap?.letGo, priorities, practice, letGo]);
 
   const liveValidationError = useMemo(
     () =>
