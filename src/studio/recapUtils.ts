@@ -279,10 +279,18 @@ export function makeInitialDirectionDraft(week: WeekData): DirectionDraftState {
     existing.length === 0
       ? [{ key: "p-draft-0", raw: { title: "" } }]
       : existing.map((p, i) => ({ key: p.id ?? `p-row-${i}`, raw: { ...p } }));
+  const practice =
+    week.plan != null && week.plan.practice !== undefined
+      ? (week.plan.practice ?? "")
+      : (week.recap?.practice ?? "");
+  const letGo =
+    week.plan != null && week.plan.letGo !== undefined
+      ? (week.plan.letGo ?? "")
+      : (week.recap?.letGo ?? "");
   return {
     priorities,
-    practice: week.plan?.practice ?? week.recap?.practice ?? "",
-    letGo: week.plan?.letGo ?? week.recap?.letGo ?? "",
+    practice,
+    letGo,
   };
 }
 
