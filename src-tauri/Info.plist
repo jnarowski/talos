@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
   <key>NSCalendarsFullAccessUsageDescription</key>
-  <string>Talos shows your upcoming events in calendar widgets.</string>
+  <string>Talos reads your upcoming events for calendar widgets and weekly planning, and creates or removes focus blocks you schedule.</string>
   <key>NSCalendarsUsageDescription</key>
-  <string>Talos shows your upcoming events in calendar widgets.</string>
+  <string>Talos reads your upcoming events for calendar widgets and weekly planning, and creates or removes focus blocks you schedule.</string>
 </dict>
 </plist>

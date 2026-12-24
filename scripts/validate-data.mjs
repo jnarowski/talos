@@ -3,7 +3,7 @@
 // Talos owns these contracts; the producers (the skills in system/skills/) run this before they finish.
 // Prints "ok", or one line per problem and exits 1.
 //
-// Usage: node scripts/validate-data.mjs <quarterly-focus|pulse|feed|meeting-prep> [--file <path>] [--focus <path>]
+// Usage: node scripts/validate-data.mjs <quarterly-focus|pulse|feed|meeting-prep|week> [--file <path>] [--focus <path>]
 //   --focus: the quarterly-focus.json a pulse's or feed's ids are checked against (default: ~/.config/talos/).
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 
-const KINDS = ["quarterly-focus", "pulse", "feed", "meeting-prep"];
+const KINDS = ["quarterly-focus", "pulse", "feed", "meeting-prep", "week"];
 const [kind, ...rest] = process.argv.slice(2);
 if (!KINDS.includes(kind)) {
   console.error(`usage: validate-data.mjs <${KINDS.join("|")}> [--file <path>] [--focus <path>]`);
@@ -103,6 +103,59 @@ if (kind === "meeting-prep" && problems.length === 0) {
     if (!isDateTime(m.start)) problems.push(`/meetings/${i}/start is not a datetime`);
     else if (!/(Z|[+-]\d{2}:\d{2})$/.test(m.start)) problems.push(`/meetings/${i}/start has no UTC offset`);
   });
+}
+
+if (kind === "week" && problems.length === 0) {
+  if (!isDate(data.period.start)) problems.push(`/period/start is not a YYYY-MM-DD date`);
+  if (!isDate(data.period.end)) problems.push(`/period/end is not a YYYY-MM-DD date`);
+  if (isDate(data.period.start) && isDate(data.period.end) && data.period.start > data.period.end) {
+    problems.push(`/period/end must be on or after /period/start`);
+  }
+  if (!isDateTime(data.updatedAt)) problems.push(`/updatedAt is not a datetime`);
+  if (data.workHours && data.workHours.end <= data.workHours.start) {
+    problems.push(`/workHours/end must be greater than /workHours/start`);
+  }
+  if (data.plan?.confirmedAt && !isDateTime(data.plan.confirmedAt)) {
+    problems.push(`/plan/confirmedAt is not a datetime`);
+  }
+  (data.plan?.focusBlocks ?? []).forEach((b, i) => {
+    if (!isDate(b.date)) problems.push(`/plan/focusBlocks/${i}/date is not a YYYY-MM-DD date`);
+    if (b.end <= b.start) problems.push(`/plan/focusBlocks/${i}/end must be after start`);
+  });
+  (data.recap?.days ?? []).forEach((d, i) => {
+    if (!isDate(d.date)) problems.push(`/recap/days/${i}/date is not a YYYY-MM-DD date`);
+  });
+  (data.coaches ?? []).forEach((c, i) => {
+    if (c.hits > c.chances) problems.push(`/coaches/${i}/hits (${c.hits}) cannot exceed chances (${c.chances})`);
+    (c.moments ?? []).forEach((m, j) => {
+      if (!isDate(m.date)) problems.push(`/coaches/${i}/moments/${j}/date is not a YYYY-MM-DD date`);
+    });
+  });
+  for (const field of ["goals", "effortByWeek"]) {
+    (data[field] ?? []).forEach((g, i) => {
+      if (g.milestones && g.milestones.done > g.milestones.total) {
+        problems.push(`/${field}/${i}/milestones/done cannot exceed total`);
+      }
+      g.weeks.forEach((w, j) => {
+        if (!isDate(w.week)) problems.push(`/${field}/${i}/weeks/${j}/week is not a YYYY-MM-DD date`);
+        w.actions.forEach((a, k) => {
+          if (!isDate(a.date)) problems.push(`/${field}/${i}/weeks/${j}/actions/${k}/date is not a YYYY-MM-DD date`);
+        });
+      });
+    });
+  }
+  (data.feeds ?? []).forEach((f, i) => {
+    f.items.forEach((item, j) => {
+      if (item.date && !isDate(item.date)) problems.push(`/feeds/${i}/items/${j}/date is not a YYYY-MM-DD date`);
+    });
+  });
+  for (const field of ["shifts", "themeMoments"]) {
+    (data.personal?.[field] ?? []).forEach((entry, i) => {
+      if (entry && typeof entry === "object" && entry.date && !isDate(entry.date)) {
+        problems.push(`/personal/${field}/${i}/date is not a YYYY-MM-DD date`);
+      }
+    });
+  }
 }
 
 if (problems.length) {

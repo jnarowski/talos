@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "period": {
+    "start": "2026-11-16",
+    "end": "2026-11-20",
+    "label": "Nov 16 – 20, 2026",
+    "week": "2026-W47"
+  },
+  "updatedAt": "2026-11-20T16:45:00-07:00",
+  "workHours": {
+    "start": 9,
+    "end": 15,
+    "includeWeekend": false
+  },
+  "plan": {
+    "status": "confirmed",
+    "confirmedAt": "2026-11-16T08:40:00-07:00",
+    "priorities": [
+      {
+        "id": "p-bug-bash",
+        "title": "Close the top 5 staging regressions before Friday release cut",
+        "goalId": "ship-a-reliable-product",
+        "projectId": "bug-bash-program",
+        "note": "Pair with Riley on flaky test triage Tuesday morning",
+        "done": true,
+        "url": "https://linear.app/acme/project/bug-bash-program-154a682b08d5"
+      },
+      {
+        "id": "p-access-review",
+        "title": "Finish Q4 access review sign-off",
+        "goalId": "ship-a-reliable-product",
+        "projectId": "bug-bash-program",
+        "note": null,
+        "done": false,
+        "url": null
+      }
+    ],
+    "practice": "Start every morning with one 90-minute maker block before checking chat.",
+    "letGo": "Skipping the optional architecture showcase to protect release-cut focus.",
+    "focusBlocks": [
+      {
+        "id": "fb-mon-1",
+        "title": "Focus: Bug bash regression fixes",
+        "date": "2026-11-16",
+        "start": "09:00",
+        "end": "10:30",
+        "goalId": "ship-a-reliable-product",
+        "priorityId": "p-bug-bash",
+        "calendarId": "work-primary",
+        "calendarEventId": null,
+        "notes": "Protected block from Weekly Studio"
+      },
+      {
+        "id": "fb-wed-1",
+        "title": "Focus: Access review checklist",
+        "date": "2026-11-18",
+        "start": "10:00",
+        "end": "11:30",
+        "goalId": "ship-a-reliable-product",
+        "priorityId": "p-access-review",
+        "calendarId": "work-primary",
+        "calendarEventId": null,
+        "notes": null
+      }
+    ],
+    "capacity": {
+      "workHours": 30,
+      "meetingHours": 11.5,
+      "focusHours": 9,
+      "openHours": 9.5,
+      "load": "balanced",
+      "note": "Two open mornings kept clear for deep work."
+    }
+  },
+  "recap": {
+    "headline": "Staging stabilized ahead of the release train",
+    "lede": "Three flaky suites were eliminated and staging cut cleanly on Thursday afternoon; access reviews still need final sign-off.",
+    "days": [
+      {
+        "date": "2026-11-16",
+        "weekday": "Mon",
+        "summary": "Planned the week and reproduced the checkout timeout on staging.",
+        "highlights": ["Protected morning maker block"],
+        "meetingHours": 2,
+        "focusHours": 2.5
+      },
+      {
+        "date": "2026-11-17",
+        "weekday": "Tue",
+        "summary": "Paired with Riley to isolate flaky test fixtures.",
+        "highlights": ["Merged retry-guard PR"],
+        "meetingHours": 2.5,
+        "focusHours": 2
+      },
+      {
+        "date": "2026-11-18",
+        "weekday": "Wed",
+        "summary": "Audited service accounts and drafted Q4 access review notes.",
+        "highlights": ["Drafted access checklist"],
+        "meetingHours": 3,
+        "focusHours": 1.5
+      },
+      {
+        "date": "2026-11-19",
+        "weekday": "Thu",
+        "summary": "Cut the staging release candidate with zero blocker regressions.",
+        "highlights": ["Green staging deploy"],
+        "meetingHours": 2,
+        "focusHours": 2
+      },
+      {
+        "date": "2026-11-20",
+        "weekday": "Fri",
+        "summary": "Reviewed weekly metrics and prepped next week's priorities.",
+        "highlights": ["Published weekly release note"],
+        "meetingHours": 1.5,
+        "focusHours": 1.5
+      }
+    ],
+    "high": "Staging deploy went green on the first pass after clearing the flaky suite.",
+    "low": "Wednesday afternoon drifted into reactive review threads.",
+    "moved": [
+      {
+        "title": "Bug Bash Program",
+        "goalId": "ship-a-reliable-product",
+        "detail": "Closed 5 staging regressions and removed 3 flaky test cases.",
+        "url": "https://linear.app/acme/project/bug-bash-program-154a682b08d5"
+      }
+    ],
+    "stuck": [
+      {
+        "title": "Access review sign-off",
+        "goalId": "ship-a-reliable-product",
+        "detail": "Waiting on security lead confirmation for two contractor roles.",
+        "url": null
+      }
+    ],
+    "practice": "Protected 4 of 5 morning focus blocks before opening chat.",
+    "letGo": "Left optional architecture showcase recordings for next sprint."
+  },
+  "coaches": [
+    {
+      "slug": "deep-work-shield",
+      "label": "Deep Work Shield",
+      "hits": 4,
+      "chances": 5,
+      "rubricVersion": "1.0",
+      "trend": "up",
+      "best": "Held uninterrupted 90-minute blocks on Monday, Tuesday, and Thursday.",
+      "miss": "Opened chat early on Wednesday before finishing the checklist.",
+      "moments": [
+        {
+          "date": "2026-11-16",
+          "measure": "Morning block before chat",
+          "hit": true,
+          "whatHappened": "Shipped the staging timeout repro before 10:30."
+        },
+        {
+          "date": "2026-11-18",
+          "measure": "Morning block before chat",
+          "hit": false,
+          "whatHappened": "Jumped into an urgent triage thread at 9:15."
+        }
+      ]
+    }
+  ],
+  "goals": [
+    {
+      "id": "ship-a-reliable-product",
+      "title": "Ship a reliable product",
+      "milestones": {
+        "done": 2,
+        "total": 4
+      },
+      "health": "onTrack",
+      "weeks": [
+        {
+          "week": "2026-11-09",
+          "total": 3,
+          "bySource": {
+            "todoist": 1,
+            "obsidian": 0,
+            "linear": 1,
+            "meeting": 1
+          },
+          "actions": [
+            {
+              "date": "2026-11-11",
+              "source": "linear",
+              "title": "Triaged staging regression backlog",
+              "url": "https://linear.app/acme/project/bug-bash-program-154a682b08d5"
+            }
+          ]
+        },
+        {
+          "week": "2026-11-16",
+          "total": 5,
+          "bySource": {
+            "todoist": 2,
+            "obsidian": 1,
+            "linear": 1,
+            "meeting": 1
+          },
+          "actions": [
+            {
+              "date": "2026-11-17",
+              "source": "linear",
+              "title": "Eliminated three flaky checkout tests",
+              "url": "https://linear.app/acme/project/flaky-test-hunt-dbbf32fcfdd6"
+            },
+            {
+              "date": "2026-11-19",
+              "source": "todoist",
+              "title": "Verified staging release candidate checklist",
+              "url": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "feeds": [
+    {
+      "id": "weekend-events",
+      "title": "Local Weekend Events",
+      "placement": "plan",
+      "items": [
+        {
+          "title": "Saturday Farmers Market",
+          "subtitle": "9:00 AM · Downtown Plaza",
+          "date": "2026-11-21",
+          "url": "https://example.com/events/farmers-market"
+        }
+      ]
+    }
+  ],
+  "personal": {
+    "energy": "steady",
+    "shifts": [
+      {
+        "date": "2026-11-19",
+        "text": "Felt noticeably calmer once the staging suite stayed green overnight.",
+        "url": null
+      }
+    ],
+    "themeMoments": [
+      {
+        "date": "2026-11-17",
+        "text": "Resisted rewriting the test runner and fixed the two real race conditions instead.",
+        "url": null
+      }
+    ],
+    "planningNote": "Keep Friday afternoon light so the weekly recap happens before 4 PM."
+  }
+}

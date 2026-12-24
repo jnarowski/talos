@@ -1,13 +1,18 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for Talos canvas windows",
+  "description": "Capability for Talos canvas and Weekly Studio windows",
   "windows": [
-    "canvas-*"
+    "canvas-*",
+    "weekly-studio"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-set-focus",
+    "core:window:allow-close",
+    "core:window:allow-hide",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-fullscreen",
     "dialog:allow-open",
     "dialog:allow-save",
     "notification:default"

@@ -1,0 +1,36 @@
+# Weekly Studio data contract (`week.json`)
+
+`~/.config/talos/week.json` feeds Talos's Weekly Studio and the quiet weekly practice footer in the Theme widget. Its schema lives in `contracts/week.schema.json`.
+
+Validate any file before saving it with:
+
+```bash
+node scripts/validate-data.mjs week --file ~/.config/talos/week.json
+```
+
+## Required fields
+
+- `version`: `1`
+- `period`: `{ start, end, label?, week? }` — Monday (`start`) through Friday or Sunday (`end`) in `YYYY-MM-DD`.
+- `updatedAt`: ISO 8601 timestamp with UTC offset.
+
+## Work window (`workHours`, optional)
+
+```json
+"workHours": { "start": 9, "end": 15, "includeWeekend": false }
+```
+
+Defaults to `9..15` local time, weekdays only (`includeWeekend: false`). Set `includeWeekend: true` to include Saturday and Sunday in capacity and recap days (up to 7 days).
+
+## Sections
+
+All sections are optional so producers can write a Friday recap, a Monday draft plan, or both:
+
+- **`plan`**: `{ status: "draft" | "confirmed", confirmedAt?, priorities[], practice, letGo, focusBlocks[], capacity }`. `plan.practice` (or `recap.practice` as fallback) appears as the one-line weekly practice whisper in Talos's Theme widget.
+- **`recap`**: `{ headline, lede?, days[5..7], high?, low?, moved[], stuck[], practice?, letGo? }`.
+- **`goals`** (or `effortByWeek`): per-goal `{ id, title, milestones: { done, total } | null, health, weeks: [{ week, total, bySource: { todoist, obsidian, linear, meeting }, actions: [{ date, source, title, url? }] }] }`.
+- **`coaches`** (optional): rubric scores `{ slug, label, hits, chances, rubricVersion, trend?, best?, miss?, moments?: [{ date, measure, hit, whatHappened }] }`. Omit if you don't run coaching rubrics.
+- **`feeds`** (optional): pluggable extension cards `{ id, title, placement?: "recap" | "plan" | "both", items: [{ title, subtitle?, date?, url? }] }` — e.g., a weekly local events digest, reading queue, or family calendar summary.
+- **`personal`** (optional, local-only): `{ energy?, shifts[], themeMoments[], planningNote? }` for private journal/reflection context. Omit in generic setups.
+
+See `src/widgets/fixtures/week.json` for a complete synthetic example and `system/skills/weekly-studio/SKILL.md` for the generic producer skill template.

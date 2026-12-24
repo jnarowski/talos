@@ -1,9 +1,14 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 import focusSchema from "../../contracts/quarterly-focus.schema.json";
 import pulseSchema from "../../contracts/pulse.schema.json";
 import feedSchema from "../../contracts/feed.schema.json";
 import prepSchema from "../../contracts/meeting-prep.schema.json";
+import weekSchema from "../../contracts/week.schema.json";
 import prepFixture from "./fixtures/meeting-prep.json";
 import { parsePrep } from "./meetingPrep";
 import feedFixture from "./fixtures/feed.json";
@@ -11,6 +16,8 @@ import { parseFeed } from "./feed";
 import focusFixture from "./fixtures/quarterly-focus.json";
 import pulseFixture from "./fixtures/pulse.json";
 import { parseFocus, parsePulse } from "./quarterlyFocus";
+import weekFixture from "./fixtures/week.json";
+import { DEFAULT_WORK_HOURS, parseWeek, weeklyPractice } from "./week";
 
 // The fixtures are synthetic (feed.json is scripts/build-feed.mjs's output shape for the other two).
 // If a schema changes, update them to match.
@@ -98,5 +105,56 @@ describe("data contracts", () => {
       ),
     };
     expect(validateFeed(feedWithAdditive), JSON.stringify(validateFeed.errors)).toBe(true);
+  });
+
+  it("week fixture matches week.schema.json and parseWeek accepts it", () => {
+    const validate = ajv.compile(weekSchema);
+    expect(validate(weekFixture), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = parseWeek(JSON.stringify(weekFixture));
+    expect(parsed).not.toBeNull();
+    expect(parsed?.period.start).toBe(weekFixture.period.start);
+    expect(parsed?.plan?.status).toBe("confirmed");
+    expect(parsed?.recap?.days).toHaveLength(5);
+    expect(weeklyPractice(parsed)).toBe(weekFixture.plan.practice);
+    expect(DEFAULT_WORK_HOURS).toEqual({ start: 9, end: 15, includeWeekend: false });
+  });
+
+  it("week.schema.json validates a minimal generic config without personal, coaches, or feeds", () => {
+    const validate = ajv.compile(weekSchema);
+    const { personal: _p, coaches: _c, feeds: _f, ...generic } = weekFixture;
+    expect(validate(generic), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = parseWeek(JSON.stringify(generic));
+    expect(parsed).not.toBeNull();
+    expect(parsed?.personal).toBeUndefined();
+    expect(parsed?.coaches).toBeUndefined();
+    expect(parsed?.feeds).toBeUndefined();
+  });
+
+  it("week.schema.json rejects malformed week data", () => {
+    const validate = ajv.compile(weekSchema);
+    expect(validate({ ...weekFixture, plan: { ...weekFixture.plan, status: "shipped" } })).toBe(false);
+    expect(validate({ ...weekFixture, recap: { ...weekFixture.recap, days: weekFixture.recap.days.slice(0, 2) } })).toBe(false);
+    expect(validate({ ...weekFixture, coaches: [{ ...weekFixture.coaches[0], trend: "sideways" }] })).toBe(false);
+    expect(validate({ ...weekFixture, workHours: { start: 25, end: 15 } })).toBe(false);
+    expect(parseWeek("{not json")).toBeNull();
+    expect(parseWeek(JSON.stringify({ version: 2 }))).toBeNull();
+  });
+
+  it("validate-data.mjs week accepts valid fixture and rejects malformed JSON", () => {
+    const out = execFileSync("node", ["scripts/validate-data.mjs", "week", "--file", "src/widgets/fixtures/week.json"], {
+      encoding: "utf8",
+    });
+    expect(out.trim()).toBe("ok");
+
+    const dir = mkdtempSync(join(tmpdir(), "talos-week-validate-"));
+    try {
+      const badPath = join(dir, "bad-week.json");
+      writeFileSync(badPath, JSON.stringify({ ...weekFixture, workHours: { start: 16, end: 9 } }));
+      expect(() =>
+        execFileSync("node", ["scripts/validate-data.mjs", "week", "--file", badPath], { encoding: "utf8", stdio: "pipe" }),
+      ).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -97,6 +97,84 @@ fn top_canvas_label(uuid: &str) -> String {
     format!("canvas-top-{uuid}")
 }
 
+const WEEKLY_STUDIO_LABEL: &str = "weekly-studio";
+
+/// Open (or focus) the full-screen-capable Weekly Studio window on the active display.
+/// Async so `WebviewWindowBuilder::build()` (which dispatches to the main thread) cannot deadlock.
+#[tauri::command]
+async fn open_weekly_studio(app: AppHandle) -> Result<(), String> {
+    let bounds = {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = app.run_on_main_thread(move || {
+            let _ = tx.send(macos::active_work_area());
+        });
+        rx.recv().ok().flatten()
+    };
+
+    if let Some(w) = app.get_webview_window(WEEKLY_STUDIO_LABEL) {
+        if !w.is_fullscreen().unwrap_or(false) {
+            if let Some(b) = bounds {
+                let _ = w.set_position(LogicalPosition::new(b.origin.x, b.origin.y));
+                let _ = w.set_size(LogicalSize::new(b.size.width, b.size.height));
+            }
+        }
+        let _ = w.unminimize();
+        w.show().map_err(|e| e.to_string())?;
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            macos::activate_app();
+            if let Some(win) = app2.get_webview_window(WEEKLY_STUDIO_LABEL) {
+                let _ = win.set_focus();
+            }
+        });
+        return Ok(());
+    }
+
+    let mut builder = WebviewWindowBuilder::new(
+        &app,
+        WEEKLY_STUDIO_LABEL,
+        WebviewUrl::App("index.html?window=weekly-studio".into()),
+    )
+    .title("Weekly Studio")
+    .decorations(true)
+    .resizable(true)
+    .transparent(false)
+    .shadow(true)
+    .visible(false);
+
+    if let Some(b) = bounds {
+        builder = builder
+            .position(b.origin.x, b.origin.y)
+            .inner_size(b.size.width, b.size.height);
+    } else {
+        builder = builder.inner_size(1280.0, 820.0).center();
+    }
+
+    let w = builder.build().map_err(|e| e.to_string())?;
+    w.show().map_err(|e| e.to_string())?;
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        macos::activate_app();
+        if let Some(win) = app2.get_webview_window(WEEKLY_STUDIO_LABEL) {
+            let _ = win.set_focus();
+        }
+    });
+    Ok(())
+}
+
+/// Close the Weekly Studio window (exiting native fullscreen first if active) and return focus to the prior app.
+#[tauri::command]
+async fn close_weekly_studio(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(WEEKLY_STUDIO_LABEL) {
+        if w.is_fullscreen().unwrap_or(false) {
+            let _ = w.set_fullscreen(false);
+        }
+        w.close().map_err(|e| e.to_string())?;
+    }
+    let _ = app.run_on_main_thread(macos::deactivate_app);
+    Ok(())
+}
+
 fn display_infos() -> Vec<DisplayInfo> {
     macos::active_displays()
         .into_iter()
@@ -474,6 +552,8 @@ pub fn run() {
             set_hit_rects,
             raise,
             lower,
+            open_weekly_studio,
+            close_weekly_studio,
             js_log,
             get_displays,
             get_spaces,
@@ -497,6 +577,8 @@ pub fn run() {
             embed::embed_close,
             calendar::calendar_events,
             calendar::calendar_list,
+            calendar::calendar_create_event,
+            calendar::calendar_delete_event,
             focus::focus_start,
             focus::focus_stop,
             focus::focus_widget_ready,
