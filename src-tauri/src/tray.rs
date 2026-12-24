@@ -14,6 +14,7 @@ use crate::attention::{Attention, Item, Level};
 use crate::focus::{self, Status};
 
 const TRAY_ID: &str = "main";
+const MENU_WEEKLY_STUDIO: &str = "weekly-studio";
 const SNOOZE_MS: u64 = 60 * 60 * 1000;
 const ICON_OK: &[u8] = include_bytes!("../icons/tray/tray.png");
 const ICON_WARN: &[u8] = include_bytes!("../icons/tray/tray-warn.png");
@@ -89,6 +90,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let autostart = app.autolaunch().is_enabled().unwrap_or(false);
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    items.push(Box::new(MenuItem::with_id(app, MENU_WEEKLY_STUDIO, "Open Weekly Studio", true, None::<&str>)?));
     items.push(Box::new(MenuItem::with_id(app, "raise", "Manage Widgets (⌃⌥Space)", true, None::<&str>)?));
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(Box::new(CheckMenuItem::with_id(app, "autostart", "Launch at Login", true, autostart, None::<&str>)?));
@@ -161,6 +163,14 @@ fn on_menu(app: &AppHandle, id: &str) {
         "focus-pause" => focus::command(app, "pause", None),
         "focus-resume" => focus::command(app, "resume", None),
         "focus-end" => focus::command(app, "end", None),
+        MENU_WEEKLY_STUDIO => {
+            let app2 = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = crate::show_weekly_studio(app2).await {
+                    eprintln!("open_weekly_studio failed: {e}");
+                }
+            });
+        }
         // Edit mode always shows the widget gallery.
         "raise" => crate::set_raised(app, true),
         "autostart" => {

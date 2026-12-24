@@ -101,8 +101,7 @@ const WEEKLY_STUDIO_LABEL: &str = "weekly-studio";
 
 /// Open (or focus) the full-screen-capable Weekly Studio window on the active display.
 /// Async so `WebviewWindowBuilder::build()` (which dispatches to the main thread) cannot deadlock.
-#[tauri::command]
-async fn open_weekly_studio(app: AppHandle) -> Result<(), String> {
+pub(crate) async fn show_weekly_studio(app: AppHandle) -> Result<(), String> {
     let bounds = {
         let (tx, rx) = std::sync::mpsc::channel();
         let _ = app.run_on_main_thread(move || {
@@ -160,6 +159,11 @@ async fn open_weekly_studio(app: AppHandle) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+#[tauri::command]
+async fn open_weekly_studio(app: AppHandle) -> Result<(), String> {
+    show_weekly_studio(app).await
 }
 
 /// Close the Weekly Studio window (exiting native fullscreen first if active) and return focus to the prior app.

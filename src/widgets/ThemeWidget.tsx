@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronRight, Circle, CircleCheck } from "lucide-react";
+import { Calendar, ChevronRight, Circle, CircleCheck } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { useSource } from "../sdk/useSource";
@@ -49,6 +49,7 @@ function ThemeWidget(_: WidgetProps) {
   const yearGoals = focus.yearGoals ?? [];
   const doneYearGoals = yearGoals.filter((g) => g.done).length;
   const open = () => invoke("open_wikilink", { from: focus.source, target: focus.theme.note }).catch((e) => setOpenError(String(e)));
+  const openStudio = () => invoke("open_weekly_studio").catch((e) => setOpenError(String(e)));
   return (
     <div className="focus theme">
       <div className="focus-eyebrow">{focus.quarter.start_date.slice(0, 4)} theme</div>
@@ -129,16 +130,30 @@ function ThemeWidget(_: WidgetProps) {
       </div>
       {practice && (
         <div
-          className="theme-practice mt-2.5 flex shrink-0 items-baseline gap-2 border-t border-border/60 pt-2 text-[11.5px]"
+          className="theme-practice mt-2.5 flex shrink-0 items-baseline gap-2 border-0 border-t border-solid border-border/60 pt-2 text-[11.5px]"
           title={practice}
         >
           <span className="shrink-0 text-muted-foreground">This week's practice</span>
           <span className="min-w-0 truncate text-foreground/85">{practice}</span>
         </div>
       )}
-      <button className={cn(plainButton, "theme-open shrink-0 pt-2.5 text-[12px] text-muted-foreground hover:text-primary")} onClick={open}>
-        Open the theme note ↗
-      </button>
+      <div className="flex shrink-0 items-center justify-between gap-2 pt-2.5">
+        <button className={cn(plainButton, "theme-open text-[12px] text-muted-foreground hover:text-primary")} onClick={open}>
+          Open the theme note ↗
+        </button>
+        <button
+          type="button"
+          className={cn(
+            plainButton,
+            "theme-open-studio inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] text-muted-foreground/85 transition-colors hover:bg-white/[0.06] hover:text-primary",
+          )}
+          title="Open Weekly Studio"
+          onClick={openStudio}
+        >
+          <Calendar className="size-3 shrink-0" />
+          <span>Weekly Studio</span>
+        </button>
+      </div>
       {openError && <div className="mt-1.5 text-xs text-warning">⚠︎ {openError}</div>}
     </div>
   );
