@@ -111,15 +111,17 @@ const SUGGESTED: DemoTask[] = [
 const AGENT_PROPOSALS: DemoTask[] = [
   task("ap1", "Prepare rollback verification script for tenants #8–#10", null, {
     priority: 3,
+    labels: ["proposal"],
     project_id: "proj-agent",
-    section_id: "sec-agent-ready",
-    description: "Agent Ready queue proposal for Make search fast cutover.",
+    section_id: "sec-agent-review",
+    description: "Orin proposal in Agent > Review for Make search fast cutover.",
   }),
   task("ap2", "Summarize Ranking v2 events-column trade-offs for Jordan", null, {
     priority: 2,
+    labels: ["proposal"],
     project_id: "proj-agent",
-    section_id: "sec-agent-ready",
-    description: "Agent Ready queue proposal synthesized from Wednesday architecture notes.",
+    section_id: "sec-agent-review",
+    description: "Orin proposal in Agent > Review synthesized from Wednesday architecture notes.",
   }),
 ];
 const demoTasks = new Map<string, DemoTask>(
@@ -282,10 +284,14 @@ function http(url: string, method = "GET", body?: string): unknown {
         ),
       };
     }
-    if (decoded.includes("#Agent") && decoded.includes("/Ready")) {
+    if (decoded.includes("#Agent") && decoded.includes("/Review") && decoded.includes("@proposal")) {
       return {
         results: activeTasks().filter(
-          (t) => t.project_id === "proj-agent" && t.section_id === "sec-agent-ready" && !t.labels.includes("suggested"),
+          (t) =>
+            t.project_id === "proj-agent" &&
+            t.section_id === "sec-agent-review" &&
+            t.labels.includes("proposal") &&
+            !t.labels.includes("suggested"),
         ),
       };
     }

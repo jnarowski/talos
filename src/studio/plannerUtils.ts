@@ -21,6 +21,7 @@ import {
   fetchProjects,
   fetchSections,
   fetchTasks,
+  isoDay,
   moveTask,
   rescheduleTask,
 } from "../widgets/todoist";
@@ -57,7 +58,7 @@ export const TASK_BUCKETS: readonly BucketMeta[] = [
   { id: "goals", label: "Goals", shortLabel: "Goals", emptyHint: "No open Quarterly Focus tasks." },
   { id: "backlog", label: "Backlog", shortLabel: "Backlog", emptyHint: "No unscheduled backlog tasks." },
   { id: "suggested", label: "Suggested", shortLabel: "Suggested", emptyHint: "No personal suggestions waiting." },
-  { id: "agent", label: "Agent Proposals", shortLabel: "Agent", emptyHint: "No agent proposals in Ready queue." },
+  { id: "agent", label: "Agent Proposals", shortLabel: "Agent", emptyHint: "No agent proposals in Review." },
 ] as const;
 
 export type BucketTask = {
@@ -79,6 +80,7 @@ export type TodoistWorkspace = {
   quarterlyFocusProjectId: string | null;
   inboxProjectId: string | null;
   agentProjectId: string | null;
+  agentReadySectionId: string | null;
   errors: string[];
 };
 
@@ -216,6 +218,7 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PATCH_FENCE_RE = /```talos-plan-patch\s*\n([\s\S]*?)```/g;
 const CONTEXT_TASK_CAP = 120;
 const CONTEXT_EVENT_CAP = 150;
+export const FOCUS_BLOCK_CALENDAR_NOTE = "Protected focus block from Talos Weekly Studio";
 const STOP_WORDS = new Set([
   "with",
   "from",
@@ -315,13 +318,39 @@ export function removeLinkedProposedBlocks(prev: StagedPlanState, taskId: string
   };
 }
 
-/** All 14 ISO dates in the supported 2-week planning window (`This Week` + `Next Week`). */
+/** All 14 ISO dates in the supported 2-week planning window (`offset 0` + `offset 1`). */
 export function allowedPlanningDates(weekStartIso: string): Set<string> {
   const dates = new Set<string>();
   for (let i = 0; i < 14; i++) {
     dates.add(addDaysIso(weekStartIso, i));
   }
   return dates;
+}
+
+export type WeekSwitcherMeta = {
+  labels: Record<0 | 1, string>;
+  defaultOffset: 0 | 1;
+};
+
+/**
+ * Derives dynamic week-switcher labels and default active offset from `todayIso` relative to
+ * `weekStartIso` (offset 0) and `weekStartIso + 7d` (offset 1).
+ * When `todayIso` is already inside offset 1 (Mon–Sun after Friday's recap), offset 0 is labeled
+ * "Last Week", offset 1 is labeled "This Week", and the default active offset is `1`.
+ */
+export function resolveWeekSwitcher(weekStartIso: string, todayIso: string): WeekSwitcherMeta {
+  const offset1Start = addDaysIso(weekStartIso, 7);
+  const windowEndExclusive = addDaysIso(weekStartIso, 14);
+  if (todayIso >= offset1Start && todayIso < windowEndExclusive) {
+    return {
+      labels: { 0: "Last Week", 1: "This Week" },
+      defaultOffset: 1,
+    };
+  }
+  return {
+    labels: { 0: "This Week", 1: "Next Week" },
+    defaultOffset: 0,
+  };
 }
 
 export function getWeekDays(weekStartIso: string, weekOffset: 0 | 1, includeWeekend: boolean): CalendarDay[] {
@@ -658,7 +687,7 @@ export function buildTaskCatalog(workspace: TodoistWorkspace): Map<string, Bucke
 /**
  * Loads all 6 distinct Todoist planning buckets + 2-week scheduled tasks + project/section metadata.
  * Keeps `Suggested` (personal suggestions via `pendingTasks.ts`) and `Agent Proposals`
- * (Agent `Ready` queue) strictly distinct.
+ * (Agent > Review `@proposal` queue) strictly distinct.
  */
 export async function loadTodoistBuckets(weekStartIso: string): Promise<TodoistWorkspace> {
   const errors: string[] = [];
@@ -697,21 +726,27 @@ export async function loadTodoistBuckets(weekStartIso: string): Promise<TodoistW
       [] as Task[],
     ),
     safe("Suggested", () => loadPending(), [] as PendingTask[]),
-    safe("Agent Proposals", () => fetchTasks("#Agent & /Ready & !@suggested"), [] as Task[]),
+    safe("Agent Proposals", () => fetchTasks("#Agent & /Review & @proposal & !@suggested"), [] as Task[]),
     safe("Scheduled (2 weeks)", () => fetchTasks(scheduledQuery), [] as Task[]),
   ]);
 
   const focusProjects = projects.filter((p) => p.name.trim().toLowerCase() === "quarterly focus");
   const quarterlyFocusProject = focusProjects.length === 1 ? focusProjects[0] : null;
   const inboxProject = projects.find((p) => p.is_inbox_project === true);
-  const agentProject = projects.find((p) => p.name.trim().toLowerCase() === "agent");
+  const agentProjects = projects.filter((p) => p.name.trim().toLowerCase() === "agent");
+  const agentProject = agentProjects.length === 1 ? agentProjects[0] : null;
+  const agentProjectIds = new Set(agentProjects.map((p) => p.id));
+  const agentReadySections = agentProject
+    ? sections.filter((s) => s.project_id === agentProject.id && s.name.trim().toLowerCase() === "ready")
+    : [];
+  const agentReadySection = agentReadySections.length === 1 ? agentReadySections[0] : null;
   const sectionsById = new Map(sections.map((s) => [s.id, s]));
 
   const suggestedIds = new Set(suggestedRaw.map((p) => p.id));
 
   const buckets: Record<TaskBucket, BucketTask[]> = {
     overdue: overdueRaw
-      .filter((t) => !isSuggestedTask(t) && !suggestedIds.has(t.id) && (!agentProject || t.project_id !== agentProject.id))
+      .filter((t) => !isSuggestedTask(t) && !suggestedIds.has(t.id) && !agentProjectIds.has(t.project_id ?? ""))
       .map((t) => toBucketTask(t, "overdue", sectionsById)),
     inbox: inboxRaw
       .filter((t) => !isSuggestedTask(t) && !suggestedIds.has(t.id))
@@ -729,7 +764,7 @@ export async function loadTodoistBuckets(weekStartIso: string): Promise<TodoistW
   };
 
   const scheduledTasks = scheduledRaw.filter(
-    (t) => !isSuggestedTask(t) && !suggestedIds.has(t.id) && (!agentProject || t.project_id !== agentProject.id),
+    (t) => !isSuggestedTask(t) && !suggestedIds.has(t.id) && !agentProjectIds.has(t.project_id ?? ""),
   );
 
   return {
@@ -740,6 +775,7 @@ export async function loadTodoistBuckets(weekStartIso: string): Promise<TodoistW
     quarterlyFocusProjectId: quarterlyFocusProject?.id ?? null,
     inboxProjectId: inboxProject?.id ?? null,
     agentProjectId: agentProject?.id ?? null,
+    agentReadySectionId: agentReadySection?.id ?? null,
     errors,
   };
 }
@@ -774,6 +810,7 @@ export function buildPlanningContext(params: {
   loadingTasks?: boolean;
   calendarError?: string | null;
   todoistErrors?: string[];
+  todayIso?: string;
 }): string {
   const {
     week,
@@ -792,14 +829,15 @@ export function buildPlanningContext(params: {
   const thisWeekDays = getWeekDays(week.period.start, 0, includeWeekend);
   const nextWeekDays = getWeekDays(week.period.start, 1, includeWeekend);
   const windowEnd = addDaysIso(week.period.start, 13);
+  const switcher = resolveWeekSwitcher(week.period.start, params.todayIso ?? isoDay(new Date()));
 
   const lines: string[] = [];
-  lines.push(`Active view: ${activeWeekOffset === 0 ? "This Week" : "Next Week"}`);
+  lines.push(`Active view: ${switcher.labels[activeWeekOffset]}`);
   lines.push(
-    `This Week: ${thisWeekDays[0]?.iso ?? week.period.start} to ${thisWeekDays[thisWeekDays.length - 1]?.iso ?? week.period.end}`,
+    `${switcher.labels[0]}: ${thisWeekDays[0]?.iso ?? week.period.start} to ${thisWeekDays[thisWeekDays.length - 1]?.iso ?? week.period.end}`,
   );
   lines.push(
-    `Next Week: ${nextWeekDays[0]?.iso ?? addDaysIso(week.period.start, 7)} to ${nextWeekDays[nextWeekDays.length - 1]?.iso ?? addDaysIso(week.period.start, 11)}`,
+    `${switcher.labels[1]}: ${nextWeekDays[0]?.iso ?? addDaysIso(week.period.start, 7)} to ${nextWeekDays[nextWeekDays.length - 1]?.iso ?? addDaysIso(week.period.start, 11)}`,
   );
   lines.push(`Allowed 2-week patch date range: ${week.period.start}..${windowEnd}`);
   lines.push(
@@ -951,7 +989,8 @@ export function extractPlanPatches(replyText: string): PlanPatch[] {
           end: typeof b.end === "string" ? b.end.trim() : "",
           goalId: typeof b.goalId === "string" ? b.goalId : null,
           priorityId: typeof b.priorityId === "string" ? b.priorityId : null,
-          notes: typeof b.notes === "string" ? b.notes : null,
+          // Privacy firewall: ignore any Claude-supplied notes so planningNote never reaches week.json or Calendar.
+          notes: null,
         });
       }
       if (adds.length > 0) patch.addFocusBlocks = adds;
@@ -970,7 +1009,8 @@ export function extractPlanPatches(replyText: string): PlanPatch[] {
           end: typeof b.end === "string" ? b.end.trim() : undefined,
           goalId: typeof b.goalId === "string" || b.goalId === null ? b.goalId : undefined,
           priorityId: typeof b.priorityId === "string" || b.priorityId === null ? b.priorityId : undefined,
-          notes: typeof b.notes === "string" || b.notes === null ? b.notes : undefined,
+          // Privacy firewall: strip any Claude-supplied notes.
+          notes: null,
         });
       }
       if (updates.length > 0) patch.updateFocusBlocks = updates;
@@ -1157,7 +1197,8 @@ export function applyPlanPatch(
         end: nextEnd,
         goalId: upd.goalId !== undefined ? upd.goalId : cur.goalId,
         priorityId: upd.priorityId !== undefined ? upd.priorityId : cur.priorityId,
-        notes: upd.notes !== undefined ? upd.notes : cur.notes,
+        // Privacy firewall: always store notes: null for Claude-updated focus blocks.
+        notes: null,
       };
       appliedCount += 1;
     }
@@ -1196,7 +1237,8 @@ export function applyPlanPatch(
         priorityId: add.priorityId ?? null,
         calendarId: null,
         calendarEventId: null,
-        notes: add.notes ?? "Proposed by Claude in Weekly Studio",
+        // Privacy firewall: ignore any Claude-supplied notes; always store notes: null.
+        notes: null,
       });
       appliedCount += 1;
     }
@@ -1237,15 +1279,17 @@ export function applyPlanPatch(
         rejected.push(`Cannot dismiss already-created suggestion "${item.title}".`);
         continue;
       }
-      const goalMatch = d.action === "accept" && options.autoFileGoals
-        ? matchGoalSection(
-            `${item.title} ${item.pending?.context ?? ""}`,
-            options.goals,
-            options.sections,
-            options.quarterlyFocusProjectId,
-            d.targetGoalId,
-          )
-        : null;
+      // Auto-file applies ONLY to personal Suggested tasks, never Agent Proposals.
+      const goalMatch =
+        d.action === "accept" && item.bucket === "suggested" && options.autoFileGoals
+          ? matchGoalSection(
+              `${item.title} ${item.pending?.context ?? ""}`,
+              options.goals,
+              options.sections,
+              options.quarterlyFocusProjectId,
+              d.targetGoalId,
+            )
+          : null;
       if (d.action === "dismiss" || d.action === "later") {
         delete stagedDueDates[item.id];
         const linked = taskFocusBlockIds[item.id];
@@ -1284,17 +1328,20 @@ export function applyPlanPatch(
   };
 }
 
-export function countStagedChanges(week: WeekData, staged: StagedPlanState): number {
+export function countStagedChanges(week: WeekData, staged: StagedPlanState, includeWeekend?: boolean): number {
   const newBlocks = staged.focusBlocks.filter((b) => !b.calendarEventId).length;
   const savedIds = new Set((week.plan?.focusBlocks ?? []).map((b) => b.id));
   const currentIds = new Set(staged.focusBlocks.map((b) => b.id));
   const removedBlocks = [...savedIds].filter((id) => !currentIds.has(id)).length;
+  const savedIncludeWeekend = resolveWorkHours(week.workHours).includeWeekend;
+  const weekendChanged = includeWeekend !== undefined && includeWeekend !== savedIncludeWeekend ? 1 : 0;
   return (
     newBlocks +
     removedBlocks +
     Object.keys(staged.stagedDueDates).length +
     Object.keys(staged.stagedDecisions).length +
-    Object.values(staged.suggestionReceipts).filter((receipt) => receipt.unresolved).length
+    Object.values(staged.suggestionReceipts).filter((receipt) => receipt.unresolved).length +
+    weekendChanged
   );
 }
 
@@ -1303,11 +1350,18 @@ function buildConfirmedWeekCandidate(params: {
   directionDraft?: DirectionDraftState | null;
   focusBlocks: WeekFocusBlock[];
   events: CalEvent[];
+  weekOffset?: 0 | 1;
+  includeWeekend?: boolean;
   nowIso: string;
 }): WeekData {
-  const { week, directionDraft, focusBlocks, events, nowIso } = params;
-  const workHours = resolveWorkHours(week.workHours);
-  const weekDays = getWeekDays(week.period.start, 0, workHours.includeWeekend);
+  const { week, directionDraft, focusBlocks, events, weekOffset = 0, nowIso } = params;
+  const resolved = resolveWorkHours(week.workHours);
+  const workHours: Required<WorkHours> = {
+    start: resolved.start,
+    end: resolved.end,
+    includeWeekend: params.includeWeekend ?? resolved.includeWeekend,
+  };
+  const weekDays = getWeekDays(week.period.start, weekOffset, workHours.includeWeekend);
   const liveDirection = resolveLiveDirection(week, directionDraft);
   const baseWeek = applyDirectionEdits(
     week,
@@ -1321,6 +1375,7 @@ function buildConfirmedWeekCandidate(params: {
   const capacity = computeWeekCapacity(workHours, weekDays, events, focusBlocks);
   return {
     ...baseWeek,
+    workHours,
     updatedAt: nowIso,
     plan: {
       ...baseWeek.plan!,
@@ -1336,11 +1391,12 @@ function buildConfirmedWeekCandidate(params: {
  * Executes `Lock Week & Sync ✓`:
  * 0. Pre-validates the prospective `week.json` via `parseWeek` BEFORE executing any external Todoist/Calendar writes.
  * 1. Applies staged Todoist decisions & due dates via Todoist proxy (retry-safe for `approvePending` partial failures,
- *    and fails explicitly if an Agent Proposal has no resolvable destination project/section).
+ *    and fails explicitly if an Agent Proposal's verified `Agent > Ready` section cannot be resolved).
  * 2. Creates un-synced Focus Blocks via `calendar_create_event` (passing `calendarId: block.calendarId ?? null` so
- *    EventKit uses its true default calendar when unspecified).
- * 3. Persists confirmed `week.json` (`plan.status = "confirmed"` + ISO `confirmedAt`) via `writeConfigFile`
- *    when all external actions succeed, or surfaces exact succeeded/failed items + created calendar IDs for 1-click undo.
+ *    EventKit uses its true default calendar when unspecified, and always passing the fixed static note).
+ * 3. Persists confirmed `week.json` (`plan.status = "confirmed"` + ISO `confirmedAt`, active-week `plan.capacity`,
+ *    and updated `workHours.includeWeekend`) via `writeConfigFile` when all external actions succeed, or surfaces
+ *    exact succeeded/failed items + created calendar IDs for 1-click undo.
  */
 export async function syncLockedWeek(params: {
   week: WeekData;
@@ -1348,10 +1404,25 @@ export async function syncLockedWeek(params: {
   directionDraft?: DirectionDraftState | null;
   staged: StagedPlanState;
   events: CalEvent[];
+  weekOffset?: 0 | 1;
+  includeWeekend?: boolean;
   inboxProjectId?: string | null;
+  agentProjectId?: string | null;
+  agentReadySectionId?: string | null;
   nowIso?: string;
 }): Promise<SyncReport> {
-  const { week, weekMtime, directionDraft, staged, events, inboxProjectId } = params;
+  const {
+    week,
+    weekMtime,
+    directionDraft,
+    staged,
+    events,
+    weekOffset = 0,
+    includeWeekend,
+    inboxProjectId,
+    agentProjectId,
+    agentReadySectionId,
+  } = params;
   const nowIso = params.nowIso ?? new Date().toISOString();
 
   // 0. Pre-validate the complete prospective week.json BEFORE touching external Todoist or Calendar!
@@ -1360,6 +1431,8 @@ export async function syncLockedWeek(params: {
     directionDraft,
     focusBlocks: staged.focusBlocks.map((b) => ({ ...b })),
     events,
+    weekOffset,
+    includeWeekend,
     nowIso,
   });
   const duplicateIds = new Set(staged.focusBlocks.map((block) => block.id)).size !== staged.focusBlocks.length;
@@ -1516,8 +1589,22 @@ export async function syncLockedWeek(params: {
             detail: `Deferred to ${formatShortDate(deferDay)}`,
           });
         }
+      } else if (decision.bucket === "agent" && decision.action === "accept") {
+        // Agent Proposal Accept strictly moves the card into the verified Agent project's Ready section.
+        if (!agentProjectId || !agentReadySectionId) {
+          throw new Error(
+            "Could not resolve the Agent project's Ready section in Todoist; refresh Todoist projects and retry.",
+          );
+        }
+        await moveTask(decision.taskId, { section_id: agentReadySectionId });
+        succeeded.push({
+          kind: "todoist",
+          id: decision.taskId,
+          title: decision.title,
+          ok: true,
+          detail: "Approved → Agent > Ready",
+        });
       } else if (decision.action === "accept") {
-        // Agent proposal accept requires a resolved destination project or section (never no-op as success).
         if (decision.targetSectionId) {
           await moveTask(decision.taskId, { section_id: decision.targetSectionId });
         } else if (decision.targetProjectId) {
@@ -1607,7 +1694,7 @@ export async function syncLockedWeek(params: {
         startMs: toLocalEpochMs(block.date, block.start),
         endMs: toLocalEpochMs(block.date, block.end),
         calendarId: block.calendarId ?? null,
-        notes: block.notes ?? "Protected focus block from Talos Weekly Studio",
+        notes: FOCUS_BLOCK_CALENDAR_NOTE,
       });
       updatedBlocks[i] = {
         ...block,
@@ -1647,6 +1734,8 @@ export async function syncLockedWeek(params: {
       directionDraft,
       focusBlocks: updatedBlocks,
       events,
+      weekOffset,
+      includeWeekend,
       nowIso,
     });
     const serialized = `${JSON.stringify(nextWeek, null, 2)}\n`;

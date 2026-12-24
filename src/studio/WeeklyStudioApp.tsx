@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Calendar, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readConfigFile } from "../widgets/configFiles";
 import { parseFocus, type YearGoal } from "../widgets/quarterlyFocus";
-import { parseWeek, type WeekData } from "../widgets/week";
+import { isoDay } from "../widgets/todoist";
+import { parseWeek, resolveWorkHours, type WeekData } from "../widgets/week";
 import { useStudioOperations } from "./useStudioOperations";
 import PlannerView from "./PlannerView";
 import RecapView from "./RecapView";
@@ -16,6 +17,7 @@ import {
   type StagedPlanState,
   createInitialStagedState,
   reconcileCreatedBlocks,
+  resolveWeekSwitcher,
   outstandingCalendarEntries,
 } from "./plannerUtils";
 import {
@@ -49,12 +51,15 @@ function readInitialTab(): "recap" | "plan" {
   }
 }
 
-function readInitialWeekOffset(): 0 | 1 {
+function readInitialWeekOffset(): 0 | 1 | null {
   try {
     const params = new URLSearchParams(window.location.search);
-    return params.get("week") === "next" ? 1 : 0;
+    const raw = params.get("week");
+    if (raw === "next" || raw === "1") return 1;
+    if (raw === "this" || raw === "last" || raw === "0") return 0;
+    return null;
   } catch {
-    return 0;
+    return null;
   }
 }
 
@@ -70,7 +75,13 @@ export default function WeeklyStudioApp({
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [focusContext, setFocusContext] = useState<FocusContext>({ yearGoals: [], yearLabel: null });
   const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? readInitialTab());
-  const [plannerWeekOffset, setPlannerWeekOffset] = useState<0 | 1>(() => initialWeekOffset ?? readInitialWeekOffset());
+  const explicitInitialWeekOffset = useMemo<0 | 1 | null>(
+    () => initialWeekOffset ?? readInitialWeekOffset(),
+    [initialWeekOffset],
+  );
+  const [plannerWeekOffset, setPlannerWeekOffset] = useState<0 | 1>(() => explicitInitialWeekOffset ?? 0);
+  const weekOffsetInitializedForPeriodRef = useRef<string | null>(null);
+  const [plannerIncludeWeekend, setPlannerIncludeWeekend] = useState<boolean>(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [personalHidden, setPersonalHidden] = useState(false);
   const [directionDraft, setDirectionDraft] = useState<DirectionDraftState | null>(null);
@@ -123,6 +134,11 @@ export default function WeeklyStudioApp({
         return;
       }
       setDirectionDraft(makeInitialDirectionDraft(parsed));
+      setPlannerIncludeWeekend(resolveWorkHours(parsed.workHours).includeWeekend);
+      if (explicitInitialWeekOffset === null && weekOffsetInitializedForPeriodRef.current !== parsed.period.start) {
+        weekOffsetInitializedForPeriodRef.current = parsed.period.start;
+        setPlannerWeekOffset(resolveWeekSwitcher(parsed.period.start, isoDay(new Date())).defaultOffset);
+      }
       const initial = createInitialStagedState(parsed);
       setCreatedCalendarLedger(outstandingCalendarEntries(ledger, initial.focusBlocks));
       setStagedPlan((prev) => ({
@@ -141,7 +157,7 @@ export default function WeeklyStudioApp({
     } finally {
       finish();
     }
-  }, [begin, finish]);
+  }, [begin, finish, explicitInitialWeekOffset]);
 
   const closeStudio = useCallback(() => {
     void invoke("close_weekly_studio").catch(() => {});
@@ -203,9 +219,10 @@ export default function WeeklyStudioApp({
     setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
   }, []);
 
-  /** Plan Lock & Sync confirmation: syncs focusBlocks to confirmed week.json. */
+  /** Plan Lock & Sync confirmation: syncs focusBlocks and workHours.includeWeekend to confirmed week.json. */
   const handlePlanSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
     setDirectionDraft(makeInitialDirectionDraft(nextWeek));
+    setPlannerIncludeWeekend(resolveWorkHours(nextWeek.workHours).includeWeekend);
     setStagedPlan((prev) =>
       prev
         ? { ...prev, focusBlocks: (nextWeek.plan?.focusBlocks ?? []).map((b) => ({ ...b })) }
@@ -351,6 +368,8 @@ export default function WeeklyStudioApp({
                 personalHidden={personalHidden}
                 weekOffset={plannerWeekOffset}
                 onWeekOffsetChange={setPlannerWeekOffset}
+                includeWeekend={plannerIncludeWeekend}
+                onIncludeWeekendChange={setPlannerIncludeWeekend}
                 staged={stagedPlan ?? undefined}
                 onStagedChange={setStagedPlan}
                 createdCalendarLedger={createdCalendarLedger}

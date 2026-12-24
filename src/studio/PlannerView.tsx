@@ -63,6 +63,7 @@ import {
   reconcileCreatedBlocks,
   removeLinkedProposedBlocks,
   resolveLiveDirection,
+  resolveWeekSwitcher,
   scheduleTaskDate,
   syncLockedWeek,
   undoCreatedCalendarBlocks,
@@ -108,6 +109,8 @@ export type PlannerViewProps = {
   initialWeekOffset?: 0 | 1;
   weekOffset?: 0 | 1;
   onWeekOffsetChange?: (next: 0 | 1) => void;
+  includeWeekend?: boolean;
+  onIncludeWeekendChange?: (next: boolean) => void;
   staged?: StagedPlanState;
   onStagedChange?: (next: StagedPlanState) => void;
   createdCalendarLedger?: CreatedBlockRef[];
@@ -131,9 +134,11 @@ export default function PlannerView({
   weekMtime,
   directionDraft,
   personalHidden = false,
-  initialWeekOffset = 0,
+  initialWeekOffset,
   weekOffset: controlledWeekOffset,
   onWeekOffsetChange,
+  includeWeekend: controlledIncludeWeekend,
+  onIncludeWeekendChange,
   staged: controlledStaged,
   onStagedChange,
   createdCalendarLedger: controlledLedger,
@@ -147,7 +152,14 @@ export default function PlannerView({
   onWeekSaved,
 }: PlannerViewProps) {
   const workHours = useMemo(() => resolveWorkHours(week.workHours), [week.workHours]);
-  const [uncontrolledWeekOffset, setUncontrolledWeekOffset] = useState<0 | 1>(initialWeekOffset);
+  const todayIso = useMemo(() => isoDay(new Date()), []);
+  const weekSwitcher = useMemo(
+    () => resolveWeekSwitcher(week.period.start, todayIso),
+    [week.period.start, todayIso],
+  );
+  const [uncontrolledWeekOffset, setUncontrolledWeekOffset] = useState<0 | 1>(
+    () => initialWeekOffset ?? weekSwitcher.defaultOffset,
+  );
   const weekOffset = controlledWeekOffset ?? uncontrolledWeekOffset;
   const setWeekOffset = useCallback(
     (next: 0 | 1) => {
@@ -156,7 +168,16 @@ export default function PlannerView({
     },
     [onWeekOffsetChange],
   );
-  const [includeWeekend, setIncludeWeekend] = useState<boolean>(workHours.includeWeekend);
+  const [uncontrolledIncludeWeekend, setUncontrolledIncludeWeekend] = useState<boolean>(workHours.includeWeekend);
+  const includeWeekend = controlledIncludeWeekend ?? uncontrolledIncludeWeekend;
+  const setIncludeWeekend = useCallback(
+    (nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof nextOrUpdater === "function" ? nextOrUpdater(includeWeekend) : nextOrUpdater;
+      if (onIncludeWeekendChange) onIncludeWeekendChange(next);
+      else setUncontrolledIncludeWeekend(next);
+    },
+    [includeWeekend, onIncludeWeekendChange],
+  );
   const [activeBucket, setActiveBucket] = useState<TaskBucket>("overdue");
   const [autoFileGoals, setAutoFileGoals] = useState<boolean>(true);
 
@@ -168,6 +189,7 @@ export default function PlannerView({
     quarterlyFocusProjectId: null,
     inboxProjectId: null,
     agentProjectId: null,
+    agentReadySectionId: null,
     errors: [],
   }));
   const [loadingTasks, setLoadingTasks] = useState<boolean>(true);
@@ -250,7 +272,7 @@ export default function PlannerView({
   }, [weekMtime]);
 
   useEffect(() => {
-    setIncludeWeekend(workHours.includeWeekend);
+    setUncontrolledIncludeWeekend(workHours.includeWeekend);
   }, [workHours.includeWeekend]);
 
   // Reset staged focus blocks if the week period itself changes.
@@ -263,8 +285,11 @@ export default function PlannerView({
       setUndoMessage(null);
       setLastPatchBanner(null);
       setPatchRejected([]);
+      if (initialWeekOffset === undefined && !onWeekOffsetChange) {
+        setUncontrolledWeekOffset(resolveWeekSwitcher(week.period.start, todayIso).defaultOffset);
+      }
     }
-  }, [week, setStaged]);
+  }, [week, setStaged, initialWeekOffset, onWeekOffsetChange, todayIso]);
 
   const reloadTodoist = useCallback(async () => {
     setLoadingTasks(true);
@@ -300,7 +325,6 @@ export default function PlannerView({
     [week.period.start, weekOffset, includeWeekend],
   );
   const nextWeekStart = useMemo(() => addDaysIso(week.period.start, 7), [week.period.start]);
-  const todayIso = useMemo(() => isoDay(new Date()), []);
 
   // Reset/close Schedule picker whenever the visible week or day set changes so a stale day can never be staged.
   useEffect(() => {
@@ -339,7 +363,10 @@ export default function PlannerView({
     [workHours, includeWeekend, days, events, staged.focusBlocks],
   );
 
-  const stagedCount = useMemo(() => countStagedChanges(week, staged), [week, staged]);
+  const stagedCount = useMemo(
+    () => countStagedChanges(week, staged, includeWeekend),
+    [week, staged, includeWeekend],
+  );
 
   const planningContext = useMemo(
     () =>
@@ -356,8 +383,9 @@ export default function PlannerView({
         loadingTasks,
         calendarError,
         todoistErrors: workspace.errors,
+        todayIso,
       }),
-    [week, directionDraft, personalHidden, weekOffset, includeWeekend, workspace, events, staged, calendarError, loadingCalendar, loadingTasks],
+    [week, directionDraft, personalHidden, weekOffset, includeWeekend, workspace, events, staged, calendarError, loadingCalendar, loadingTasks, todayIso],
   );
 
   const threadId = useMemo(() => weeklyPlanThreadId(week), [week]);
@@ -474,12 +502,13 @@ export default function PlannerView({
   );
 
   // Stage inline Later / Accept / Dismiss decision on a task.
+  // Auto-file applies ONLY to personal Suggested tasks, never Agent Proposals.
   // Dismiss and Later also remove any linked unsynced proposed Focus Block.
   const stageDecision = useCallback(
     (item: BucketTask, action: StagedDecisionAction) => {
       invalidateAiPatchUndo();
       const goalMatch =
-        action === "accept" && autoFileGoals
+        action === "accept" && item.bucket === "suggested" && autoFileGoals
           ? matchGoalSection(
               `${item.title} ${item.pending?.context ?? ""}`,
               goalsList,
@@ -732,7 +761,11 @@ export default function PlannerView({
           focusBlocks: reconcileCreatedBlocks(stagedRef.current.focusBlocks, createdLedger),
         },
         events,
+        weekOffset,
+        includeWeekend,
         inboxProjectId: workspace.inboxProjectId,
+        agentProjectId: workspace.agentProjectId,
+        agentReadySectionId: workspace.agentReadySectionId,
       });
       setSyncReport(report);
       setStaged(report.remainingState);
@@ -843,7 +876,7 @@ export default function PlannerView({
               type="button"
               onClick={() => setAutoFileGoals((v) => !v)}
               aria-pressed={autoFileGoals}
-              title="Auto-file accepted suggestions and agent proposals into matching Quarterly Focus goal sections"
+              title="Auto-file accepted personal suggestions into matching Quarterly Focus goal sections"
               className={cn(
                 plainButton,
                 "planner-autofile-toggle shrink-0 whitespace-nowrap rounded-md border border-solid px-2 py-1 text-[10.5px] transition-colors",
@@ -915,7 +948,7 @@ export default function PlannerView({
             {activeBucket === "suggested"
               ? "Personal suggestions (@suggested)"
               : activeBucket === "agent"
-                ? "Agent Ready queue (distinct from Suggested)"
+                ? "Agent > Review proposals (Accept moves to Ready)"
                 : activeBucket === "goals"
                   ? "Quarterly Focus sections"
                   : activeMeta.label}
@@ -1023,10 +1056,10 @@ export default function PlannerView({
                         )}
                         {item.bucket === "agent" && (
                           <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#eeece6]/65">
-                            Agent · Ready
+                            Agent · Review
                           </span>
                         )}
-                        {item.sectionName && (
+                        {item.bucket !== "agent" && item.sectionName && (
                           <span className="rounded bg-[#c9a45c]/12 px-1.5 py-0.5 text-[10px] text-[#e6cca0]">
                             {item.sectionName}
                           </span>
@@ -1054,9 +1087,11 @@ export default function PlannerView({
                         <div className="mt-2 flex items-center justify-between gap-1 rounded bg-[#c9a45c]/12 px-2 py-1 text-[10.5px] text-[#ebd2a4]">
                           <span className="truncate">
                             {stagedDec?.action === "accept"
-                              ? stagedDec.targetGoalTitle
-                                ? `Accepted → ${stagedDec.targetGoalTitle}`
-                                : "Accepted"
+                              ? stagedDec.bucket === "agent"
+                                ? "Accepted → Agent > Ready"
+                                : stagedDec.targetGoalTitle
+                                  ? `Accepted → ${stagedDec.targetGoalTitle}`
+                                  : "Accepted"
                               : stagedDec?.action === "dismiss"
                                 ? "Staged: Dismiss"
                                 : stagedDec?.action === "later"
@@ -1151,7 +1186,7 @@ export default function PlannerView({
                           }}
                         >
                           <div className="flex items-center justify-between text-[10.5px] text-[#eeece6]/58">
-                            <span>Schedule to {weekOffset === 0 ? "This Week" : "Next Week"}</span>
+                            <span>Schedule to {weekSwitcher.labels[weekOffset]}</span>
                             <button
                               type="button"
                               className={cn(plainButton, "text-[#eeece6]/45 hover:text-[#eeece6]")}
@@ -1301,7 +1336,7 @@ export default function PlannerView({
                     : "text-[#eeece6]/52 hover:text-[#eeece6]/82",
                 )}
               >
-                This Week
+                {weekSwitcher.labels[0]}
               </button>
               <button
                 type="button"
@@ -1316,7 +1351,7 @@ export default function PlannerView({
                     : "text-[#eeece6]/52 hover:text-[#eeece6]/82",
                 )}
               >
-                Next Week
+                {weekSwitcher.labels[1]}
               </button>
             </div>
             <span className="planner-week-range font-serif text-[15px] text-[#f3f1eb] tabular-nums">

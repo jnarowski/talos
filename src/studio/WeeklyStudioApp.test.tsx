@@ -552,6 +552,9 @@ describe("WeeklyStudioApp", () => {
       await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
 
       expect(configWrites()).toHaveLength(2); // Recap save, then the actual failed Plan write
+      const recapSaved = JSON.parse(String(configWrites()[0][1]?.content)) as typeof weekFixture;
+      expect(recapSaved.plan.status).toBe("draft");
+      expect(recapSaved.plan.confirmedAt).toBeNull();
       expect(el.textContent).toContain("week.json changed on disk since load");
       expect(calendarCreateSeq).toBe(4);
       expect(dueCommands()).toEqual([["in-studio-1", "2026-11-16"], ["scheduled", "2026-11-20"]]);
@@ -564,6 +567,8 @@ describe("WeeklyStudioApp", () => {
       expect(el.textContent).toContain("Week locked & synced");
       expect(calendarCreateSeq).toBe(4);
       const saved = JSON.parse(String(configWrites()[2][1]?.content)) as typeof weekFixture;
+      expect(saved.plan.status).toBe("confirmed");
+      expect(saved.plan.confirmedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
       expect(saved.plan.focusBlocks.map((block) => block.calendarEventId)).toEqual(["STUDIO-EK-1", "STUDIO-EK-2"]);
       const undoBtn = el.querySelector<HTMLButtonElement>(".planner-undo-calendar-btn");
       expect(undoBtn).not.toBeNull();
@@ -572,6 +577,44 @@ describe("WeeklyStudioApp", () => {
       expect(calendarDeleteCalls).toEqual([{ eventId: "STUDIO-EK-3" }, { eventId: "STUDIO-EK-4" }]);
     } finally {
       unmount();
+    }
+  });
+
+  it("defaults to offset 1 (This Week) on Monday after recap unless ?week= overrides, and persists + Weekend across tab switches", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const origUrl = window.location.href;
+    try {
+      vi.setSystemTime(new Date(2026, 10, 23, 9, 0));
+      const { el, unmount } = await renderStudio({ initialTab: "plan" });
+      try {
+        expect(el.querySelector('[data-week-toggle="this"]')?.textContent?.trim()).toBe("Last Week");
+        expect(el.querySelector('[data-week-toggle="next"]')?.textContent?.trim()).toBe("This Week");
+        expect(el.querySelector(".planner-week-range")?.textContent).toContain("Nov 23");
+
+        // Toggle + Weekend, switch to Recap and back -> toggle survives and persists into week.json
+        await click(el, ".planner-weekend-toggle");
+        await switchTab(el, "Recap");
+        await switchTab(el, "Plan");
+        expect(el.querySelector(".planner-weekend-toggle")?.getAttribute("aria-pressed")).toBe("true");
+        await click(el, ".planner-lock-sync-btn");
+        const saved = JSON.parse(String(configWrites()[0][1]?.content)) as typeof weekFixture;
+        expect(saved.workHours.includeWeekend).toBe(true);
+        expect(saved.plan.status).toBe("confirmed");
+      } finally {
+        unmount();
+      }
+
+      // Explicit ?week=this overrides Monday-after-recap default back to offset 0
+      window.history.replaceState({}, "", "?week=this");
+      const second = await renderStudio({ initialTab: "plan" });
+      try {
+        expect(second.el.querySelector(".planner-week-range")?.textContent).toContain("Nov 16");
+      } finally {
+        second.unmount();
+      }
+    } finally {
+      window.history.replaceState({}, "", origUrl);
+      vi.useRealTimers();
     }
   });
 });
