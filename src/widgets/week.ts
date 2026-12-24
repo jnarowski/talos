@@ -61,7 +61,7 @@ export type WeekPlan = {
   practice?: string | null;
   letGo?: string | null;
   focusBlocks: WeekFocusBlock[];
-  capacity?: WeekCapacity | null;
+  capacity: WeekCapacity;
 };
 
 export type WeekRecapDay = {
@@ -82,7 +82,7 @@ export type WeekRecapItem = {
 
 export type WeekRecap = {
   headline: string;
-  lede?: string | null;
+  lede: string | null;
   days: WeekRecapDay[];
   high?: string | null;
   low?: string | null;
@@ -122,11 +122,11 @@ export type WeekGoalEffortWeek = {
   week: string;
   total: number;
   bySource: {
-    todoist?: number;
-    obsidian?: number;
-    linear?: number;
-    meeting?: number;
-    [source: string]: number | undefined;
+    todoist: number;
+    obsidian: number;
+    linear: number;
+    meeting: number;
+    [source: string]: number;
   };
   actions: WeekEffortAction[];
 };
@@ -189,6 +189,228 @@ export type WeekData = {
   personal?: WeekPersonal | null;
 };
 
+const ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const ISO_WEEK_RE = /^\d{4}-W\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const URL_RE = /^(https?|obsidian|todoist|x-fantastical3):\/\//;
+const LOAD_VALUES = new Set(["light", "balanced", "heavy", "overloaded"]);
+const TREND_VALUES = new Set(["up", "down", "flat"]);
+const PLACEMENT_VALUES = new Set(["recap", "plan", "both"]);
+const HEALTH_VALUES = new Set(["onTrack", "atRisk", "offTrack", "moving", "slow", "stalled", "quiet", "paused", "none"]);
+const TOP_KEYS = new Set([
+  "version",
+  "period",
+  "updatedAt",
+  "workHours",
+  "plan",
+  "recap",
+  "coaches",
+  "goals",
+  "effortByWeek",
+  "feeds",
+  "personal",
+]);
+
+type Obj = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const hasOnlyKeys = (o: Obj, allowed: Set<string>) => Object.keys(o).every((k) => allowed.has(k));
+const isNonEmptyStr = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+const isOptNullableStr = (v: unknown): boolean => v === undefined || v === null || typeof v === "string";
+const isOptNullableUrl = (v: unknown): boolean => v === undefined || v === null || (typeof v === "string" && URL_RE.test(v));
+const isNonNegInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isNonNegNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+export function isValidCalendarDate(s: unknown): s is string {
+  if (typeof s !== "string") return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
+export function isValidDateTime(s: unknown): s is string {
+  return typeof s === "string" && /^\d{4}-\d{2}-\d{2}T/.test(s) && isValidCalendarDate(s.slice(0, 10)) && !Number.isNaN(Date.parse(s));
+}
+
+const PERIOD_KEYS = new Set(["start", "end", "label", "week"]);
+const WORK_HOURS_KEYS = new Set(["start", "end", "includeWeekend"]);
+const PRIORITY_KEYS = new Set(["id", "title", "goalId", "projectId", "note", "done", "url"]);
+const FOCUS_BLOCK_KEYS = new Set(["id", "title", "date", "start", "end", "goalId", "priorityId", "calendarId", "calendarEventId", "notes"]);
+const CAPACITY_KEYS = new Set(["workHours", "meetingHours", "focusHours", "openHours", "load", "note"]);
+const PLAN_KEYS = new Set(["status", "confirmedAt", "priorities", "practice", "letGo", "focusBlocks", "capacity"]);
+const RECAP_DAY_KEYS = new Set(["date", "weekday", "summary", "highlights", "meetingHours", "focusHours"]);
+const RECAP_ITEM_KEYS = new Set(["title", "goalId", "detail", "url"]);
+const RECAP_KEYS = new Set(["headline", "lede", "days", "high", "low", "moved", "stuck", "practice", "letGo"]);
+const COACH_MOMENT_KEYS = new Set(["date", "measure", "hit", "whatHappened"]);
+const COACH_KEYS = new Set(["slug", "label", "hits", "chances", "rubricVersion", "trend", "best", "miss", "moments"]);
+const ACTION_KEYS = new Set(["date", "source", "title", "url"]);
+const GOAL_WEEK_KEYS = new Set(["week", "total", "bySource", "actions"]);
+const GOAL_KEYS = new Set(["id", "title", "milestones", "health", "weeks"]);
+const FEED_ITEM_KEYS = new Set(["title", "subtitle", "date", "url"]);
+const FEED_KEYS = new Set(["id", "title", "placement", "items"]);
+const PERSONAL_ITEM_KEYS = new Set(["date", "text", "url"]);
+const PERSONAL_KEYS = new Set(["energy", "shifts", "themeMoments", "planningNote"]);
+
+function validPeriod(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, PERIOD_KEYS)) return false;
+  if (!isValidCalendarDate(v.start) || !isValidCalendarDate(v.end) || v.start > v.end) return false;
+  if (v.label !== undefined && !isNonEmptyStr(v.label)) return false;
+  if (v.week !== undefined && (typeof v.week !== "string" || !ISO_WEEK_RE.test(v.week))) return false;
+  return true;
+}
+
+function validWorkHours(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, WORK_HOURS_KEYS)) return false;
+  if (!isNonNegInt(v.start) || v.start > 23) return false;
+  if (!isNonNegInt(v.end) || v.end < 1 || v.end > 24) return false;
+  if (v.end <= v.start) return false;
+  if (v.includeWeekend !== undefined && typeof v.includeWeekend !== "boolean") return false;
+  return true;
+}
+
+function validPriority(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, PRIORITY_KEYS)) return false;
+  if (!isNonEmptyStr(v.title)) return false;
+  if (v.id !== undefined && !isNonEmptyStr(v.id)) return false;
+  if (!isOptNullableStr(v.goalId) || !isOptNullableStr(v.projectId) || !isOptNullableStr(v.note)) return false;
+  if (v.done !== undefined && typeof v.done !== "boolean") return false;
+  return isOptNullableUrl(v.url);
+}
+
+function validFocusBlock(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, FOCUS_BLOCK_KEYS)) return false;
+  if (!isNonEmptyStr(v.id) || !isNonEmptyStr(v.title) || !isValidCalendarDate(v.date)) return false;
+  if (typeof v.start !== "string" || typeof v.end !== "string" || !TIME_RE.test(v.start) || !TIME_RE.test(v.end)) return false;
+  if (v.end <= v.start) return false;
+  return (
+    isOptNullableStr(v.goalId) &&
+    isOptNullableStr(v.priorityId) &&
+    isOptNullableStr(v.calendarId) &&
+    isOptNullableStr(v.calendarEventId) &&
+    isOptNullableStr(v.notes)
+  );
+}
+
+function validCapacity(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, CAPACITY_KEYS)) return false;
+  if (!isNonNegNum(v.workHours) || !isNonNegNum(v.meetingHours) || !isNonNegNum(v.focusHours)) return false;
+  if (v.openHours !== undefined && !isNonNegNum(v.openHours)) return false;
+  if (v.load !== undefined && v.load !== null && (typeof v.load !== "string" || !LOAD_VALUES.has(v.load))) return false;
+  return isOptNullableStr(v.note);
+}
+
+function validPlan(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, PLAN_KEYS)) return false;
+  if (v.status !== "draft" && v.status !== "confirmed") return false;
+  if (v.confirmedAt !== undefined && v.confirmedAt !== null && !isValidDateTime(v.confirmedAt)) return false;
+  if (!Array.isArray(v.priorities) || !v.priorities.every(validPriority)) return false;
+  if (!isOptNullableStr(v.practice) || !isOptNullableStr(v.letGo)) return false;
+  if (!Array.isArray(v.focusBlocks) || !v.focusBlocks.every(validFocusBlock)) return false;
+  return validCapacity(v.capacity);
+}
+
+function validRecapDay(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, RECAP_DAY_KEYS)) return false;
+  if (!isValidCalendarDate(v.date) || !isNonEmptyStr(v.summary)) return false;
+  if (v.weekday !== undefined && !isNonEmptyStr(v.weekday)) return false;
+  if (v.highlights !== undefined && (!Array.isArray(v.highlights) || !v.highlights.every(isNonEmptyStr))) return false;
+  if (v.meetingHours !== undefined && !isNonNegNum(v.meetingHours)) return false;
+  if (v.focusHours !== undefined && !isNonNegNum(v.focusHours)) return false;
+  return true;
+}
+
+function validRecapItem(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, RECAP_ITEM_KEYS)) return false;
+  return isNonEmptyStr(v.title) && isOptNullableStr(v.goalId) && isOptNullableStr(v.detail) && isOptNullableUrl(v.url);
+}
+
+function validRecap(v: unknown, includeWeekend: boolean): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, RECAP_KEYS)) return false;
+  if (!isNonEmptyStr(v.headline)) return false;
+  if (!("lede" in v) || (v.lede !== null && typeof v.lede !== "string")) return false;
+  if (!Array.isArray(v.days) || !v.days.every(validRecapDay)) return false;
+  const validDayCount = includeWeekend ? v.days.length === 5 || v.days.length === 7 : v.days.length === 5;
+  if (!validDayCount) return false;
+  if (!Array.isArray(v.moved) || !v.moved.every(validRecapItem)) return false;
+  if (!Array.isArray(v.stuck) || !v.stuck.every(validRecapItem)) return false;
+  return isOptNullableStr(v.high) && isOptNullableStr(v.low) && isOptNullableStr(v.practice) && isOptNullableStr(v.letGo);
+}
+
+function validCoachMoment(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, COACH_MOMENT_KEYS)) return false;
+  return isValidCalendarDate(v.date) && isNonEmptyStr(v.measure) && typeof v.hit === "boolean" && isNonEmptyStr(v.whatHappened);
+}
+
+function validCoach(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, COACH_KEYS)) return false;
+  if (typeof v.slug !== "string" || !ID_RE.test(v.slug) || !isNonEmptyStr(v.label)) return false;
+  if (!isNonNegInt(v.hits) || !isNonNegInt(v.chances) || v.hits > v.chances) return false;
+  const validRubric = isNonEmptyStr(v.rubricVersion) || (typeof v.rubricVersion === "number" && Number.isInteger(v.rubricVersion) && v.rubricVersion >= 1);
+  if (!validRubric) return false;
+  if (v.trend !== undefined && v.trend !== null && (typeof v.trend !== "string" || !TREND_VALUES.has(v.trend))) return false;
+  if (!isOptNullableStr(v.best) || !isOptNullableStr(v.miss)) return false;
+  if (v.moments !== undefined && (!Array.isArray(v.moments) || !v.moments.every(validCoachMoment))) return false;
+  return true;
+}
+
+function validGoalEffort(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, GOAL_KEYS)) return false;
+  if (!isNonEmptyStr(v.id) || !isNonEmptyStr(v.title)) return false;
+  if (v.milestones !== null) {
+    if (!isObj(v.milestones) || Object.keys(v.milestones).length !== 2) return false;
+    if (!isNonNegInt(v.milestones.done) || !isNonNegInt(v.milestones.total) || v.milestones.done > v.milestones.total) return false;
+  }
+  if (v.health !== null && (typeof v.health !== "string" || !HEALTH_VALUES.has(v.health))) return false;
+  if (!Array.isArray(v.weeks)) return false;
+  return v.weeks.every((w) => {
+    if (!isObj(w) || !hasOnlyKeys(w, GOAL_WEEK_KEYS)) return false;
+    if (!isValidCalendarDate(w.week) || !isNonNegInt(w.total)) return false;
+    if (!isObj(w.bySource)) return false;
+    for (const k of ["todoist", "obsidian", "linear", "meeting"]) {
+      if (!isNonNegInt(w.bySource[k])) return false;
+    }
+    if (!Object.values(w.bySource).every(isNonNegInt)) return false;
+    if (!Array.isArray(w.actions)) return false;
+    return w.actions.every(
+      (a) => isObj(a) && hasOnlyKeys(a, ACTION_KEYS) && isValidCalendarDate(a.date) && isNonEmptyStr(a.source) && isNonEmptyStr(a.title) && isOptNullableUrl(a.url),
+    );
+  });
+}
+
+function validFeed(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, FEED_KEYS)) return false;
+  if (typeof v.id !== "string" || !ID_RE.test(v.id) || !isNonEmptyStr(v.title)) return false;
+  if (v.placement !== undefined && (typeof v.placement !== "string" || !PLACEMENT_VALUES.has(v.placement))) return false;
+  if (!Array.isArray(v.items)) return false;
+  return v.items.every((item) => {
+    if (!isObj(item) || !hasOnlyKeys(item, FEED_ITEM_KEYS)) return false;
+    if (!isNonEmptyStr(item.title) || !isOptNullableStr(item.subtitle)) return false;
+    if (item.date !== undefined && item.date !== null && !isValidCalendarDate(item.date)) return false;
+    return isOptNullableUrl(item.url);
+  });
+}
+
+function validPersonalNoteItem(v: unknown): boolean {
+  if (isNonEmptyStr(v)) return true;
+  if (!isObj(v) || !hasOnlyKeys(v, PERSONAL_ITEM_KEYS)) return false;
+  if (v.date !== undefined && !isValidCalendarDate(v.date)) return false;
+  return isNonEmptyStr(v.text) && isOptNullableUrl(v.url);
+}
+
+function validPersonal(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, PERSONAL_KEYS)) return false;
+  if (v.energy !== undefined && v.energy !== null && typeof v.energy !== "string" && (typeof v.energy !== "number" || !Number.isFinite(v.energy))) {
+    return false;
+  }
+  if (v.shifts !== undefined && (!Array.isArray(v.shifts) || !v.shifts.every(validPersonalNoteItem))) return false;
+  if (v.themeMoments !== undefined && (!Array.isArray(v.themeMoments) || !v.themeMoments.every(validPersonalNoteItem))) return false;
+  return isOptNullableStr(v.planningNote);
+}
+
 /** Resolve configured work hours with safe defaults (9..15, weekdays only). */
 export function resolveWorkHours(workHours?: WorkHours | null): Required<WorkHours> {
   if (
@@ -208,29 +430,32 @@ export function resolveWorkHours(workHours?: WorkHours | null): Required<WorkHou
 
 /** Quiet single-line weekly practice string from plan first, falling back to recap. */
 export function weeklyPractice(week: WeekData | null | undefined): string | null {
-  const planPractice = week?.plan?.practice?.trim();
+  const planPractice = typeof week?.plan?.practice === "string" ? week.plan.practice.trim() : "";
   if (planPractice) return planPractice;
-  const recapPractice = week?.recap?.practice?.trim();
+  const recapPractice = typeof week?.recap?.practice === "string" ? week.recap.practice.trim() : "";
   return recapPractice || null;
 }
 
-/** Parse week.json, returning null when missing, malformed, or an incompatible version. */
+/** Strictly parse and validate week.json, returning null when missing, malformed, or incompatible. */
 export function parseWeek(text: string | null | undefined): WeekData | null {
   if (!text) return null;
+  let data: unknown;
   try {
-    const data = JSON.parse(text);
-    if (
-      !data ||
-      typeof data !== "object" ||
-      data.version !== WEEK_VERSION ||
-      typeof data.updatedAt !== "string" ||
-      typeof data.period?.start !== "string" ||
-      typeof data.period?.end !== "string"
-    ) {
-      return null;
-    }
-    return data as WeekData;
+    data = JSON.parse(text);
   } catch {
     return null;
   }
+  if (!isObj(data) || !hasOnlyKeys(data, TOP_KEYS)) return null;
+  if (data.version !== WEEK_VERSION) return null;
+  if (!validPeriod(data.period) || !isValidDateTime(data.updatedAt)) return null;
+  if (data.workHours !== undefined && !validWorkHours(data.workHours)) return null;
+  const includeWeekend = isObj(data.workHours) && data.workHours.includeWeekend === true;
+  if (data.plan !== undefined && data.plan !== null && !validPlan(data.plan)) return null;
+  if (data.recap !== undefined && data.recap !== null && !validRecap(data.recap, includeWeekend)) return null;
+  if (data.coaches !== undefined && (!Array.isArray(data.coaches) || !data.coaches.every(validCoach))) return null;
+  if (data.goals !== undefined && (!Array.isArray(data.goals) || !data.goals.every(validGoalEffort))) return null;
+  if (data.effortByWeek !== undefined && (!Array.isArray(data.effortByWeek) || !data.effortByWeek.every(validGoalEffort))) return null;
+  if (data.feeds !== undefined && (!Array.isArray(data.feeds) || !data.feeds.every(validFeed))) return null;
+  if (data.personal !== undefined && data.personal !== null && !validPersonal(data.personal)) return null;
+  return data as WeekData;
 }

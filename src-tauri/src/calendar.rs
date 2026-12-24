@@ -101,17 +101,13 @@ fn validate_delete_input(event_id: &str) -> Result<String, String> {
     if trimmed.is_empty() {
         return Err("Event ID cannot be empty.".into());
     }
-    Ok(trimmed.to_string())
-}
-
-/// If a recurring occurrence id (`<eventIdentifier>@<start_ms>`) is passed, extract the EventKit base identifier.
-fn occurrence_base_id(event_id: &str) -> Option<&str> {
-    let (base, suffix) = event_id.rsplit_once('@')?;
-    if !base.is_empty() && suffix.parse::<f64>().is_ok() {
-        Some(base)
-    } else {
-        None
+    if trimmed.contains('@') {
+        return Err(
+            "Composite occurrence IDs containing '@' cannot be deleted safely; pass an EventKit event identifier."
+                .into(),
+        );
     }
+    Ok(trimmed.to_string())
 }
 
 /// `#rrggbb`, or empty if the color can't be converted to sRGB.
@@ -280,10 +276,6 @@ fn delete_event(event_id: &str) -> Result<(), String> {
     let store = unsafe { EKEventStore::new() };
     ensure_access(&store)?;
     let ev = unsafe { store.eventWithIdentifier(&NSString::from_str(event_id)) }
-        .or_else(|| {
-            occurrence_base_id(event_id)
-                .and_then(|base| unsafe { store.eventWithIdentifier(&NSString::from_str(base)) })
-        })
         .ok_or_else(|| format!("Calendar event not found: {event_id}"))?;
     if unsafe { ev.calendar().is_some_and(|c| !c.allowsContentModifications()) } {
         return Err("Calendar is read-only and cannot delete this event.".into());
@@ -327,7 +319,7 @@ pub async fn calendar_delete_event(event_id: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{occurrence_base_id, series_id, validate_create_input, validate_delete_input};
+    use super::{series_id, validate_create_input, validate_delete_input};
 
     #[test]
     fn series_id_strips_google_suffix_and_occurrence() {
@@ -364,15 +356,16 @@ mod tests {
     }
 
     #[test]
-    fn delete_event_validation_and_occurrence_id_parsing() {
+    fn delete_event_validation_rejects_empty_and_composite_occurrence_ids() {
         assert_eq!(validate_delete_input("  evt-123  ").unwrap(), "evt-123");
+        assert_eq!(validate_delete_input("9ED96CBD-12C3-4EB1-8CC8-1EDFB8A09728:ABC").unwrap(), "9ED96CBD-12C3-4EB1-8CC8-1EDFB8A09728:ABC");
         assert!(validate_delete_input("").is_err());
         assert!(validate_delete_input("   \t\n ").is_err());
 
-        assert_eq!(occurrence_base_id("ABC-123:DEF@1700000000000"), Some("ABC-123:DEF"));
-        assert_eq!(occurrence_base_id("ABC-123:DEF"), None);
-        assert_eq!(occurrence_base_id("user@example.com"), None);
-        assert_eq!(occurrence_base_id("@1700000000000"), None);
+        let composite_err = validate_delete_input("ABC-123:DEF@1700000000000").unwrap_err();
+        assert!(composite_err.contains("Composite occurrence IDs"));
+        assert!(validate_delete_input("user@example.com").is_err());
+        assert!(validate_delete_input("@1700000000000").is_err());
     }
 
     #[test]
@@ -403,5 +396,11 @@ mod tests {
             .err()
             .expect("empty event_id must fail");
         assert!(delete_err.contains("Event ID"));
+
+        let composite_delete_err =
+            tauri::async_runtime::block_on(super::calendar_delete_event("ABC-123:DEF@1700000000000".into()))
+                .err()
+                .expect("composite occurrence ID must fail");
+        assert!(composite_delete_err.contains("Composite occurrence IDs"));
     }
 }

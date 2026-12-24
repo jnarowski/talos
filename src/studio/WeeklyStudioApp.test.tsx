@@ -95,6 +95,19 @@ describe("WeeklyStudioApp", () => {
     }
   });
 
+  it("shows an error state instead of crashing on malformed nested week.json", async () => {
+    weekResponse = {
+      content: JSON.stringify({ ...weekFixture, recap: {}, plan: { ...weekFixture.plan, practice: 123 } }),
+      mtime: 3,
+    };
+    const { el, unmount } = await renderStudio();
+    try {
+      expect(el.textContent).toContain("Unable to load week.json");
+    } finally {
+      unmount();
+    }
+  });
+
   it("closes the studio window on Escape", async () => {
     const { unmount } = await renderStudio();
     try {

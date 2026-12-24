@@ -37,8 +37,18 @@ const validate = ajv.compile(readJson(join(contracts, `${kind}.schema.json`)));
 const problems = validate(data) ? [] : validate.errors.map((e) => `${e.instancePath || "/"} ${e.message}`);
 
 // Formats ajv doesn't check without ajv-formats.
-const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
-const isDateTime = (s) => typeof s === "string" && /T/.test(s) && !Number.isNaN(Date.parse(s));
+const isDate = (s) => {
+  if (typeof s !== "string") return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+};
+const isDateTime = (s) =>
+  typeof s === "string" && /^\d{4}-\d{2}-\d{2}T/.test(s) && isDate(s.slice(0, 10)) && !Number.isNaN(Date.parse(s));
 
 if (kind === "quarterly-focus" && problems.length === 0) {
   if (!isDateTime(data.generated_at)) problems.push(`/generated_at is not a datetime`);

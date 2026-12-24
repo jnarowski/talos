@@ -38,6 +38,53 @@
       "description": "Optional local-only journal/reflection context; omit in generic setups."
     }
   },
+  "if": {
+    "required": ["workHours"],
+    "properties": {
+      "workHours": {
+        "type": "object",
+        "required": ["includeWeekend"],
+        "properties": {
+          "includeWeekend": { "const": true }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "recap": {
+        "oneOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "properties": {
+              "days": {
+                "oneOf": [
+                  { "minItems": 5, "maxItems": 5 },
+                  { "minItems": 7, "maxItems": 7 }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "recap": {
+        "oneOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "properties": {
+              "days": { "minItems": 5, "maxItems": 5 }
+            }
+          }
+        ]
+      }
+    }
+  },
   "$defs": {
     "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
     "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -123,7 +170,7 @@
     },
     "plan": {
       "type": "object",
-      "required": ["status", "priorities", "focusBlocks"],
+      "required": ["status", "priorities", "focusBlocks", "capacity"],
       "additionalProperties": false,
       "properties": {
         "status": { "enum": ["draft", "confirmed"] },
@@ -132,7 +179,7 @@
         "practice": { "type": ["string", "null"], "description": "Single weekly practice intention; whispered in ThemeWidget." },
         "letGo": { "type": ["string", "null"], "description": "Explicitly deprioritized item or habit for the week." },
         "focusBlocks": { "type": "array", "items": { "$ref": "#/$defs/focusBlock" } },
-        "capacity": { "oneOf": [{ "$ref": "#/$defs/capacity" }, { "type": "null" }] }
+        "capacity": { "$ref": "#/$defs/capacity" }
       }
     },
     "recapDay": {
@@ -161,7 +208,7 @@
     },
     "recap": {
       "type": "object",
-      "required": ["headline", "days", "moved", "stuck"],
+      "required": ["headline", "lede", "days", "moved", "stuck"],
       "additionalProperties": false,
       "properties": {
         "headline": { "type": "string", "minLength": 1 },
@@ -170,7 +217,7 @@
           "type": "array",
           "minItems": 5,
           "maxItems": 7,
-          "description": "5 weekday summaries (Mon–Fri), or up to 7 when includeWeekend is enabled.",
+          "description": "5 weekday summaries (Mon–Fri), or 5 or 7 when workHours.includeWeekend is true.",
           "items": { "$ref": "#/$defs/recapDay" }
         },
         "high": { "type": ["string", "null"] },
@@ -233,6 +280,7 @@
         "total": { "type": "integer", "minimum": 0 },
         "bySource": {
           "type": "object",
+          "required": ["todoist", "obsidian", "linear", "meeting"],
           "additionalProperties": { "type": "integer", "minimum": 0 },
           "properties": {
             "todoist": { "type": "integer", "minimum": 0 },

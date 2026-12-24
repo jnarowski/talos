@@ -130,31 +130,150 @@ describe("data contracts", () => {
     expect(parsed?.feeds).toBeUndefined();
   });
 
-  it("week.schema.json rejects malformed week data", () => {
+  it("week.schema.json allows 5 or 7 recap days when includeWeekend is true, and valid leap dates", () => {
     const validate = ajv.compile(weekSchema);
-    expect(validate({ ...weekFixture, plan: { ...weekFixture.plan, status: "shipped" } })).toBe(false);
-    expect(validate({ ...weekFixture, recap: { ...weekFixture.recap, days: weekFixture.recap.days.slice(0, 2) } })).toBe(false);
-    expect(validate({ ...weekFixture, coaches: [{ ...weekFixture.coaches[0], trend: "sideways" }] })).toBe(false);
-    expect(validate({ ...weekFixture, workHours: { start: 25, end: 15 } })).toBe(false);
-    expect(parseWeek("{not json")).toBeNull();
-    expect(parseWeek(JSON.stringify({ version: 2 }))).toBeNull();
+    const withWeekend5 = {
+      ...weekFixture,
+      workHours: { start: 9, end: 15, includeWeekend: true },
+    };
+    expect(validate(withWeekend5), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseWeek(JSON.stringify(withWeekend5))).not.toBeNull();
+
+    const withWeekend7 = {
+      ...weekFixture,
+      period: { start: "2024-02-26", end: "2024-03-03", label: "Feb 26 – Mar 3, 2024", week: "2024-W09" },
+      updatedAt: "2024-02-29T16:45:00-07:00",
+      workHours: { start: 9, end: 15, includeWeekend: true },
+      recap: {
+        ...weekFixture.recap,
+        days: [
+          ...weekFixture.recap.days.slice(0, 3),
+          { date: "2024-02-29", weekday: "Thu", summary: "Leap day sprint wrap-up." },
+          weekFixture.recap.days[4],
+          { date: "2024-03-02", weekday: "Sat", summary: "Morning run and errands." },
+          { date: "2024-03-03", weekday: "Sun", summary: "Rest and light prep." },
+        ],
+      },
+    };
+    expect(validate(withWeekend7), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseWeek(JSON.stringify(withWeekend7))).not.toBeNull();
   });
 
-  it("validate-data.mjs week accepts valid fixture and rejects malformed JSON", () => {
-    const out = execFileSync("node", ["scripts/validate-data.mjs", "week", "--file", "src/widgets/fixtures/week.json"], {
+  it("validate-data.mjs week and parseWeek reject the same malformed weekly records", () => {
+    const okOut = execFileSync("node", ["scripts/validate-data.mjs", "week", "--file", "src/widgets/fixtures/week.json"], {
       encoding: "utf8",
     });
-    expect(out.trim()).toBe("ok");
+    expect(okOut.trim()).toBe("ok");
+
+    const { capacity: _cap, ...planWithoutCapacity } = weekFixture.plan;
+    const { meeting: _mtg, ...incompleteBySource } = weekFixture.goals[0].weeks[0].bySource;
+    const { lede: _lede, ...recapWithoutLede } = weekFixture.recap;
+
+    const invalidCases: Array<[string, unknown]> = [
+      ["missing plan.capacity", { ...weekFixture, plan: planWithoutCapacity }],
+      ["null plan.capacity", { ...weekFixture, plan: { ...weekFixture.plan, capacity: null } }],
+      [
+        "incomplete bySource counters (missing meeting)",
+        {
+          ...weekFixture,
+          goals: [
+            {
+              ...weekFixture.goals[0],
+              weeks: [{ ...weekFixture.goals[0].weeks[0], bySource: incompleteBySource }],
+            },
+          ],
+        },
+      ],
+      [
+        "7 recap days when includeWeekend is false",
+        {
+          ...weekFixture,
+          workHours: { start: 9, end: 15, includeWeekend: false },
+          recap: {
+            ...weekFixture.recap,
+            days: [
+              ...weekFixture.recap.days,
+              { date: "2026-11-21", weekday: "Sat", summary: "Sat" },
+              { date: "2026-11-22", weekday: "Sun", summary: "Sun" },
+            ],
+          },
+        },
+      ],
+      [
+        "7 recap days when workHours is omitted",
+        {
+          ...weekFixture,
+          workHours: undefined,
+          recap: {
+            ...weekFixture.recap,
+            days: [
+              ...weekFixture.recap.days,
+              { date: "2026-11-21", weekday: "Sat", summary: "Sat" },
+              { date: "2026-11-22", weekday: "Sun", summary: "Sun" },
+            ],
+          },
+        },
+      ],
+      [
+        "6 recap days when includeWeekend is true",
+        {
+          ...weekFixture,
+          workHours: { start: 9, end: 15, includeWeekend: true },
+          recap: {
+            ...weekFixture.recap,
+            days: [...weekFixture.recap.days, { date: "2026-11-21", weekday: "Sat", summary: "Sat" }],
+          },
+        },
+      ],
+      ["empty recap object missing required fields", { ...weekFixture, recap: {} }],
+      ["recap missing lede", { ...weekFixture, recap: recapWithoutLede }],
+      ["numeric plan.practice", { ...weekFixture, plan: { ...weekFixture.plan, practice: 42 } }],
+      ["numeric recap.practice", { ...weekFixture, recap: { ...weekFixture.recap, practice: 99 } }],
+      ["invalid plan.status", { ...weekFixture, plan: { ...weekFixture.plan, status: "shipped" } }],
+      ["invalid coach trend", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], trend: "sideways" }] }],
+      ["coach hits > chances", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], hits: 6, chances: 5 }] }],
+      ["workHours start >= end", { ...weekFixture, workHours: { start: 16, end: 9 } }],
+      ["impossible calendar date 2026-02-30 in period.start", { ...weekFixture, period: { ...weekFixture.period, start: "2026-02-30" } }],
+      [
+        "impossible calendar date 2026-04-31 in recap.days",
+        {
+          ...weekFixture,
+          recap: {
+            ...weekFixture.recap,
+            days: [{ ...weekFixture.recap.days[0], date: "2026-04-31" }, ...weekFixture.recap.days.slice(1)],
+          },
+        },
+      ],
+      ["impossible non-leap date 2025-02-29 in updatedAt", { ...weekFixture, updatedAt: "2025-02-29T10:00:00Z" }],
+      [
+        "focus block end <= start",
+        {
+          ...weekFixture,
+          plan: {
+            ...weekFixture.plan,
+            focusBlocks: [{ ...weekFixture.plan.focusBlocks[0], start: "11:00", end: "10:00" }],
+          },
+        },
+      ],
+    ];
 
     const dir = mkdtempSync(join(tmpdir(), "talos-week-validate-"));
     try {
-      const badPath = join(dir, "bad-week.json");
-      writeFileSync(badPath, JSON.stringify({ ...weekFixture, workHours: { start: 16, end: 9 } }));
-      expect(() =>
-        execFileSync("node", ["scripts/validate-data.mjs", "week", "--file", badPath], { encoding: "utf8", stdio: "pipe" }),
-      ).toThrow();
+      for (const [idx, [label, payload]] of invalidCases.entries()) {
+        const serialized = JSON.stringify(payload);
+        expect(parseWeek(serialized), `parseWeek should reject: ${label}`).toBeNull();
+        const badPath = join(dir, `bad-${idx}.json`);
+        writeFileSync(badPath, serialized);
+        expect(
+          () => execFileSync("node", ["scripts/validate-data.mjs", "week", "--file", badPath], { encoding: "utf8", stdio: "pipe" }),
+          `validate-data.mjs should reject: ${label}`,
+        ).toThrow();
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+
+    expect(parseWeek("{not json")).toBeNull();
+    expect(parseWeek(JSON.stringify({ version: 2 }))).toBeNull();
   });
 });

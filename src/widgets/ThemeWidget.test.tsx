@@ -115,5 +115,9 @@ describe("ThemeWidget", () => {
     delete files["week.json"];
     const elMissing = await renderTheme();
     expect(elMissing.querySelector(".theme-practice")).toBeNull();
+
+    files["week.json"] = { ...weekFixture, plan: { ...weekFixture.plan, practice: 42 } };
+    const elMalformed = await renderTheme();
+    expect(elMalformed.querySelector(".theme-practice")).toBeNull();
   });
 });
