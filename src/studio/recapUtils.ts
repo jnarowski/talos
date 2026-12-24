@@ -1,3 +1,4 @@
+import type { YearGoal } from "../widgets/quarterlyFocus";
 import {
   resolveWorkHours,
   type WeekData,
@@ -12,6 +13,9 @@ import {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const MIN_WEEK_PRIORITIES = 1;
+export const MAX_WEEK_PRIORITIES = 3;
 
 function parseIsoUtcMs(isoDate: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
@@ -43,6 +47,28 @@ export function addDaysIso(isoDate: string, deltaDays: number): string {
   const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
   const da = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${mo}-${da}`;
+}
+
+/**
+ * Strictly sanitizes optional `yearGoals` from quarterly-focus.json so malformed
+ * entries (e.g. `null`, primitives, or missing titles) are omitted cleanly.
+ */
+export function sanitizeYearGoals(raw: unknown): YearGoal[] {
+  if (!Array.isArray(raw)) return [];
+  const clean: YearGoal[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    if (typeof record.title !== "string" || record.title.trim().length === 0) continue;
+    clean.push({
+      id: typeof record.id === "string" && record.id.trim().length > 0 ? record.id.trim() : undefined,
+      title: record.title.trim(),
+      success:
+        typeof record.success === "string" && record.success.trim().length > 0 ? record.success.trim() : null,
+      done: typeof record.done === "boolean" ? record.done : false,
+    });
+  }
+  return clean;
 }
 
 export type QuarterWeekSlot = {
@@ -95,82 +121,60 @@ export type RidgePoint = {
   x: number;
   y: number;
   day: WeekRecapDay;
-  score: number;
 };
 
 export type RidgeGeometry = {
   viewWidth: number;
   viewHeight: number;
   baselineY: number;
+  hasSignal: boolean;
   points: RidgePoint[];
-  peakIndex: number;
-  dipIndex: number;
   linePath: string;
   areaPath: string;
 };
 
-const FALLBACK_CONTOUR = [0.46, 0.72, 0.94, 0.34, 0.64, 0.56, 0.5];
-
 /**
- * Computes a calm editorial Mountain Ridge SVG contour from real day signals
- * (focusHours, meetingHours, highlights), falling back to a quiet contour when absent.
+ * Computes a calm editorial Mountain Ridge SVG contour solely from real daily signals
+ * (`focusHours` / `meetingHours`, or varying `highlights` counts). When no distinguishing
+ * daily metrics exist, draws a neutral flat horizon without inventing weekday extrema.
  */
 export function buildRidgeGeometry(days: WeekRecapDay[]): RidgeGeometry {
   const viewWidth = 720;
-  const viewHeight = 156;
+  const viewHeight = 148;
   const padX = 42;
-  const topY = 28;
-  const bottomY = 96;
-  const baselineY = 128;
+  const topY = 26;
+  const bottomY = 98;
+  const neutralY = 74;
+  const baselineY = 122;
 
   if (days.length === 0) {
     return {
       viewWidth,
       viewHeight,
       baselineY,
+      hasSignal: false,
       points: [],
-      peakIndex: -1,
-      dipIndex: -1,
       linePath: "",
       areaPath: "",
     };
   }
 
   const hasHours = days.some((d) => typeof d.focusHours === "number" || typeof d.meetingHours === "number");
-  const rawScores = days.map((d, i) => {
-    if (hasHours) {
-      return (d.focusHours ?? 0) * 1.4 - (d.meetingHours ?? 0) * 0.45 + (d.highlights?.length ?? 0) * 0.4;
-    }
-    const highlightBoost = (d.highlights?.length ?? 0) * 0.15;
-    return (FALLBACK_CONTOUR[i % FALLBACK_CONTOUR.length] ?? 0.5) + highlightBoost;
-  });
+  const rawSignals = hasHours
+    ? days.map((d) => (d.focusHours ?? 0) - (d.meetingHours ?? 0))
+    : days.map((d) => d.highlights?.length ?? 0);
 
-  const min = Math.min(...rawScores);
-  const max = Math.max(...rawScores);
+  const min = Math.min(...rawSignals);
+  const max = Math.max(...rawSignals);
   const span = max - min;
-
-  const normalized = rawScores.map((s, i) => {
-    if (span < 0.001) return FALLBACK_CONTOUR[i % FALLBACK_CONTOUR.length] ?? 0.5;
-    return (s - min) / span;
-  });
+  const hasSignal = span > 0.001;
 
   const stepX = days.length > 1 ? (viewWidth - padX * 2) / (days.length - 1) : 0;
   const points: RidgePoint[] = days.map((day, i) => {
     const x = days.length > 1 ? padX + i * stepX : viewWidth / 2;
-    const norm = normalized[i];
-    const y = bottomY - norm * (bottomY - topY);
-    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), day, score: rawScores[i] };
+    const y = hasSignal ? bottomY - ((rawSignals[i] - min) / span) * (bottomY - topY) : neutralY;
+    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), day };
   });
-
-  let peakIndex = 0;
-  let dipIndex = 0;
-  for (let i = 1; i < points.length; i++) {
-    if (points[i].y < points[peakIndex].y) peakIndex = i;
-    if (points[i].y > points[dipIndex].y) dipIndex = i;
-  }
-  if (points.length > 1 && dipIndex === peakIndex) {
-    dipIndex = peakIndex === 0 ? 1 : 0;
-  }
 
   let linePath = `M ${points[0].x} ${points[0].y}`;
   for (let i = 0; i < points.length - 1; i++) {
@@ -188,9 +192,8 @@ export function buildRidgeGeometry(days: WeekRecapDay[]): RidgeGeometry {
     viewWidth,
     viewHeight,
     baselineY,
+    hasSignal,
     points,
-    peakIndex,
-    dipIndex,
     linePath,
     areaPath,
   };
@@ -250,16 +253,52 @@ export function formatHealth(health: WeekGoalHealth): HealthDisplay | null {
   }
 }
 
+export type DraftPriorityRow = {
+  key: string;
+  raw: WeekPriority;
+};
+
+export type DirectionDraftState = {
+  priorities: DraftPriorityRow[];
+  practice: string;
+  letGo: string;
+};
+
 export type DirectionDraft = {
   priorities: WeekPriority[];
   practice: string;
   letGo: string;
 };
 
+export function makeInitialDirectionDraft(week: WeekData): DirectionDraftState {
+  const existing = week.plan?.priorities ?? [];
+  const priorities: DraftPriorityRow[] =
+    existing.length === 0
+      ? [{ key: "p-draft-0", raw: { title: "" } }]
+      : existing.map((p, i) => ({ key: p.id ?? `p-row-${i}`, raw: { ...p } }));
+  return {
+    priorities,
+    practice: week.plan?.practice ?? "",
+    letGo: week.plan?.letGo ?? "",
+  };
+}
+
+/** Validates that a direction draft contains between 1 and 3 non-empty priorities. */
+export function validateDirectionDraft(draft: DirectionDraft): string | null {
+  const count = draft.priorities.filter((p) => p.title.trim().length > 0).length;
+  if (count < MIN_WEEK_PRIORITIES) {
+    return "Add at least 1 priority for next week before saving.";
+  }
+  if (count > MAX_WEEK_PRIORITIES) {
+    return `Keep at most ${MAX_WEEK_PRIORITIES} priorities for next week before saving.`;
+  }
+  return null;
+}
+
 /**
  * Produces a schema-compliant WeekData with updated Next Week direction fields,
- * preserving every other section, plan.status, confirmedAt, focusBlocks, capacity,
- * and existing metadata on edited priorities.
+ * preserving every other section, plan.status, confirmedAt, capacity, existing metadata
+ * on edited priorities, and reconciling any focusBlocks whose priorityId was removed.
  */
 export function applyDirectionEdits(
   week: WeekData,
@@ -273,6 +312,11 @@ export function applyDirectionEdits(
     cleanedPriorities.push({ ...item, title });
   }
 
+  const remainingPriorityIds = new Set<string>();
+  for (const item of cleanedPriorities) {
+    if (item.id) remainingPriorityIds.add(item.id);
+  }
+
   const practice = draft.practice.trim() || null;
   const letGo = draft.letGo.trim() || null;
 
@@ -284,6 +328,11 @@ export function applyDirectionEdits(
         priorities: cleanedPriorities,
         practice,
         letGo,
+        focusBlocks: existingPlan.focusBlocks.map((block) =>
+          block.priorityId && !remainingPriorityIds.has(block.priorityId)
+            ? { ...block, priorityId: null }
+            : block,
+        ),
       }
     : {
         status: "draft" as const,

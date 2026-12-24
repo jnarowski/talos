@@ -3,8 +3,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { YearGoal } from "../widgets/quarterlyFocus";
+import weekFixture from "../widgets/fixtures/week.json";
 import { parseWeek, type WeekData } from "../widgets/week";
 import RecapView from "./RecapView";
+import { buildRidgeGeometry } from "./recapUtils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -429,11 +431,13 @@ describe("RecapView", () => {
       const toggle = card!.querySelector<HTMLButtonElement>(".recap-personal-toggle");
       expect(toggle).not.toBeNull();
       await act(async () => void toggle!.click());
-      expect(body?.getAttribute("data-blurred")).toBe("true");
-      expect(body?.getAttribute("aria-hidden")).toBe("true");
+      expect(card!.querySelector(".recap-personal-body")?.getAttribute("data-blurred")).toBe("true");
+      expect(card?.textContent).toContain("Personal notes hidden");
+      expect(card?.textContent).not.toContain("Felt calmer once the latency chart flattened out.");
 
       await act(async () => void toggle!.click());
-      expect(body?.getAttribute("data-blurred")).toBe("false");
+      expect(card!.querySelector(".recap-personal-body")?.getAttribute("data-blurred")).toBe("false");
+      expect(card?.textContent).toContain("Felt calmer once the latency chart flattened out.");
     } finally {
       withPersonal.unmount();
     }
@@ -581,6 +585,182 @@ describe("RecapView", () => {
       expect(parsed?.plan?.status).toBe("draft");
       expect(parsed?.plan?.priorities.map((p) => p.title)).toEqual(["Ship weekly studio polish"]);
       expect(parsed?.plan?.practice).toBe("Keep mornings quiet until 10:30.");
+    } finally {
+      unmount();
+    }
+  });
+
+  // Regression tests for Pass 1 review findings
+  it("does not pin Peak/Dip labels onto arbitrary weekdays on week fixture and uses a neutral horizon for metric-less weeks", async () => {
+    // 1. src/widgets/fixtures/week.json has Thursday's staging deploy as recap.high, while Monday has higher focusHours.
+    const parsedFixture = parseWeek(JSON.stringify(weekFixture))!;
+    const fixtureRender = await renderRecap({ week: parsedFixture });
+    try {
+      const svg = fixtureRender.el.querySelector("svg.recap-ridge-svg")!;
+      expect(svg).not.toBeNull();
+      expect(svg.getAttribute("data-has-signal")).toBe("true");
+      // Must NOT stamp PEAK / DIP onto arbitrary weekday columns on the SVG
+      expect(svg.textContent).not.toContain("PEAK");
+      expect(svg.textContent).not.toContain("DIP");
+      // Authoritative Peak and Dip callouts still render recap.high / recap.low verbatim
+      expect(fixtureRender.el.querySelector(".recap-peak-callout")?.textContent).toContain(parsedFixture.recap!.high!);
+      expect(fixtureRender.el.querySelector(".recap-dip-callout")?.textContent).toContain(parsedFixture.recap!.low!);
+    } finally {
+      fixtureRender.unmount();
+    }
+
+    // 2. Metric-less week (no focusHours, no meetingHours, no highlights) renders flat neutral horizon with zero invented extrema
+    const base = makeRichWeek();
+    const metriclessWeek: WeekData = {
+      ...base,
+      recap: {
+        ...base.recap!,
+        days: base.recap!.days.map(({ date, weekday, summary }) => ({ date, weekday, summary })),
+      },
+    };
+    const geom = buildRidgeGeometry(metriclessWeek.recap!.days);
+    expect(geom.hasSignal).toBe(false);
+    expect(new Set(geom.points.map((p) => p.y)).size).toBe(1);
+
+    const metriclessRender = await renderRecap({ week: metriclessWeek });
+    try {
+      const svg = metriclessRender.el.querySelector("svg.recap-ridge-svg")!;
+      expect(svg.getAttribute("data-has-signal")).toBe("false");
+      expect(svg.textContent).not.toContain("PEAK");
+      expect(svg.textContent).not.toContain("DIP");
+      expect(metriclessRender.el.querySelector(".recap-peak-callout")?.textContent).toContain(metriclessWeek.recap!.high!);
+      expect(metriclessRender.el.querySelector(".recap-dip-callout")?.textContent).toContain(metriclessWeek.recap!.low!);
+    } finally {
+      metriclessRender.unmount();
+    }
+  });
+
+  it("blocks saving 0 non-empty priorities with inline validation and reconciles dangling focusBlock priorityIds on removal", async () => {
+    const base = makeRichWeek();
+    const weekWithCalBlock: WeekData = {
+      ...base,
+      plan: {
+        ...base.plan!,
+        focusBlocks: [
+          {
+            id: "fb-1",
+            title: "Deep work: ranking dashboard",
+            date: "2027-02-18",
+            start: "11:00",
+            end: "12:30",
+            goalId: "make-search-fast",
+            priorityId: "p-ranking",
+            calendarId: "work",
+            calendarEventId: "cal-evt-999",
+            notes: "Keep scheduled event",
+          },
+        ],
+      },
+    };
+
+    // Part A: Clearing all priorities blocks saving with clear inline validation
+    const { el, unmount } = await renderRecap({ week: weekWithCalBlock });
+    try {
+      const p1 = el.querySelector<HTMLInputElement>('input[aria-label="Priority 1"]')!;
+      const p2 = el.querySelector<HTMLInputElement>('input[aria-label="Priority 2"]')!;
+      await act(async () => {
+        setInputValue(p1, "   ");
+        setInputValue(p2, "");
+      });
+
+      const saveBtn = el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
+      await act(async () => void saveBtn.click());
+
+      expect(invokeMock).not.toHaveBeenCalledWith("write_config_file", expect.anything());
+      expect(el.querySelector(".recap-validation-error")?.textContent).toContain("at least 1 priority");
+    } finally {
+      unmount();
+    }
+
+    // Part B: Removing priority p-ranking reconciles focusBlock.priorityId -> null while preserving block & calendarEventId
+    invokeMock.mockClear();
+    const res2 = await renderRecap({ week: weekWithCalBlock });
+    try {
+      const removeP2 = res2.el.querySelector<HTMLButtonElement>('button[aria-label="Remove priority 2"]')!;
+      await act(async () => void removeP2.click());
+
+      const saveBtn = res2.el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
+      await act(async () => void saveBtn.click());
+
+      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
+      expect(writeCall).toBeDefined();
+      const parsed = parseWeek((writeCall[1] as { content: string }).content);
+      expect(parsed).not.toBeNull();
+      expect(parsed?.plan?.priorities.map((p) => p.id)).toEqual(["p-indexing"]);
+      expect(parsed?.plan?.focusBlocks).toHaveLength(1);
+      expect(parsed?.plan?.focusBlocks[0].id).toBe("fb-1");
+      expect(parsed?.plan?.focusBlocks[0].calendarEventId).toBe("cal-evt-999");
+      expect(parsed?.plan?.focusBlocks[0].priorityId).toBeNull();
+    } finally {
+      res2.unmount();
+    }
+  });
+
+  it("caps rendered SVG segments for huge milestone totals while keeping exact done/total readout", async () => {
+    const base = makeRichWeek();
+    const hugeGoalWeek: WeekData = {
+      ...base,
+      goals: [
+        {
+          ...base.goals![0],
+          milestones: { done: 12, total: 4294967296 },
+        },
+      ],
+    };
+
+    const { el, unmount } = await renderRecap({ week: hugeGoalWeek });
+    try {
+      const ring = el.querySelector(".recap-milestone-ring")!;
+      expect(ring).not.toBeNull();
+      expect(ring.textContent).toContain("12/4294967296");
+      const shapes = ring.querySelectorAll("svg circle, svg path");
+      expect(shapes.length).toBeLessThanOrEqual(2);
+    } finally {
+      unmount();
+    }
+  });
+
+  it("unmounts interactive personal journal links when Personal Context is hidden so they cannot be focused or activated", async () => {
+    const base = makeRichWeek();
+    const weekWithPersonalLinks: WeekData = {
+      ...base,
+      personal: {
+        energy: "steady",
+        shifts: [{ date: "2027-02-17", text: "Private reflection entry", url: "obsidian://open?vault=Notes&file=Journal" }],
+        themeMoments: [{ date: "2027-02-19", text: "Theme reflection", url: "https://example.com/private-note" }],
+        planningNote: "Private note",
+      },
+    };
+
+    const { el, unmount } = await renderRecap({ week: weekWithPersonalLinks });
+    try {
+      // Visible initially: interactive links exist inside personal body
+      expect(el.querySelectorAll(".recap-personal-body button")).toHaveLength(2);
+
+      // Hide Personal Context
+      const toggle = el.querySelector<HTMLButtonElement>(".recap-personal-toggle")!;
+      await act(async () => void toggle.click());
+
+      const body = el.querySelector(".recap-personal-body")!;
+      expect(body.getAttribute("data-blurred")).toBe("true");
+      expect(body.querySelectorAll("button, a, [tabindex]")).toHaveLength(0);
+      expect(body.textContent).not.toContain("Private reflection entry");
+      expect(body.textContent).not.toContain("Theme reflection");
+      expect(invokeMock).not.toHaveBeenCalledWith("open_external", expect.anything());
+
+      // Show again: links are restored cleanly
+      await act(async () => void toggle.click());
+      const links = el.querySelectorAll<HTMLButtonElement>(".recap-personal-body button");
+      expect(links).toHaveLength(2);
+      await act(async () => void links[0].click());
+      expect(invokeMock).toHaveBeenCalledWith("open_external", {
+        url: "obsidian://open?vault=Notes&file=Journal",
+      });
     } finally {
       unmount();
     }

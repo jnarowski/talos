@@ -8,6 +8,11 @@ import { readConfigFile } from "../widgets/configFiles";
 import { parseFocus, type YearGoal } from "../widgets/quarterlyFocus";
 import { parseWeek, resolveWorkHours, type WeekData } from "../widgets/week";
 import RecapView from "./RecapView";
+import {
+  makeInitialDirectionDraft,
+  sanitizeYearGoals,
+  type DirectionDraftState,
+} from "./recapUtils";
 
 const ghostButton =
   "cursor-pointer appearance-none border-0 bg-transparent text-[#eeece6]/55 [font-family:inherit] hover:bg-white/[0.06] hover:text-[#f3f1eb]";
@@ -35,6 +40,8 @@ export default function WeeklyStudioApp() {
   const [focusContext, setFocusContext] = useState<FocusContext>({ yearGoals: [], yearLabel: null });
   const [tab, setTab] = useState<"recap" | "plan">("recap");
   const [fullscreen, setFullscreen] = useState(false);
+  const [personalHidden, setPersonalHidden] = useState(false);
+  const [directionDraft, setDirectionDraft] = useState<DirectionDraftState | null>(null);
 
   const load = useCallback(async () => {
     setState({ kind: "loading" });
@@ -48,8 +55,11 @@ export default function WeeklyStudioApp() {
         try {
           const parsedFocus = parseFocus(focusFile.content);
           setFocusContext({
-            yearGoals: parsedFocus.yearGoals ?? [],
-            yearLabel: parsedFocus.quarter.start_date.slice(0, 4) || null,
+            yearGoals: sanitizeYearGoals(parsedFocus.yearGoals),
+            yearLabel:
+              typeof parsedFocus.quarter?.start_date === "string"
+                ? parsedFocus.quarter.start_date.slice(0, 4) || null
+                : null,
           });
         } catch {
           setFocusContext({ yearGoals: [], yearLabel: null });
@@ -59,19 +69,23 @@ export default function WeeklyStudioApp() {
       }
 
       if (!weekFile) {
+        setDirectionDraft(null);
         setState({ kind: "empty" });
         return;
       }
       const parsed = parseWeek(weekFile.content);
       if (!parsed) {
+        setDirectionDraft(null);
         setState({
           kind: "error",
           message: "week.json could not be parsed (expected version 1 with period and updatedAt).",
         });
         return;
       }
+      setDirectionDraft(makeInitialDirectionDraft(parsed));
       setState({ kind: "ready", week: parsed, mtime: weekFile.mtime });
     } catch (err) {
+      setDirectionDraft(null);
       setState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
     }
   }, []);
@@ -115,6 +129,7 @@ export default function WeeklyStudioApp() {
   const workHours = resolveWorkHours(week?.workHours);
 
   const handleWeekSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
+    setDirectionDraft(makeInitialDirectionDraft(nextWeek));
     setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
   }, []);
 
@@ -227,6 +242,10 @@ export default function WeeklyStudioApp() {
                 yearLabel={focusContext.yearLabel}
                 weekMtime={weekMtime}
                 onWeekSaved={handleWeekSaved}
+                personalHidden={personalHidden}
+                onPersonalHiddenChange={setPersonalHidden}
+                draft={directionDraft ?? undefined}
+                onDraftChange={setDirectionDraft}
               />
             </TabsContent>
 

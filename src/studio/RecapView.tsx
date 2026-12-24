@@ -24,14 +24,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { writeConfigFile } from "../widgets/configFiles";
 import type { YearGoal } from "../widgets/quarterlyFocus";
-import type {
-  WeekCoach,
-  WeekData,
-  WeekGoalEffort,
-  WeekPersonalNoteItem,
-  WeekPriority,
-} from "../widgets/week";
+import type { WeekCoach, WeekData, WeekGoalEffort, WeekPersonalNoteItem } from "../widgets/week";
 import {
+  MAX_WEEK_PRIORITIES,
   applyDirectionEdits,
   buildQuarterWeeks,
   buildRidgeGeometry,
@@ -40,6 +35,10 @@ import {
   formatShortDate,
   formatSourceLabel,
   formatWeekday,
+  makeInitialDirectionDraft,
+  sanitizeYearGoals,
+  validateDirectionDraft,
+  type DirectionDraftState,
 } from "./recapUtils";
 
 const CHAPTERS = [
@@ -50,6 +49,8 @@ const CHAPTERS = [
 ] as const;
 
 type ChapterId = (typeof CHAPTERS)[number]["id"];
+
+const MAX_RING_SEGMENTS = 24;
 
 const plainButton =
   "cursor-pointer appearance-none border-0 bg-transparent p-0 text-left [font-family:inherit]";
@@ -63,11 +64,13 @@ function SegmentedMilestoneRing({ milestones }: { milestones: { done: number; to
   const cx = 24;
   const cy = 24;
   const r = 19;
+  const circumference = 2 * Math.PI * r;
   const total = milestones?.total ?? 0;
-  const done = Math.min(milestones?.done ?? 0, total);
+  const done = Math.min(Math.max(milestones?.done ?? 0, 0), total);
+  const useDiscreteSegments = total > 0 && total <= MAX_RING_SEGMENTS;
 
   const segments = useMemo(() => {
-    if (total <= 0) return [];
+    if (!useDiscreteSegments) return [];
     if (total === 1) {
       return [{ full: true, d: "", filled: done >= 1 }];
     }
@@ -88,17 +91,22 @@ function SegmentedMilestoneRing({ milestones }: { milestones: { done: number; to
         filled: idx < done,
       };
     });
-  }, [done, total]);
+  }, [done, total, useDiscreteSegments]);
+
+  const readout = milestones && total > 0 ? `${done}/${total}` : "—";
+  const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+  const dashOffset = circumference * (1 - ratio);
 
   return (
     <div
       className="recap-milestone-ring relative flex size-12 shrink-0 items-center justify-center"
+      title={milestones && total > 0 ? `${done}/${total} milestones` : undefined}
       aria-label={milestones ? `${done} of ${total} milestones done` : "No milestones recorded"}
     >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="block" aria-hidden="true">
         {total <= 0 ? (
           <circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth={3} />
-        ) : (
+        ) : useDiscreteSegments ? (
           segments.map((seg, i) =>
             seg.full ? (
               <circle
@@ -121,10 +129,33 @@ function SegmentedMilestoneRing({ milestones }: { milestones: { done: number; to
               />
             ),
           )
+        ) : (
+          <>
+            <circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(255,255,255,0.11)" strokeWidth={3.25} />
+            {done > 0 && (
+              <circle
+                cx={cx}
+                cy={cy}
+                r={r}
+                fill="none"
+                stroke="#c9a45c"
+                strokeWidth={3.25}
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={dashOffset}
+                transform={`rotate(-90 ${cx} ${cy})`}
+              />
+            )}
+          </>
         )}
       </svg>
-      <span className="absolute text-[11px] font-medium text-[#eeece6]/85 tabular-nums">
-        {milestones && total > 0 ? `${done}/${total}` : "—"}
+      <span
+        className={cn(
+          "absolute max-w-[38px] truncate font-medium text-[#eeece6]/85 tabular-nums",
+          readout.length > 5 ? "text-[9px]" : "text-[11px]",
+        )}
+      >
+        {readout}
       </span>
     </div>
   );
@@ -448,7 +479,10 @@ function PersonalNoteList({ title, items }: { title: string; items: WeekPersonal
                 {url ? (
                   <button
                     type="button"
-                    className={cn(plainButton, "inline-flex items-baseline gap-1 text-[#eeece6]/85 hover:text-[#c9a45c] hover:underline")}
+                    className={cn(
+                      plainButton,
+                      "recap-personal-link inline-flex items-baseline gap-1 text-[#eeece6]/85 hover:text-[#c9a45c] hover:underline",
+                    )}
                     onClick={() => openExternal(url)}
                   >
                     <span>{text}</span>
@@ -466,51 +500,71 @@ function PersonalNoteList({ title, items }: { title: string; items: WeekPersonal
   );
 }
 
-type DraftPriorityRow = {
-  key: string;
-  raw: WeekPriority;
-};
-
-function makeInitialPriorities(week: WeekData): DraftPriorityRow[] {
-  const existing = week.plan?.priorities ?? [];
-  if (existing.length === 0) {
-    return [{ key: "p-draft-0", raw: { title: "" } }];
-  }
-  return existing.map((p, i) => ({ key: p.id ?? `p-row-${i}`, raw: { ...p } }));
-}
-
 export type RecapViewProps = {
   week: WeekData;
   yearGoals?: YearGoal[];
   yearLabel?: string | null;
   weekMtime?: number;
   onWeekSaved?: (nextWeek: WeekData, nextMtime: number) => void;
+  personalHidden?: boolean;
+  onPersonalHiddenChange?: (hidden: boolean) => void;
+  draft?: DirectionDraftState;
+  onDraftChange?: (next: DirectionDraftState) => void;
 };
 
-export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, onWeekSaved }: RecapViewProps) {
+export default function RecapView({
+  week,
+  yearGoals = [],
+  yearLabel,
+  weekMtime,
+  onWeekSaved,
+  personalHidden: controlledPersonalHidden,
+  onPersonalHiddenChange,
+  draft: controlledDraft,
+  onDraftChange,
+}: RecapViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [activeChapter, setActiveChapter] = useState<ChapterId>("beat-the-week");
-  const [personalHidden, setPersonalHidden] = useState(false);
+  const [uncontrolledPersonalHidden, setUncontrolledPersonalHidden] = useState(false);
 
-  // Beat 4 inline editable direction form state
-  const [priorities, setPriorities] = useState<DraftPriorityRow[]>(() => makeInitialPriorities(week));
-  const [practice, setPractice] = useState<string>(() => week.plan?.practice ?? "");
-  const [letGo, setLetGo] = useState<string>(() => week.plan?.letGo ?? "");
+  const personalHidden = controlledPersonalHidden ?? uncontrolledPersonalHidden;
+  const setPersonalHidden = (next: boolean) => {
+    if (onPersonalHiddenChange) onPersonalHiddenChange(next);
+    else setUncontrolledPersonalHidden(next);
+  };
+
+  // Beat 4 inline editable direction form state (controlled when lifted into WeeklyStudioApp)
+  const [uncontrolledDraft, setUncontrolledDraft] = useState<DirectionDraftState>(() =>
+    makeInitialDirectionDraft(week),
+  );
+  const draft = controlledDraft ?? uncontrolledDraft;
+  const updateDraft = (updater: (prev: DirectionDraftState) => DirectionDraftState) => {
+    const next = updater(draft);
+    if (onDraftChange) onDraftChange(next);
+    else setUncontrolledDraft(next);
+  };
+
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saved">("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [localMtime, setLocalMtime] = useState<number | undefined>(weekMtime);
 
   useEffect(() => {
     setLocalMtime(weekMtime);
   }, [weekMtime]);
 
+  const isControlledDraft = controlledDraft !== undefined;
+
   useEffect(() => {
-    setPriorities(makeInitialPriorities(week));
-    setPractice(week.plan?.practice ?? "");
-    setLetGo(week.plan?.letGo ?? "");
+    if (!isControlledDraft) {
+      setUncontrolledDraft(makeInitialDirectionDraft(week));
+    }
     setSaveError(null);
-  }, [week]);
+    setValidationError(null);
+  }, [week, isControlledDraft]);
+
+  const { priorities, practice, letGo } = draft;
 
   const dirty = useMemo(() => {
     const savedTitles = (week.plan?.priorities ?? []).map((p) => p.title.trim()).filter(Boolean);
@@ -522,6 +576,17 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
     return titlesChanged || practiceChanged || letGoChanged;
   }, [week.plan, priorities, practice, letGo]);
 
+  const liveValidationError = useMemo(
+    () =>
+      validateDirectionDraft({
+        priorities: priorities.map((p) => p.raw),
+        practice,
+        letGo,
+      }),
+    [priorities, practice, letGo],
+  );
+
+  const safeYearGoals = useMemo(() => sanitizeYearGoals(yearGoals), [yearGoals]);
   const recap = week.recap;
   const goals = week.goals ?? week.effortByWeek ?? [];
   const coaches = week.coaches ?? [];
@@ -531,7 +596,7 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
   const personal = week.personal;
   const hasPersonal = Boolean(
     personal &&
-      (personal.energy !== undefined && personal.energy !== null && String(personal.energy).trim() !== "" ||
+      ((personal.energy !== undefined && personal.energy !== null && String(personal.energy).trim() !== "") ||
         (personal.shifts && personal.shifts.length > 0) ||
         (personal.themeMoments && personal.themeMoments.length > 0) ||
         (personal.planningNote && personal.planningNote.trim() !== "")),
@@ -558,15 +623,24 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
   };
 
   const handleSaveDirection = async () => {
+    const draftPayload = {
+      priorities: priorities.map((p) => p.raw),
+      practice,
+      letGo,
+    };
+    const invalid = validateDirectionDraft(draftPayload);
+    if (invalid) {
+      setValidationError(invalid);
+      setSaveStatus("idle");
+      return;
+    }
+
+    setValidationError(null);
     setSaving(true);
     setSaveError(null);
     setSaveStatus("idle");
     try {
-      const nextWeek = applyDirectionEdits(week, {
-        priorities: priorities.map((p) => p.raw),
-        practice,
-        letGo,
-      });
+      const nextWeek = applyDirectionEdits(week, draftPayload);
       const serialized = `${JSON.stringify(nextWeek, null, 2)}\n`;
       const nextMtime = await writeConfigFile("week.json", serialized, localMtime);
       setLocalMtime(nextMtime);
@@ -584,8 +658,9 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
     }
   };
 
-  const doneYearGoals = yearGoals.filter((g) => g.done).length;
+  const doneYearGoals = safeYearGoals.filter((g) => g.done).length;
   const dayColumnsClass = (recap?.days.length ?? 5) > 5 ? "sm:grid-cols-7" : "sm:grid-cols-5";
+  const displayedValidationError = validationError ?? (dirty ? liveValidationError : null);
 
   return (
     <div className="flex h-full min-h-0 w-full bg-[#111110] text-[#eeece6]">
@@ -688,19 +763,24 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                   </p>
                 )}
 
-                {/* Editorial Mountain Ridge SVG + Peak / Dip */}
+                {/* Editorial Mountain Ridge SVG + Authoritative Peak / Dip Callouts */}
                 <div className="mt-7 overflow-hidden rounded-xl border border-solid border-white/[0.065] bg-[#171614]">
                   <div className="px-5 pt-5 pb-3">
                     <svg
                       viewBox={`0 0 ${ridge.viewWidth} ${ridge.viewHeight}`}
                       className="recap-ridge-svg block h-auto w-full"
+                      data-has-signal={ridge.hasSignal ? "true" : "false"}
                       role="img"
-                      aria-label="Weekly rhythm mountain ridge highlighting peak and dip"
+                      aria-label={
+                        ridge.hasSignal
+                          ? "Weekly rhythm mountain ridge derived from daily focus and meeting hours"
+                          : "Weekly rhythm neutral horizon"
+                      }
                     >
                       <defs>
                         <linearGradient id="recap-ridge-fill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#c9a45c" stopOpacity="0.24" />
-                          <stop offset="68%" stopColor="#c9a45c" stopOpacity="0.05" />
+                          <stop offset="0%" stopColor="#c9a45c" stopOpacity={ridge.hasSignal ? "0.24" : "0.10"} />
+                          <stop offset="68%" stopColor="#c9a45c" stopOpacity="0.04" />
                           <stop offset="100%" stopColor="#c9a45c" stopOpacity="0" />
                         </linearGradient>
                       </defs>
@@ -730,70 +810,40 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                           d={ridge.linePath}
                           fill="none"
                           stroke="#c9a45c"
+                          strokeOpacity={ridge.hasSignal ? "0.95" : "0.55"}
                           strokeWidth="2"
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
                       )}
 
-                      {ridge.points.map((pt, idx) => {
-                        const isPeak = idx === ridge.peakIndex;
-                        const isDip = idx === ridge.dipIndex && ridge.points.length > 1;
-                        return (
-                          <g key={pt.day.date}>
-                            {isPeak && (
-                              <>
-                                <circle cx={pt.x} cy={pt.y} r="9" fill="#c9a45c" opacity="0.16" />
-                                <circle cx={pt.x} cy={pt.y} r="4" fill="#c9a45c" />
-                                <text
-                                  x={pt.x}
-                                  y={Math.max(13, pt.y - 12)}
-                                  textAnchor="middle"
-                                  fill="#dcb67e"
-                                  fontSize="10"
-                                  letterSpacing="0.08em"
-                                >
-                                  PEAK
-                                </text>
-                              </>
-                            )}
-                            {isDip && (
-                              <>
-                                <circle cx={pt.x} cy={pt.y} r="3.5" fill="#171614" stroke="rgba(238,236,230,0.55)" strokeWidth="1.5" />
-                                <text
-                                  x={pt.x}
-                                  y={Math.min(ridge.baselineY - 6, pt.y + 18)}
-                                  textAnchor="middle"
-                                  fill="rgba(238,236,230,0.52)"
-                                  fontSize="10"
-                                  letterSpacing="0.08em"
-                                >
-                                  DIP
-                                </text>
-                              </>
-                            )}
-                            {!isPeak && !isDip && (
-                              <circle cx={pt.x} cy={pt.y} r="2.5" fill="#c9a45c" opacity="0.55" />
-                            )}
-                            <text
-                              x={pt.x}
-                              y={ridge.viewHeight - 6}
-                              textAnchor="middle"
-                              fill="rgba(238,236,230,0.44)"
-                              fontSize="11"
-                            >
-                              {formatWeekday(pt.day)}
-                            </text>
-                          </g>
-                        );
-                      })}
+                      {ridge.points.map((pt) => (
+                        <g key={pt.day.date}>
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r="3"
+                            fill="#c9a45c"
+                            opacity={ridge.hasSignal ? "0.8" : "0.45"}
+                          />
+                          <text
+                            x={pt.x}
+                            y={ridge.viewHeight - 6}
+                            textAnchor="middle"
+                            fill="rgba(238,236,230,0.44)"
+                            fontSize="11"
+                          >
+                            {formatWeekday(pt.day)}
+                          </text>
+                        </g>
+                      ))}
                     </svg>
                   </div>
 
                   {(recap.high || recap.low) && (
                     <div className="grid grid-cols-1 border-0 border-t border-solid border-white/[0.065] sm:grid-cols-2">
                       {recap.high && (
-                        <div className="px-5 py-4">
+                        <div className="recap-peak-callout px-5 py-4">
                           <div className="flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-[#c9a45c] uppercase">
                             <span className="size-1.5 rounded-full bg-[#c9a45c]" aria-hidden="true" />
                             Peak
@@ -802,7 +852,7 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                         </div>
                       )}
                       {recap.low && (
-                        <div className="border-0 border-t border-solid border-white/[0.065] px-5 py-4 sm:border-t-0 sm:border-l">
+                        <div className="recap-dip-callout border-0 border-t border-solid border-white/[0.065] px-5 py-4 sm:border-t-0 sm:border-l">
                           <div className="flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-[#eeece6]/52 uppercase">
                             <span className="size-1.5 rounded-full bg-[#eeece6]/40" aria-hidden="true" />
                             Dip
@@ -923,7 +973,7 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
             </p>
 
             {/* Compact Yearly Goals Compass (omitted gracefully when absent) */}
-            {yearGoals.length > 0 && (
+            {safeYearGoals.length > 0 && (
               <div className="recap-year-goals mt-6 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[11px] font-medium tracking-[0.14em] text-[#c9a45c]/85 uppercase">
@@ -931,11 +981,11 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                     <span>{yearLabel ? `${yearLabel} Yearly Compass` : "Yearly Compass"}</span>
                   </div>
                   <span className="text-[11.5px] text-[#eeece6]/45 tabular-nums">
-                    {doneYearGoals}/{yearGoals.length} complete
+                    {doneYearGoals}/{safeYearGoals.length} complete
                   </span>
                 </div>
                 <ul className="m-0 mt-3.5 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-3">
-                  {yearGoals.map((yg, idx) => (
+                  {safeYearGoals.map((yg, idx) => (
                     <li
                       key={yg.id ?? `${yg.title}-${idx}`}
                       className="flex items-start gap-2.5 rounded-lg border border-solid border-white/[0.05] bg-[#131210] px-3.5 py-3"
@@ -1101,7 +1151,7 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                   </div>
                   <button
                     type="button"
-                    onClick={() => setPersonalHidden((prev) => !prev)}
+                    onClick={() => setPersonalHidden(!personalHidden)}
                     className={cn(
                       plainButton,
                       "recap-personal-toggle inline-flex items-center gap-1.5 rounded-md border border-solid border-white/[0.08] px-2.5 py-1 text-[11.5px] text-[#eeece6]/65 transition-colors hover:border-white/[0.16] hover:text-[#eeece6]",
@@ -1113,21 +1163,32 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                   </button>
                 </div>
 
-                <div className="relative mt-4">
+                {personalHidden ? (
                   <div
-                    data-blurred={personalHidden ? "true" : "false"}
-                    aria-hidden={personalHidden ? "true" : undefined}
-                    className={cn(
-                      "recap-personal-body space-y-4 transition-all duration-200",
-                      personalHidden && "pointer-events-none opacity-30 blur-md select-none",
-                    )}
+                    data-blurred="true"
+                    className="recap-personal-body relative mt-4 overflow-hidden rounded-lg bg-[#131210] px-4 py-6"
                   >
-                    {personal.energy !== undefined && personal.energy !== null && String(personal.energy).trim() !== "" && (
-                      <div>
-                        <div className="text-[10.5px] tracking-wider text-[#eeece6]/42 uppercase">Energy</div>
-                        <div className="mt-1 text-[13.5px] text-[#eeece6]/85">{String(personal.energy)}</div>
-                      </div>
-                    )}
+                    <div aria-hidden="true" className="space-y-2.5 opacity-25 blur-sm select-none">
+                      <div className="h-3 w-2/5 rounded bg-white/15" />
+                      <div className="h-3 w-4/5 rounded bg-white/10" />
+                      <div className="h-3 w-3/5 rounded bg-white/10" />
+                    </div>
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <span className="rounded-md border border-solid border-white/[0.08] bg-[#111110]/90 px-3 py-1.5 text-[12px] text-[#eeece6]/70">
+                        Personal notes hidden
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div data-blurred="false" className="recap-personal-body mt-4 space-y-4">
+                    {personal.energy !== undefined &&
+                      personal.energy !== null &&
+                      String(personal.energy).trim() !== "" && (
+                        <div>
+                          <div className="text-[10.5px] tracking-wider text-[#eeece6]/42 uppercase">Energy</div>
+                          <div className="mt-1 text-[13.5px] text-[#eeece6]/85">{String(personal.energy)}</div>
+                        </div>
+                      )}
                     {personal.shifts && <PersonalNoteList title="Shifts" items={personal.shifts} />}
                     {personal.themeMoments && (
                       <PersonalNoteList title="Theme Moments" items={personal.themeMoments} />
@@ -1138,15 +1199,7 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                       </blockquote>
                     )}
                   </div>
-
-                  {personalHidden && (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="rounded-md border border-solid border-white/[0.08] bg-[#111110]/90 px-3 py-1.5 text-[12px] text-[#eeece6]/70">
-                        Personal notes hidden
-                      </span>
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
             )}
 
@@ -1164,7 +1217,7 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                   <label className="text-[12px] font-medium tracking-[0.12em] text-[#eeece6]/78 uppercase">
                     Next Week's 1–3 Priorities
                   </label>
-                  {priorities.length < 3 && (
+                  {priorities.length < MAX_WEEK_PRIORITIES && (
                     <button
                       type="button"
                       className={cn(
@@ -1173,10 +1226,14 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                       )}
                       onClick={() => {
                         setSaveStatus("idle");
-                        setPriorities((prev) => [
+                        setValidationError(null);
+                        updateDraft((prev) => ({
                           ...prev,
-                          { key: `p-new-${Date.now()}-${prev.length}`, raw: { title: "" } },
-                        ]);
+                          priorities: [
+                            ...prev.priorities,
+                            { key: `p-new-${Date.now()}-${prev.priorities.length}`, raw: { title: "" } },
+                          ],
+                        }));
                       }}
                     >
                       <Plus className="size-3.5" />
@@ -1198,11 +1255,13 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                         onChange={(e) => {
                           const value = e.target.value;
                           setSaveStatus("idle");
-                          setPriorities((prev) =>
-                            prev.map((item, i) =>
+                          setValidationError(null);
+                          updateDraft((prev) => ({
+                            ...prev,
+                            priorities: prev.priorities.map((item, i) =>
                               i === idx ? { ...item, raw: { ...item.raw, title: value } } : item,
                             ),
-                          );
+                          }));
                         }}
                         className="box-border border-solid border-white/[0.09] bg-[#111110] [font-family:inherit] text-[13.5px] text-[#f3f1eb] placeholder:text-[#eeece6]/30 focus-visible:border-[#c9a45c]/70"
                       />
@@ -1212,7 +1271,11 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                           aria-label={`Remove priority ${idx + 1}`}
                           onClick={() => {
                             setSaveStatus("idle");
-                            setPriorities((prev) => prev.filter((_, i) => i !== idx));
+                            setValidationError(null);
+                            updateDraft((prev) => ({
+                              ...prev,
+                              priorities: prev.priorities.filter((_, i) => i !== idx),
+                            }));
                           }}
                           className={cn(
                             plainButton,
@@ -1246,7 +1309,7 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                     placeholder="One concrete habit or intention to practice next week…"
                     onChange={(e) => {
                       setSaveStatus("idle");
-                      setPractice(e.target.value);
+                      updateDraft((prev) => ({ ...prev, practice: e.target.value }));
                     }}
                     className="mt-2.5 box-border min-h-[82px] resize-y border-solid border-white/[0.09] bg-[#111110] [font-family:inherit] text-[13.5px] leading-relaxed text-[#f3f1eb] placeholder:text-[#eeece6]/30 focus-visible:border-[#c9a45c]/70"
                   />
@@ -1269,7 +1332,7 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
                     placeholder="What you are intentionally deferring or dropping…"
                     onChange={(e) => {
                       setSaveStatus("idle");
-                      setLetGo(e.target.value);
+                      updateDraft((prev) => ({ ...prev, letGo: e.target.value }));
                     }}
                     className="mt-2.5 box-border min-h-[82px] resize-y border-solid border-white/[0.09] bg-[#111110] [font-family:inherit] text-[13.5px] leading-relaxed text-[#f3f1eb] placeholder:text-[#eeece6]/30 focus-visible:border-[#c9a45c]/70"
                   />
@@ -1279,7 +1342,9 @@ export default function RecapView({ week, yearGoals = [], yearLabel, weekMtime, 
               {/* Save status + button */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-0 border-t border-solid border-white/[0.065] pt-4">
                 <div className="min-h-[20px] text-[12.5px]">
-                  {saveError ? (
+                  {displayedValidationError ? (
+                    <span className="recap-validation-error text-[#e6b566]">{displayedValidationError}</span>
+                  ) : saveError ? (
                     <span className="recap-save-error text-[#e5674e]">{saveError}</span>
                   ) : saveStatus === "saved" ? (
                     <span className="recap-save-status inline-flex items-center gap-1.5 text-[#c9a45c]">

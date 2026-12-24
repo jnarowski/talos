@@ -171,4 +171,60 @@ describe("WeeklyStudioApp", () => {
       unmount();
     }
   });
+
+  it("preserves unsaved direction edits and hidden Personal Context state across Recap <-> Plan tab switches", async () => {
+    const { el, unmount } = await renderStudio();
+    try {
+      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      await act(async () => {
+        setter.call(practice, "Unsaved practice draft across tabs");
+        practice.dispatchEvent(new Event("input", { bubbles: true }));
+        practice.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      const personalToggle = el.querySelector<HTMLButtonElement>(".recap-personal-toggle")!;
+      await act(async () => void personalToggle.click());
+      expect(el.querySelector(".recap-personal-body")?.getAttribute("data-blurred")).toBe("true");
+
+      // Switch to Plan tab and back to Recap tab
+      const planTab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
+        b.textContent?.includes("Plan"),
+      )!;
+      const recapTab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
+        b.textContent?.includes("Recap"),
+      )!;
+      await act(async () => {
+        planTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      });
+      expect(el.querySelector("#recap-practice")).toBeNull();
+
+      await act(async () => {
+        recapTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      });
+
+      expect(el.querySelector<HTMLTextAreaElement>("#recap-practice")?.value).toBe("Unsaved practice draft across tabs");
+      expect(el.querySelector(".recap-personal-body")?.getAttribute("data-blurred")).toBe("true");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("sanitizes malformed optional yearGoals (e.g. [null]) without crashing the weekly recap", async () => {
+    focusResponse = {
+      content: JSON.stringify({
+        ...focusFixture,
+        yearGoals: [null, { title: 123 }, { title: "   " }],
+      }),
+      mtime: 1,
+    };
+
+    const { el, unmount } = await renderStudio();
+    try {
+      expect(el.textContent).toContain(weekFixture.recap.headline);
+      expect(el.querySelector(".recap-year-goals")).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
 });
