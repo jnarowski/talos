@@ -218,7 +218,14 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PATCH_FENCE_RE = /```talos-plan-patch\s*\n([\s\S]*?)```/g;
 const CONTEXT_TASK_CAP = 120;
 const CONTEXT_EVENT_CAP = 150;
+const PROPOSAL = "proposal";
 export const FOCUS_BLOCK_CALENDAR_NOTE = "Protected focus block from Talos Weekly Studio";
+export const WEEKEND_LOCKED_BY_RECAP_MESSAGE =
+  "Weekends stay enabled because this week's recap includes Saturday & Sunday.";
+
+export function recapRequiresWeekend(week: WeekData): boolean {
+  return Boolean(week.recap && week.recap.days.length > 5);
+}
 const STOP_WORDS = new Set([
   "with",
   "from",
@@ -643,6 +650,16 @@ export function computeWeekCapacity(
 }
 
 const isSuggestedTask = (t: Task): boolean => (t.labels ?? []).includes(SUGGESTED);
+const isProposalTask = (t: Task): boolean => (t.labels ?? []).includes(PROPOSAL);
+
+const CATALOG_BUCKET_PRECEDENCE: readonly TaskBucket[] = [
+  "suggested",
+  "agent",
+  "overdue",
+  "inbox",
+  "goals",
+  "backlog",
+];
 
 const toBucketTask = (
   t: Task,
@@ -659,7 +676,11 @@ const toBucketTask = (
   dueDay: t.due?.date ? t.due.date.slice(0, 10) : null,
 });
 
-/** The separate date-range query also covers tasks that have left the undated Backlog. */
+/**
+ * The separate date-range query also covers tasks that have left the undated Backlog.
+ * Deduplicates with `suggested` and `agent` taking precedence over general buckets so
+ * an overlapping proposal or suggestion can never be reclassified as an ordinary task.
+ */
 function planningTaskGroups(workspace: TodoistWorkspace) {
   const seen = new Set<string>();
   const firstOccurrence = ({ id }: { id: string }) => {
@@ -667,9 +688,13 @@ function planningTaskGroups(workspace: TodoistWorkspace) {
     seen.add(id);
     return true;
   };
+  const dedupedByBucket = new Map<TaskBucket, BucketTask[]>();
+  for (const bucketId of CATALOG_BUCKET_PRECEDENCE) {
+    dedupedByBucket.set(bucketId, workspace.buckets[bucketId].filter(firstOccurrence));
+  }
   const groups = TASK_BUCKETS.map(({ id, label }) => ({
     label,
-    items: workspace.buckets[id].filter(firstOccurrence),
+    items: dedupedByBucket.get(id) ?? [],
   }));
   const sections = new Map(workspace.sections.map((section) => [section.id, section]));
   groups.push({
@@ -743,19 +768,22 @@ export async function loadTodoistBuckets(weekStartIso: string): Promise<TodoistW
   const sectionsById = new Map(sections.map((s) => [s.id, s]));
 
   const suggestedIds = new Set(suggestedRaw.map((p) => p.id));
+  const agentIds = new Set(agentRaw.map((t) => t.id));
+  const isExcludedFromPersonalBuckets = (t: Task): boolean =>
+    isSuggestedTask(t) || suggestedIds.has(t.id) || isProposalTask(t) || agentIds.has(t.id);
 
   const buckets: Record<TaskBucket, BucketTask[]> = {
     overdue: overdueRaw
-      .filter((t) => !isSuggestedTask(t) && !suggestedIds.has(t.id) && !agentProjectIds.has(t.project_id ?? ""))
+      .filter((t) => !isExcludedFromPersonalBuckets(t) && !agentProjectIds.has(t.project_id ?? ""))
       .map((t) => toBucketTask(t, "overdue", sectionsById)),
     inbox: inboxRaw
-      .filter((t) => !isSuggestedTask(t) && !suggestedIds.has(t.id))
+      .filter((t) => !isExcludedFromPersonalBuckets(t))
       .map((t) => toBucketTask(t, "inbox", sectionsById)),
     goals: goalsRaw
-      .filter((t) => !isSuggestedTask(t) && !suggestedIds.has(t.id))
+      .filter((t) => !isExcludedFromPersonalBuckets(t))
       .map((t) => toBucketTask(t, "goals", sectionsById)),
     backlog: backlogRaw
-      .filter((t) => !isSuggestedTask(t) && !suggestedIds.has(t.id))
+      .filter((t) => !isExcludedFromPersonalBuckets(t))
       .map((t) => toBucketTask(t, "backlog", sectionsById)),
     suggested: suggestedRaw.map((p) => toBucketTask(p.task, "suggested", sectionsById, p)),
     agent: agentRaw
@@ -764,7 +792,7 @@ export async function loadTodoistBuckets(weekStartIso: string): Promise<TodoistW
   };
 
   const scheduledTasks = scheduledRaw.filter(
-    (t) => !isSuggestedTask(t) && !suggestedIds.has(t.id) && !agentProjectIds.has(t.project_id ?? ""),
+    (t) => !isExcludedFromPersonalBuckets(t) && !agentProjectIds.has(t.project_id ?? ""),
   );
 
   return {
@@ -1280,8 +1308,9 @@ export function applyPlanPatch(
         continue;
       }
       // Auto-file applies ONLY to personal Suggested tasks, never Agent Proposals.
+      const isAgentProposal = item.bucket === "agent" || isProposalTask(item.task);
       const goalMatch =
-        d.action === "accept" && item.bucket === "suggested" && options.autoFileGoals
+        d.action === "accept" && item.bucket === "suggested" && !isAgentProposal && options.autoFileGoals
           ? matchGoalSection(
               `${item.title} ${item.pending?.context ?? ""}`,
               options.goals,
@@ -1425,7 +1454,26 @@ export async function syncLockedWeek(params: {
   } = params;
   const nowIso = params.nowIso ?? new Date().toISOString();
 
-  // 0. Pre-validate the complete prospective week.json BEFORE touching external Todoist or Calendar!
+  // 0. Pre-validate recap/weekend invariants and prospective week.json BEFORE touching external Todoist or Calendar!
+  const resolvedIncludeWeekend = includeWeekend ?? resolveWorkHours(week.workHours).includeWeekend;
+  if (recapRequiresWeekend(week) && !resolvedIncludeWeekend) {
+    return {
+      status: "partial",
+      succeeded: [],
+      failed: [
+        {
+          kind: "week",
+          id: "week.json",
+          title: "week.json",
+          ok: false,
+          error: `${WEEKEND_LOCKED_BY_RECAP_MESSAGE} Keep weekends enabled before syncing; no external Todoist or Calendar changes were made.`,
+        },
+      ],
+      createdCalendarBlocks: [],
+      remainingState: staged,
+    };
+  }
+
   const prospectiveWeek = buildConfirmedWeekCandidate({
     week,
     directionDraft,
@@ -1589,8 +1637,9 @@ export async function syncLockedWeek(params: {
             detail: `Deferred to ${formatShortDate(deferDay)}`,
           });
         }
-      } else if (decision.bucket === "agent" && decision.action === "accept") {
+      } else if ((decision.bucket === "agent" || isProposalTask(decision.task)) && decision.action === "accept") {
         // Agent Proposal Accept strictly moves the card into the verified Agent project's Ready section.
+        // Never fall back to Inbox or Goals when Agent project metadata or its Ready section is unavailable.
         if (!agentProjectId || !agentReadySectionId) {
           throw new Error(
             "Could not resolve the Agent project's Ready section in Todoist; refresh Todoist projects and retry.",

@@ -32,6 +32,7 @@ import {
   TASK_BUCKETS,
   type TaskBucket,
   type TodoistWorkspace,
+  WEEKEND_LOCKED_BY_RECAP_MESSAGE,
   applyPlanPatch,
   buildPlanningContext,
   buildTaskCatalog,
@@ -60,6 +61,7 @@ import {
   minutesToTime,
   outstandingCalendarEntries,
   parseTimeMinutes,
+  recapRequiresWeekend,
   reconcileCreatedBlocks,
   removeLinkedProposedBlocks,
   resolveLiveDirection,
@@ -169,14 +171,16 @@ export default function PlannerView({
     [onWeekOffsetChange],
   );
   const [uncontrolledIncludeWeekend, setUncontrolledIncludeWeekend] = useState<boolean>(workHours.includeWeekend);
-  const includeWeekend = controlledIncludeWeekend ?? uncontrolledIncludeWeekend;
+  const weekendLockedByRecap = useMemo(() => recapRequiresWeekend(week), [week]);
+  const includeWeekend = weekendLockedByRecap ? true : (controlledIncludeWeekend ?? uncontrolledIncludeWeekend);
   const setIncludeWeekend = useCallback(
     (nextOrUpdater: boolean | ((prev: boolean) => boolean)) => {
+      if (weekendLockedByRecap) return;
       const next = typeof nextOrUpdater === "function" ? nextOrUpdater(includeWeekend) : nextOrUpdater;
       if (onIncludeWeekendChange) onIncludeWeekendChange(next);
       else setUncontrolledIncludeWeekend(next);
     },
-    [includeWeekend, onIncludeWeekendChange],
+    [includeWeekend, onIncludeWeekendChange, weekendLockedByRecap],
   );
   const [activeBucket, setActiveBucket] = useState<TaskBucket>("overdue");
   const [autoFileGoals, setAutoFileGoals] = useState<boolean>(true);
@@ -1368,11 +1372,18 @@ export default function PlannerView({
             </span>
             <button
               type="button"
+              disabled={weekendLockedByRecap}
               onClick={() => setIncludeWeekend((v) => !v)}
               aria-pressed={includeWeekend}
+              aria-label={
+                weekendLockedByRecap
+                  ? `${includeWeekend ? "Mon–Sun" : "+ Weekend"} — ${WEEKEND_LOCKED_BY_RECAP_MESSAGE}`
+                  : undefined
+              }
+              title={weekendLockedByRecap ? WEEKEND_LOCKED_BY_RECAP_MESSAGE : undefined}
               className={cn(
                 plainButton,
-                "planner-weekend-toggle whitespace-nowrap rounded border border-solid px-2 py-0.5 text-[11px] transition-colors",
+                "planner-weekend-toggle whitespace-nowrap rounded border border-solid px-2 py-0.5 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-65",
                 includeWeekend
                   ? "border-[#c9a45c]/45 bg-[#c9a45c]/12 text-[#e6cca0]"
                   : "border-white/[0.08] text-[#eeece6]/48 hover:text-[#eeece6]/80",

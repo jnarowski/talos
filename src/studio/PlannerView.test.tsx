@@ -4,14 +4,19 @@ import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import type { TurnPage, TurnStatus } from "../ai/assistant";
+import type { Task } from "../widgets/todoist";
 import { type WeekData, parseWeek } from "../widgets/week";
 import weekFixture from "../widgets/fixtures/week.json";
 import PlannerView, { type PlannerViewProps } from "./PlannerView";
 import {
   FOCUS_BLOCK_CALENDAR_NOTE,
+  WEEKEND_LOCKED_BY_RECAP_MESSAGE,
   applyPlanPatch,
+  buildTaskCatalog,
   createInitialStagedState,
+  emptyBuckets,
   resolveWeekSwitcher,
+  syncLockedWeek,
   weeklyPlanThreadId,
 } from "./plannerUtils";
 import { makeInitialDirectionDraft } from "./recapUtils";
@@ -166,6 +171,8 @@ let failCalendarFetch: string | null;
 let failTodoistOverdue: string | null;
 let mockProjects: typeof PROJECTS;
 let mockSections: typeof SECTIONS;
+let mockOverdueTasks: Task[];
+let mockAgentProposalTasks: Task[];
 let mockCalEvents: typeof CAL_EVENTS;
 let createdSeq: number;
 let sourceGate: Promise<void> | null;
@@ -219,6 +226,8 @@ beforeEach(() => {
   failTodoistOverdue = null;
   mockProjects = PROJECTS;
   mockSections = SECTIONS;
+  mockOverdueTasks = OVERDUE_TASKS;
+  mockAgentProposalTasks = AGENT_PROPOSAL_TASKS;
   mockCalEvents = CAL_EVENTS;
   createdSeq = 0;
   sourceGate = null;
@@ -314,14 +323,14 @@ beforeEach(() => {
       }
       if (url.includes("no date")) return { status: 200, body: JSON.stringify({ results: BACKLOG_TASKS }) };
       if (url.includes("#Agent") && url.includes("/Review") && url.includes("@proposal")) {
-        return { status: 200, body: JSON.stringify({ results: AGENT_PROPOSAL_TASKS }) };
+        return { status: 200, body: JSON.stringify({ results: mockAgentProposalTasks }) };
       }
       if (url.includes("@suggested") && !url.includes("!@suggested")) {
         return { status: 200, body: JSON.stringify({ results: SUGGESTED_TASKS }) };
       }
       if (url.includes("overdue")) {
         if (failTodoistOverdue) return { status: 503, body: failTodoistOverdue };
-        return { status: 200, body: JSON.stringify({ results: OVERDUE_TASKS }) };
+        return { status: 200, body: JSON.stringify({ results: mockOverdueTasks }) };
       }
       if (url.includes("#Inbox")) return { status: 200, body: JSON.stringify({ results: INBOX_TASKS }) };
       if (url.includes("#Quarterly Focus")) return { status: 200, body: JSON.stringify({ results: GOAL_TASKS }) };
@@ -1141,5 +1150,126 @@ describe("PlannerView", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("excludes overlapping overdue @proposal tasks from personal buckets, prioritizes agent/suggested in buildTaskCatalog, and never moves an Agent Proposal to Inbox when Agent project metadata is missing", async () => {
+    const overlappingProposal = {
+      id: "ag-overdue",
+      content: "Overdue Orin proposal",
+      priority: 3,
+      due: { date: "2026-11-14" },
+      labels: ["proposal"],
+      project_id: "proj-agent",
+      section_id: "sec-agent-review",
+    };
+
+    // Unit check: buildTaskCatalog gives agent/suggested precedence even when an item appears in overdue first.
+    const dupWorkspace = {
+      buckets: {
+        ...emptyBuckets(),
+        overdue: [{ id: "ag-overdue", title: overlappingProposal.content, bucket: "overdue" as const, task: overlappingProposal, dueDay: "2026-11-14" }],
+        agent: [{ id: "ag-overdue", title: overlappingProposal.content, bucket: "agent" as const, task: overlappingProposal, dueDay: "2026-11-14" }],
+      },
+      scheduledTasks: [],
+      projects: [],
+      sections: [],
+      quarterlyFocusProjectId: null,
+      inboxProjectId: "proj-inbox",
+      agentProjectId: null,
+      agentReadySectionId: null,
+      errors: [],
+    };
+    expect(buildTaskCatalog(dupWorkspace).get("ag-overdue")?.bucket).toBe("agent");
+
+    // Integration check: projects omit Agent while overdue & agent queries both return ag-overdue.
+    mockProjects = [PROJECTS[0], PROJECTS[1]]; // Inbox + Quarterly Focus only — Agent omitted!
+    mockSections = [SECTIONS[0]];
+    mockOverdueTasks = [...OVERDUE_TASKS, overlappingProposal];
+    mockAgentProposalTasks = [overlappingProposal];
+
+    const { el } = await renderPlanner({
+      week: { ...BASE_WEEK, plan: { ...BASE_WEEK.plan!, focusBlocks: [] } },
+    });
+
+    // ag-overdue is excluded from Overdue and kept strictly in Agent Proposals
+    expect(el.querySelector(".planner-task-list")?.textContent).not.toContain("Overdue Orin proposal");
+    await act(async () => void el.querySelector<HTMLButtonElement>('[data-bucket="agent"]')!.click());
+    expect(el.querySelector(".planner-task-list")?.textContent).toContain("Overdue Orin proposal");
+
+    // Accept via Claude patch (and UI state) -> must FAIL explicitly with ZERO Todoist writes (never Inbox item_move!)
+    await requestPatch(el, { decisions: [{ taskId: "ag-overdue", action: "accept" }] });
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    await settle();
+
+    expect(decodeSyncCommands()).toEqual([]);
+    expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Agent project's Ready section");
+
+    // Once Agent project & Ready section become available and tasks refresh, Accept moves strictly to sec-agent-ready
+    mockProjects = PROJECTS;
+    mockSections = SECTIONS;
+    await act(async () => void el.querySelector<HTMLButtonElement>('button[aria-label="Refresh Todoist tasks"]')!.click());
+    await settle();
+
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    await settle();
+
+    expect(decodeSyncCommands()).toEqual([
+      expect.objectContaining({
+        type: "item_move",
+        args: { id: "ag-overdue", section_id: "sec-agent-ready" },
+      }),
+    ]);
+    expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Week locked & synced");
+  });
+
+  it("blocks disabling weekends for a 7-day recap with an explicit explanation while allowing Lock Week & Sync to succeed cleanly", async () => {
+    const sevenDayRecapWeek: WeekData = {
+      ...BASE_WEEK,
+      workHours: { start: 9, end: 15, includeWeekend: true },
+      plan: { ...BASE_WEEK.plan!, focusBlocks: [] },
+      recap: {
+        ...BASE_WEEK.recap!,
+        days: [
+          ...BASE_WEEK.recap!.days,
+          { date: "2026-11-21", weekday: "Sat", summary: "Saturday family hike and quiet reading." },
+          { date: "2026-11-22", weekday: "Sun", summary: "Sunday prep for the week ahead." },
+        ],
+      },
+    };
+
+    // Programmatic preflight guard rejects includeWeekend: false with a specific explanation (never blaming focus-block times)
+    const guarded = await syncLockedWeek({
+      week: sevenDayRecapWeek,
+      weekMtime: 7,
+      staged: createInitialStagedState(sevenDayRecapWeek),
+      events: mockCalEvents,
+      includeWeekend: false,
+    });
+    expect(guarded.status).toBe("partial");
+    expect(guarded.failed[0]?.error).toContain(WEEKEND_LOCKED_BY_RECAP_MESSAGE);
+    expect(guarded.failed[0]?.error).not.toContain("focus block dates/times");
+    expect(writeConfigCalls).toHaveLength(0);
+
+    // UI toggle is disabled with an accessible title/message explaining why weekends stay on
+    const { el } = await renderPlanner({ week: sevenDayRecapWeek });
+    const toggle = el.querySelector<HTMLButtonElement>(".planner-weekend-toggle")!;
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.getAttribute("title")).toContain(WEEKEND_LOCKED_BY_RECAP_MESSAGE);
+    expect(toggle.getAttribute("aria-label")).toContain(WEEKEND_LOCKED_BY_RECAP_MESSAGE);
+    expect(el.querySelectorAll("[data-day-header]").length).toBe(7);
+
+    // Attempting to click the toggle does not disable weekends and Lock Week & Sync succeeds cleanly preserving all 7 recap days
+    await act(async () => void toggle.click());
+    expect(el.querySelectorAll("[data-day-header]").length).toBe(7);
+
+    await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
+    await settle();
+
+    expect(writeConfigCalls).toHaveLength(1);
+    const saved = parseWeek(String(writeConfigCalls[0].content))!;
+    expect(saved.workHours?.includeWeekend).toBe(true);
+    expect(saved.recap?.days).toHaveLength(7);
+    expect(saved.plan?.status).toBe("confirmed");
+    expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Week locked & synced");
   });
 });

@@ -617,4 +617,57 @@ describe("WeeklyStudioApp", () => {
       vi.useRealTimers();
     }
   });
+
+  it("clears a stale Week locked & synced banner after Recap direction saves while preserving partial-failure cleanup reports", async () => {
+    const { el, unmount } = await renderStudio({ initialTab: "plan" });
+    try {
+      // 1. Fully lock & sync -> "Week locked & synced" banner appears
+      await click(el, ".planner-lock-sync-btn");
+      expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Week locked & synced");
+
+      // 2. Edit & save Recap direction -> returns plan.status to "draft" and clears the stale confirmation banner
+      await switchTab(el, "Recap");
+      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      await act(async () => {
+        setter.call(practice, "Updated practice invalidates prior lock");
+        practice.dispatchEvent(new Event("input", { bubbles: true }));
+        practice.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await click(el, ".recap-save-direction");
+
+      await switchTab(el, "Plan");
+      expect(el.querySelector(".planner-sync-report")).toBeNull();
+      expect(el.textContent).not.toContain("Week locked & synced");
+      expect(el.querySelector("header")?.textContent).toContain("draft");
+    } finally {
+      unmount();
+    }
+
+    // 3. Partial-failure sync (Calendar events created, week.json write conflicts) -> Recap save preserves report & Undo button
+    const second = await renderStudio({ initialTab: "plan" });
+    try {
+      writeShouldFail = true;
+      await click(second.el, ".planner-lock-sync-btn");
+      expect(second.el.querySelector(".planner-sync-report")?.textContent).toContain("Partial sync");
+      expect(second.el.querySelector(".planner-undo-calendar-btn")?.textContent).toContain("Undo 2 created Calendar blocks");
+
+      writeShouldFail = false;
+      await switchTab(second.el, "Recap");
+      const practice = second.el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      await act(async () => {
+        setter.call(practice, "Keep partial failure report visible");
+        practice.dispatchEvent(new Event("input", { bubbles: true }));
+        practice.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await click(second.el, ".recap-save-direction");
+
+      await switchTab(second.el, "Plan");
+      expect(second.el.querySelector(".planner-sync-report")?.textContent).toContain("Partial sync");
+      expect(second.el.querySelector(".planner-undo-calendar-btn")?.textContent).toContain("Undo 2 created Calendar blocks");
+    } finally {
+      second.unmount();
+    }
+  });
 });
