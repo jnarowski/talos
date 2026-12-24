@@ -85,6 +85,7 @@ describe("data contracts", () => {
               ...g,
               status: "moving",
               milestones: { done: 2, total: 4 },
+              lastEffortDate: "2026-10-09",
               effortByWeek: [
                 { week: "2026-10-05", count: 3, bySource: { linear: 2, todoist: 1 } },
                 { week: "2026-10-12", count: 0 },

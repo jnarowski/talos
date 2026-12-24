@@ -64,6 +64,13 @@ def evidence_id(e):
     return hashlib.sha1(source_key(e).encode()).hexdigest()[:12]
 
 
+def dedup_id(item):
+    """Legacy Obsidian IDs dropped the note path. Compare by the current URL identity without rewriting history."""
+    if item.get("id") and not (item.get("url") or "").lower().startswith("obsidian://"):
+        return item["id"]
+    return evidence_id(item)
+
+
 def read(path=HISTORY):
     """Records one at a time, so callers never hold the whole file."""
     if not path.exists():
@@ -126,7 +133,7 @@ def write(pulse, path=HISTORY, backups=BACKUPS, now=None, tz="UTC"):
     kept, seen = [], set()
     for r in read(path):
         if r["kind"] == "evidence":
-            seen.add((r.get("goalId"), r["id"]))
+            seen.add((r.get("goalId"), dedup_id(r)))
         elif r["date"] == day:
             continue  # a rerun replaces the day's status lines
         kept.append(r)

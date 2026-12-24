@@ -23,8 +23,8 @@ const focus = JSON.parse(readFileSync(focusPath, "utf8"));
 
 const TYPE = { linear: "linear", granola: "meeting", slack: "slack", todoist: "task", slite: "slite", jp: "note", vault: "journal" };
 // Keyed on where an item came from, not its wording, so a reworded item from a later pulse run keeps its id (and
-// stays read). A Slack item is its conversation (channel plus thread); other links drop their query string and keep
-// the date; items without a link fall back to their text. Same rule as source_key in system/skills/pulse/scripts/pulse_history.py.
+// stays read). Slack uses channel plus thread, Obsidian uses vault and file, other links drop their query string
+// and keep the date. Items without a link use text. Same rule as source_key in system/skills/pulse/scripts/pulse_history.py.
 const sourceKey = (e) => {
   if (!e.url) return `${e.source}\n${e.date}\n${e.text}`;
   const slack = e.url.match(/\/archives\/(\w+)\/p(\d+)/);
@@ -65,22 +65,18 @@ const mondayOf = (isoDate) => {
   return d.toISOString().slice(0, 10);
 };
 
-function computeEffortByWeek(goalId, quarter, today, todayItems, historyEvidence) {
+function computeEffortByWeek(quarter, today, items) {
   if (!quarter?.start_date || !quarter?.end_date || !today) return undefined;
   const end = today < quarter.end_date ? today : quarter.end_date;
   if (end < quarter.start_date) return undefined;
   const seen = new Set();
   const buckets = new Map();
-  const items = [
-    ...todayItems,
-    ...historyEvidence.filter((r) => r.goalId === goalId),
-  ];
   for (const item of items) {
     const d = item.date;
     if (!d || d < quarter.start_date || d > end) continue;
     const source = item.source ?? "note";
-    if (source === "jp") continue;
-    const key = item.id ?? idOf({ ...item, source });
+    // Legacy Obsidian IDs omitted the note path. Match pulse_history.dedup_id on replay.
+    const key = item.id && !item.url?.toLowerCase().startsWith("obsidian://") ? item.id : idOf({ ...item, source });
     if (seen.has(key)) continue;
     seen.add(key);
     const wk = mondayOf(d);
@@ -152,11 +148,14 @@ const goals = focus.goals.map((g) => {
   const milestones = personal || g.id === "other-projects"
     ? null
     : (pg?.milestones ?? pg?.successMet ?? (g.success?.length ? { done: g.success.filter((s) => s.done).length, total: g.success.length } : null));
-  const todayEffortItems = [
+  // Health includes dated work that the curated activity list omits, including completed tasks.
+  const effortItems = [
     ...(pg?.projects ?? []).flatMap((pp) => pp.evidence ?? []),
     ...(pg?.todoist ?? []).map((t) => ({ date: t.date, source: "todoist", text: t.text, url: t.url ?? null })),
-  ];
-  const effortByWeek = pg?.effortByWeek ?? (historyFile ? computeEffortByWeek(g.id, focus.quarter, pulse.date, todayEffortItems, historyEvidence) : undefined);
+    ...historyEvidence.filter((r) => r.goalId === g.id),
+  ].filter((item) => item.source !== "jp" && item.date && item.date <= pulse.date);
+  const lastEffortDate = effortItems.reduce((latest, item) => item.date > latest ? item.date : latest, "");
+  const effortByWeek = pg?.effortByWeek ?? (historyFile ? computeEffortByWeek(focus.quarter, pulse.date, effortItems) : undefined);
   const verifiedGoalProgress = projects.map((p) => p.progress).filter((n) => n !== null);
   const goalProgress = personal || g.id === "other-projects" || !verifiedGoalProgress.length
     ? null
@@ -165,6 +164,7 @@ const goals = focus.goals.map((g) => {
   if (pg && "status" in pg) goalObj.status = pg.status ?? null;
   if (milestones !== null) goalObj.milestones = milestones;
   if (pg?.successMet !== undefined) goalObj.successMet = pg.successMet;
+  if (lastEffortDate) goalObj.lastEffortDate = lastEffortDate;
   if (effortByWeek?.length) goalObj.effortByWeek = effortByWeek;
   return goalObj;
 });

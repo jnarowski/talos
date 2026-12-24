@@ -3,13 +3,57 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { goalHealth, type FeedGoal } from "./feed";
 
 const dirs: string[] = [];
 afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
+function buildWorkGoal(evidence: object[], todoist: object[], history: object[]): FeedGoal {
+  const dir = mkdtempSync(join(tmpdir(), "talos-effort-"));
+  dirs.push(dir);
+  const focus = {
+    quarter: { start_date: "2026-10-01", end_date: "2026-12-31" },
+    goals: [{ id: "quality", title: "Quality", projects: [{ id: "a", label: "A" }] }],
+  };
+  const pulse = { date: "2026-11-20", goals: [{ goalId: "quality", projects: [{ projectId: "a", evidence }], todoist }] };
+  const focusPath = join(dir, "focus.json");
+  const pulsePath = join(dir, "pulse.json");
+  const historyPath = join(dir, "history.jsonl");
+  const outPath = join(dir, "feed.json");
+  writeFileSync(focusPath, JSON.stringify(focus));
+  writeFileSync(pulsePath, JSON.stringify(pulse));
+  writeFileSync(historyPath, history.map((r) => JSON.stringify(r)).join("\n"));
+  const run = spawnSync(process.execPath, ["scripts/build-feed.mjs", "--pulse", pulsePath, "--focus", focusPath, "--out", outPath, "--history", historyPath], { encoding: "utf8" });
+  expect(run.status, run.stderr + run.stdout).toBe(0);
+  return JSON.parse(readFileSync(outPath, "utf8")).goals[0];
+}
+
 describe("scripts/build-feed.mjs", () => {
+  it("counts a recent Todoist completion toward work goal health even outside visible activity", () => {
+    const meeting = { date: "2026-10-28", source: "granola", text: "Kickoff", url: null };
+    const task = { date: "2026-11-19", text: "Finished review", url: null };
+    const current = buildWorkGoal([meeting], [task], []);
+    const historical = buildWorkGoal([meeting], [], [{ ...task, source: "todoist", goalId: "quality", kind: "evidence" }]);
+    for (const goal of [current, historical]) {
+      expect(goal.activity.map((a) => a.type)).toEqual(["meeting"]);
+      expect(goal.effortByWeek?.find((w) => w.week === "2026-11-16")?.bySource).toEqual({ todoist: 1 });
+      expect(goalHealth(goal, new Date("2026-11-20T12:00:00"))).toBeNull();
+      expect(goalHealth(goal, new Date("2026-12-05T12:00:00"))?.label).toBe("Quiet 16d");
+    }
+  });
+
+  it("keeps weekly counts unchanged when replaying a legacy Obsidian record", () => {
+    const note = { date: "2026-11-19", source: "vault", text: "Review", url: "obsidian://open?vault=Notes&file=Projects%2FPlan" };
+    // The old ID was derived from vault + obsidian://open + date, without the query.
+    const history = [{ ...note, kind: "evidence", goalId: "quality", projectId: "a", id: "c1c372ecb748" }];
+    const before = buildWorkGoal([], [], history);
+    const replay = buildWorkGoal([{ ...note, url: "obsidian://open?file=Projects%2FPlan&vault=Notes" }], [], history);
+    expect(before.effortByWeek).toContainEqual({ week: "2026-11-16", count: 1, bySource: { vault: 1 } });
+    expect(replay.effortByWeek).toEqual(before.effortByWeek);
+  });
+
   it("scopes evidence seen per goal, namespaces cross-goal duplicate IDs, and passes through additive fields", () => {
     const dir = mkdtempSync(join(tmpdir(), "talos-build-feed-"));
     dirs.push(dir);

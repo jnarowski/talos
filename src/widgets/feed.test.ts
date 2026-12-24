@@ -125,6 +125,16 @@ describe("goalHealth", () => {
     }
   });
 
+  it("withholds a quiet duration when a weekly total proves more recent work but lacks the exact date", () => {
+    const goal = baseGoal({
+      activity: [],
+      projects: [{ ...baseGoal().projects[0], lastUpdate: "2026-11-01" }],
+      effortByWeek: [{ week: "2026-11-23", count: 1, bySource: { todoist: 1 } }],
+    });
+    expect(goalHealth(goal, now)).toBeNull();
+    expect(goalHealth({ ...goal, effortByWeek: [{ week: "2026-11-23", count: 0 }] }, now)?.label).toBe("Quiet 23d");
+  });
+
   it("uses explicit owner health updates and calculates Quiet Nd strictly from dated evidence", () => {
     expect(
       goalHealth(

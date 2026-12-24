@@ -86,6 +86,28 @@ class BuildTest(unittest.TestCase):
             self.assertIsNone(p["progress"])
             self.assertIsNone(p["progressBasis"])
 
+    def test_replaying_legacy_obsidian_evidence_preserves_weekly_counts_and_history(self):
+        import pulse_history as ph
+
+        note = {"date": "2026-11-19", "source": "vault", "text": "Review", "url": "obsidian://open?vault=Notes&file=Projects%2FPlan"}
+        # Legacy ID from vault + obsidian://open + date, without the query.
+        legacy = {**note, "kind": "evidence", "goalId": "quality", "projectId": "a", "id": "c1c372ecb748"}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "history.jsonl"
+            path.write_text(json.dumps(legacy) + "\n")
+            history = list(ph.read(path))
+            facts = facts_for()
+            before, problems = pj.build(FOCUS, facts, NOW, history_records=history)
+            self.assertEqual(problems, [])
+            weeks = before["goals"][0]["effortByWeek"]
+            self.assertEqual(weeks[-1], {"week": "2026-11-16", "count": 1, "bySource": {"vault": 1}})
+            facts["projects"]["a"]["evidence"] = [{**note, "url": "obsidian://open?file=Projects%2FPlan&vault=Notes"}]
+            replay, problems = pj.build(FOCUS, facts, NOW, history_records=history)
+            self.assertEqual(problems, [])
+            self.assertEqual(replay["goals"][0]["effortByWeek"], weeks)
+            self.assertEqual(ph.write(replay, path, Path(d) / "backups", NOW), (0, None))
+            self.assertEqual(list(ph.query(path, kind="evidence")), [legacy])
+
     def test_effort_by_week_counts_distinct_obsidian_mentions_and_persists_across_runs(self):
         import pulse_history as ph
 

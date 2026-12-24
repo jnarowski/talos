@@ -79,7 +79,7 @@ def effort_by_week(goal_id, quarter, today, items, history_records=None):
         source = item.get("source") or "note"
         if source == "jp":
             continue
-        key = item.get("id") or pulse_history.evidence_id({**item, "source": source})
+        key = pulse_history.dedup_id({**item, "source": source})
         if key in seen:
             continue
         seen.add(key)

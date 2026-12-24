@@ -66,6 +66,7 @@
         "progress": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Null for the personal goal or when no deterministic ratio exists." },
         "milestones": { "oneOf": [{ "$ref": "#/$defs/counts" }, { "type": "null" }], "description": "Deterministic milestone completion from success criteria." },
         "successMet": { "oneOf": [{ "$ref": "#/$defs/counts" }, { "type": "null" }], "description": "Success criteria done/total from pulse.json." },
+        "lastEffortDate": { "$ref": "#/$defs/date", "description": "Latest dated effort, including completions outside the visible activity list." },
         "effortByWeek": { "type": "array", "items": { "$ref": "#/$defs/effortWeek" }, "description": "Weekly activity counts across the quarter, oldest first." },
         "summary": { "type": "string", "description": "Two sentences on where things stand overall." },
         "projects": { "type": "array", "items": { "$ref": "#/$defs/project" } },

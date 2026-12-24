@@ -54,8 +54,10 @@ impl EnvFile {
         if c.0 != mtime || mtime.is_none() {
             let mut vars = HashMap::new();
             if mtime.is_some() {
-                for item in dotenvy::from_path_iter(&self.path).map_err(|e| format!(".env: {e}"))? {
-                    let (k, v) = item.map_err(|e| format!(".env: {e}"))?;
+                // dotenvy parse errors include the offending line, which can contain a secret.
+                let config_error = |_| "Unable to read or parse ~/.config/talos/.env";
+                for item in dotenvy::from_path_iter(&self.path).map_err(config_error)? {
+                    let (k, v) = item.map_err(config_error)?;
                     vars.insert(k, v);
                 }
             }
@@ -246,8 +248,11 @@ impl Cache {
         }
         c.env_generation
     }
-    fn get(&self, key: &str, ttl: Duration) -> Option<Response> {
+    fn get(&self, key: &str, ttl: Duration, generation: u64) -> Option<Response> {
         let c = self.0.lock().unwrap();
+        if c.env_generation != generation {
+            return None;
+        }
         c.entries.get(key).filter(|(at, _)| at.elapsed() < ttl).map(|(_, r)| r.clone())
     }
     /// Insert into cache only if `env_generation` has not advanced since the request began.
@@ -317,7 +322,7 @@ pub async fn http_request(
     let cacheable = request.method.eq_ignore_ascii_case("GET") && !ttl.is_zero();
     let key = Cache::key(&request);
     if cacheable {
-        if let Some(hit) = cache.get(&key, ttl) {
+        if let Some(hit) = cache.get(&key, ttl, env_gen) {
             return Ok(hit);
         }
     }
@@ -373,6 +378,18 @@ mod tests {
         assert_eq!(env.vars().unwrap()["A"], "1");
     }
 
+    #[test]
+    fn malformed_env_never_echoes_secret_in_error() {
+        let dir = std::env::temp_dir().join(format!("talos-invalid-env-{}", std::process::id()));
+        let path = ensure_env_file(&dir).unwrap();
+        let secret = "private-token-123";
+        std::fs::write(&path, format!("TODOIST_TOKEN=\"{secret}\n")).unwrap();
+        let error = EnvFile::new(path).load().unwrap_err();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!error.contains(secret));
+        assert_eq!(error, "Unable to read or parse ~/.config/talos/.env");
+    }
+
     /// Network check against a real API: `cargo test proxy -- --ignored`.
     #[test]
     #[ignore]
@@ -403,8 +420,8 @@ mod tests {
         let key = Cache::key(&req);
         assert!(!key.contains("abc123"));
         assert!(c.put(key.clone(), Response { status: 200, body: "x".into() }, 0));
-        assert!(c.get(&key, Duration::from_secs(10)).is_some());
-        assert!(c.get(&key, Duration::ZERO).is_none());
+        assert!(c.get(&key, Duration::from_secs(10), 0).is_some());
+        assert!(c.get(&key, Duration::ZERO, 0).is_none());
     }
 
     #[test]
@@ -415,18 +432,29 @@ mod tests {
         let gen1 = c.sync_env_mtime(Some(t1));
         assert!(c.put("k".into(), Response { status: 200, body: "v1".into() }, gen1));
         assert_eq!(c.sync_env_mtime(Some(t1)), gen1);
-        assert!(c.get("k", Duration::from_secs(10)).is_some());
+        assert!(c.get("k", Duration::from_secs(10), gen1).is_some());
 
         // .env changes while an older request (captured at gen1) is still in flight.
         let gen2 = c.sync_env_mtime(Some(t2));
         assert!(gen2 > gen1);
-        assert!(c.get("k", Duration::from_secs(10)).is_none());
+        assert!(c.get("k", Duration::from_secs(10), gen2).is_none());
         assert!(!c.put("k".into(), Response { status: 200, body: "stale".into() }, gen1));
-        assert!(c.get("k", Duration::from_secs(10)).is_none());
+        assert!(c.get("k", Duration::from_secs(10), gen2).is_none());
 
         // A fresh request at gen2 can populate the cache.
         assert!(c.put("k".into(), Response { status: 200, body: "v2".into() }, gen2));
-        assert_eq!(c.get("k", Duration::from_secs(10)).unwrap().body, "v2");
+        assert_eq!(c.get("k", Duration::from_secs(10), gen2).unwrap().body, "v2");
+    }
+
+    #[test]
+    fn superseded_reader_cannot_see_new_env_response() {
+        let c = Cache::default();
+        let old = c.sync_env_mtime(Some(SystemTime::UNIX_EPOCH));
+        let new = c.sync_env_mtime(Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1)));
+        assert!(c.put("k".into(), Response { status: 200, body: "new".into() }, new));
+        let ttl = Duration::from_secs(10);
+        assert!(c.get("k", ttl, old).is_none());
+        assert_eq!(c.get("k", ttl, new).unwrap().body, "new");
     }
 
     #[test]

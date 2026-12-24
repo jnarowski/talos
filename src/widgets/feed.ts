@@ -36,6 +36,8 @@ export type FeedGoal = {
   milestones?: MilestoneCounts | null;
   /** Alias from pulse.json successMet. */
   successMet?: MilestoneCounts | null;
+  /** Latest dated effort, including completions outside the visible activity list. */
+  lastEffortDate?: string;
   /** Weekly activity counts across the quarter, oldest first. */
   effortByWeek?: EffortWeek[];
   /** Two sentences on where things stand overall. */
@@ -230,8 +232,11 @@ export function goalHealth(goal: FeedGoal, now: Date): GoalHealthBadge | null {
     }
   }
   for (const a of goal.activity) datedEvidence.push(a.date);
+  if (goal.lastEffortDate) datedEvidence.push(goal.lastEffortDate);
   const newestDate = datedEvidence.length ? datedEvidence.reduce((a, b) => (b > a ? b : a)) : null;
-  const quietDays = newestDate ? daysAgo(newestDate, now) : null;
+  // Older feeds may only have weekly totals. A later active week disproves the duration without giving an exact day.
+  const laterEffort = newestDate && goal.effortByWeek?.some((w) => w.count > 0 && w.week > newestDate);
+  const quietDays = newestDate && !laterEffort ? daysAgo(newestDate, now) : null;
 
   if (healths.includes("offTrack")) return { tone: "alert", label: "Off track" };
   if (healths.includes("atRisk")) return { tone: "warn", label: "At risk" };
