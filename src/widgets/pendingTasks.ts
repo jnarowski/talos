@@ -65,21 +65,47 @@ const description = (context: string | undefined, t: PendingTask) => {
   return context ? `${context}\n\n${source}` : source;
 };
 
+export type ApprovePendingOptions = {
+  projectId?: string;
+  sectionId?: string;
+  dueString?: string;
+};
+
 /**
- * Create the real task in your Inbox, then close the suggestion as approved. `onCreated` gets the new
- * task's id as soon as it exists, without waiting for the suggestion to close.
+ * Create the real task in your Inbox (or optional target project/section), then close the suggestion as approved.
+ * `onCreated` gets the new task's id as soon as it exists, without waiting for the suggestion to close.
  */
-export async function approvePending(t: PendingTask, onCreated?: (id: string) => Promise<unknown>): Promise<void> {
+export async function approvePending(
+  t: PendingTask,
+  onCreated?: (id: string) => Promise<unknown>,
+  options?: ApprovePendingOptions,
+): Promise<void> {
   // Another widget, the Todoist app or an agent may have resolved it since this one last refreshed.
   if (!(await fetchTasksById([t.id])).length) return;
-  const task = { content: t.content, description: description(t.context, t), priority: t.priority };
+  const dueString = options?.dueString ?? t.due;
+  const task: {
+    content: string;
+    description: string;
+    priority?: number;
+    project_id?: string;
+    section_id?: string;
+  } = {
+    content: t.content,
+    description: description(t.context, t),
+    priority: t.priority,
+  };
+  if (options?.projectId) task.project_id = options.projectId;
+  if (options?.sectionId) task.section_id = options.sectionId;
   let created: Task;
   try {
-    created = await addTask({ ...task, due_string: t.due });
+    created = await addTask({ ...task, due_string: dueString });
   } catch (e) {
     // Agents sometimes write a due Todoist can't parse ("start of next sprint"): add it undated, keeping the phrase.
-    if (!t.due || !String(e).includes("Invalid date format")) throw e;
-    created = await addTask({ ...task, description: description(t.context, t).replace(/(From .*)$/, `Due: ${t.due}\n$1`) });
+    if (!dueString || !String(e).includes("Invalid date format")) throw e;
+    created = await addTask({
+      ...task,
+      description: description(t.context, t).replace(/(From .*)$/, `Due: ${dueString}\n$1`),
+    });
   }
   await Promise.all([resolve(t, "approved"), onCreated?.(created.id)]);
 }

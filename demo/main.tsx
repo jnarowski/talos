@@ -19,6 +19,14 @@ const ev = (id: string, title: string, s: number, e: number, color: string, extr
   id, title, start: s, end: e, allDay: false, calendar: "Work", color, optional: false, seriesId: id, url: null, location: null, notes: null, ...extra,
 });
 const EVENTS = [
+  // Earlier in This Week (Mon Feb 15 – Wed Feb 17)
+  ev("mon-kickoff", "Weekly search kickoff", at(9, 30, 15), at(10, 15, 15), "#4f8cc9"),
+  ev("mon-design", "Schema review w/ Jordan", at(13, 0, 15), at(13, 45, 15), "#c98a4f"),
+  ev("tue-standup", "Search standup", at(11, 0, 16), at(11, 30, 16), "#4f8cc9"),
+  ev("tue-cutover", "Tenant cutover checkpoint", at(13, 30, 16), at(14, 15, 16), "#4f8cc9"),
+  ev("wed-sync", "Data + Search architecture", at(10, 0, 17), at(11, 0, 17), "#4f8cc9"),
+  ev("wed-1on1-sam", "1:1 with Sam", at(13, 30, 17), at(14, 0, 17), "#c98a4f"),
+  // Thu Feb 18 & Fri Feb 19 (pinned demo day + tomorrow)
   ev("standup", "Search standup", at(9, 30), at(9, 45), "#4f8cc9"),
   ev("series-1on1-priya", "1:1 with Priya", at(10), at(10, 30), "#4f8cc9", { url: "https://meet.example.com/abc" }),
   ev("focus", "Deep work: ranking dashboard", at(11), at(12, 30), "#8a7fbf"),
@@ -26,28 +34,86 @@ const EVENTS = [
   ev("northwind", "Intro: Northwind Analytics", at(15, 30), at(16), "#c98a4f", { seriesId: null }),
   ev("weekly", "Write the weekly update", at(9, 0, 19), at(9, 30, 19), "#8a7fbf"),
   ev("planning", "Eng planning", at(11, 0, 19), at(12, 0, 19), "#4f8cc9"),
+  // Next Week (Mon Feb 22 – Fri Feb 26)
+  ev("next-mon-kickoff", "Weekly search kickoff", at(9, 30, 22), at(10, 15, 22), "#4f8cc9"),
+  ev("next-mon-triage", "Ranking v2 triage", at(13, 0, 22), at(13, 45, 22), "#4f8cc9"),
+  ev("next-tue-1on1", "1:1 with Priya", at(11, 30, 23), at(12, 0, 23), "#4f8cc9"),
+  ev("next-wed-demo", "Search latency demo", at(10, 30, 24), at(11, 30, 24), "#c98a4f"),
+  ev("next-thu-sync", "Search sync", at(13, 0, 25), at(13, 45, 25), "#4f8cc9"),
+  ev("next-fri-retro", "Sprint wrap & retro", at(11, 0, 26), at(12, 0, 26), "#4f8cc9"),
+];
+let demoEvents = [...EVENTS];
+let nextDemoEventSeq = 1;
+
+const DEMO_PROJECTS = [
+  { id: "proj-inbox", name: "Inbox", is_inbox_project: true },
+  { id: "proj-qf", name: "Quarterly Focus", is_inbox_project: false },
+  { id: "proj-agent", name: "Agent", is_inbox_project: false },
+];
+const DEMO_SECTIONS = [
+  { id: "sec-search", project_id: "proj-qf", name: "Make search fast" },
+  { id: "sec-lead", project_id: "proj-qf", name: "Lead a project end to end" },
+  { id: "sec-stronger", project_id: "proj-qf", name: "Get stronger" },
+  { id: "sec-agent-ready", project_id: "proj-agent", name: "Ready" },
+  { id: "sec-agent-review", project_id: "proj-agent", name: "Review" },
 ];
 
 const task = (id: string, content: string, due: string | null, extra: object = {}) => ({
   id, content, priority: 1, due: due ? { date: due } : null, labels: [], description: "", checked: false, ...extra,
 });
 const TASKS = [
-  task("t1", "Review Priya's backfill fix", "2027-02-18", { priority: 4 }),
-  task("t2", "Draft the events-column ticket for Ranking v2", "2027-02-18", { priority: 3 }),
-  task("t3", "Book the half marathon", "2027-02-18"),
-  task("t4", "Send weekly update", "2027-02-17", { priority: 2 }),
-  task("t5", "Run, 5k easy", "2027-02-18T07:00:00"),
+  task("t1", "Review Priya's backfill fix", "2027-02-18", { priority: 4, project_id: "proj-qf", section_id: "sec-search" }),
+  task("t2", "Draft the events-column ticket for Ranking v2", "2027-02-18", { priority: 3, project_id: "proj-qf", section_id: "sec-search" }),
+  task("t3", "Book the half marathon", "2027-02-18", { project_id: "proj-qf", section_id: "sec-stronger" }),
+  task("t4", "Send weekly update", "2027-02-17", { priority: 2, project_id: "proj-qf", section_id: "sec-lead" }),
+  task("t5", "Run, 5k easy", "2027-02-18T07:00:00", { project_id: "proj-qf", section_id: "sec-stronger" }),
+];
+const OVERDUE_EXTRA = [
+  task("o2", "Audit stale search fallback flags", "2027-02-16", { priority: 3, project_id: "proj-qf", section_id: "sec-search" }),
+];
+const INBOX_TASKS = [
+  task("i1", "Write post-cutover tenant runbook note", null, { priority: 2, project_id: "proj-inbox" }),
+  task("i2", "Confirm dentist follow-up appointment", null, { priority: 1, project_id: "proj-inbox" }),
+];
+const GOAL_TASKS = [
+  task("g1", "Cut over tenants #8–#10 to new search index", "2027-02-19", { priority: 4, project_id: "proj-qf", section_id: "sec-search" }),
+  TASKS[1],
+  TASKS[2],
+  TASKS[3],
+];
+const BACKLOG_TASKS = [
+  task("b1", "Evaluate query cache warming strategy", null, { priority: 2 }),
+  task("b2", "Clean up legacy telemetry alert dashboards", null, { priority: 1 }),
 ];
 const SUGGESTED = [
   task("s1", "Ask Sam to scope the nightly load test", null, {
     labels: ["suggested"],
+    project_id: "proj-agent",
+    section_id: "sec-agent-review",
     description: "Sam offered to help if load tests are scoped to one nightly job.\n\nDue: friday\nFrom [Eng planning](https://example.com/meeting/1)",
   }),
   task("s2", "Send Jordan the events schema proposal", null, {
     labels: ["suggested"],
+    project_id: "proj-agent",
+    section_id: "sec-agent-review",
     description: "Open question from the Ranking v2 review: who owns the events schema.\n\nFrom [Ranking v2 review](https://example.com/meeting/2)",
   }),
 ];
+const AGENT_PROPOSALS = [
+  task("ap1", "Prepare rollback verification script for tenants #8–#10", null, {
+    priority: 3,
+    project_id: "proj-agent",
+    section_id: "sec-agent-ready",
+    description: "Agent Ready queue proposal for Make search fast cutover.",
+  }),
+  task("ap2", "Summarize Ranking v2 events-column trade-offs for Jordan", null, {
+    priority: 2,
+    project_id: "proj-agent",
+    section_id: "sec-agent-ready",
+    description: "Agent Ready queue proposal synthesized from Wednesday architecture notes.",
+  }),
+];
+const ALL_DEMO_TASKS = [...TASKS, ...OVERDUE_EXTRA, ...INBOX_TASKS, ...GOAL_TASKS, ...BACKLOG_TASKS, ...SUGGESTED, ...AGENT_PROPOSALS];
 const iso = (ms: number) => new Date(ms).toISOString();
 const CHECKS = [
   ["Daily brief", "up", at(7, 31)], ["Pulse", "up", at(7, 34)], ["Action items", "up", at(7, 36)],
@@ -102,15 +168,43 @@ const CHAT = [
   { type: "assistant", message: { id: "m3", content: [{ type: "text", text: "Added the review notes to **Search standup**. Here's a draft for Priya:\n\n> The backfill fix looks good. Can you add a test for empty tenants before merging?" }] } },
 ].map((l) => JSON.stringify(l));
 
-function http(url: string): unknown {
+function http(url: string, method = "GET", body?: string): unknown {
   if (url.includes("habitherd.com/api/habits/grid")) return { data: HABITS };
   if (url.includes("habitherd.com/api/health/monthly")) return { data: ACTIVITY };
   if (url.includes("api.linear.app")) return { data: { projects: { nodes: LINEAR } } };
   if (url.includes("healthchecks.io")) return { checks: CHECKS };
   if (url.includes("/labels")) return { results: [{ name: "suggested", color: "grey" }] };
-  if (url.includes("todoist")) return { results: decodeURIComponent(url).includes("@suggested") ? SUGGESTED : TASKS };
+  if (url.includes("todoist")) {
+    const decoded = decodeURIComponent(url);
+    if (url.includes("/projects")) return { results: DEMO_PROJECTS };
+    if (url.includes("/sections")) return { results: DEMO_SECTIONS };
+    if (url.includes("/sync") && method === "POST") {
+      const params = new URLSearchParams(body ?? "");
+      const commands = JSON.parse(params.get("commands") ?? "[]") as Array<{ uuid?: string }>;
+      const sync_status = Object.fromEntries(commands.filter((c) => c.uuid).map((c) => [c.uuid!, "ok"]));
+      return { sync_status };
+    }
+    if (url.includes("/close") && method === "POST") return {};
+    if (method === "POST" && url.endsWith("/tasks")) {
+      const payload = JSON.parse(body ?? "{}") as { content?: string };
+      return task(`created-${Date.now()}`, payload.content ?? "Created task", null);
+    }
+    if (decoded.includes("ids=")) {
+      const ids = (decoded.split("ids=")[1] ?? "").split("&")[0].split(",");
+      return { results: ALL_DEMO_TASKS.filter((t) => ids.includes(t.id)) };
+    }
+    if (decoded.includes("no date & !#Inbox")) return { results: BACKLOG_TASKS };
+    if (decoded.includes("#Agent") && decoded.includes("/Ready")) return { results: AGENT_PROPOSALS };
+    if (decoded.includes("@suggested") && !decoded.includes("!@suggested")) return { results: SUGGESTED };
+    if (decoded.includes("overdue & !@suggested")) return { results: [TASKS[3], ...OVERDUE_EXTRA] };
+    if (decoded.includes("#Inbox")) return { results: INBOX_TASKS };
+    if (decoded.includes("#Quarterly Focus")) return { results: GOAL_TASKS };
+    return { results: TASKS };
+  }
   return {};
 }
+
+const demoPlanTurns = new Map<string, Array<{ message: string; lines: string[]; status: "replied" }>>();
 
 const q = new URLSearchParams(location.search);
 
@@ -142,13 +236,94 @@ mockIPC(
     if (cmd === "open_weekly_studio" || cmd === "close_weekly_studio" || cmd === "open_external") {
       return null;
     }
-    if (cmd === "http_request") return { status: 200, body: JSON.stringify(http(a.request.url)) };
-    if (cmd === "calendar_events") return EVENTS.filter((e) => e.start >= a.start && e.start < a.end);
-    if (cmd === "assistant_threads") return { threads: [{ id: "task-t1", status: "replied" }], folder: "/Users/alex/notes", folder_exists: true, claude_found: true };
-    if (cmd === "assistant_read")
+    if (cmd === "http_request") {
+      return { status: 200, body: JSON.stringify(http(a.request.url, a.request.method, a.request.body)) };
+    }
+    if (cmd === "calendar_events") return demoEvents.filter((e) => e.start >= a.start && e.start < a.end);
+    if (cmd === "calendar_create_event") {
+      const id = `demo-cal-${nextDemoEventSeq++}`;
+      const created = {
+        id,
+        title: String(a.title ?? "Focus Block"),
+        start: Number(a.startMs),
+        end: Number(a.endMs),
+        calendarId: String(a.calendarId ?? "work"),
+        calendar: "Work",
+        notes: a.notes ?? null,
+      };
+      demoEvents.push(ev(id, created.title, created.start, created.end, "#c9a45c"));
+      return created;
+    }
+    if (cmd === "calendar_delete_event") {
+      const id = String(a.eventId ?? "");
+      if (id.includes("@")) throw new Error("Composite occurrence IDs containing '@' cannot be deleted safely.");
+      demoEvents = demoEvents.filter((e) => e.id !== id);
+      return null;
+    }
+    if (cmd === "assistant_threads") {
+      return {
+        threads: [{ id: "task-t1", status: "replied" }],
+        folder: "/Users/alex/notes",
+        folder_exists: true,
+        claude_found: true,
+      };
+    }
+    if (cmd === "assistant_send") {
+      const thread = String(a.thread ?? "");
+      const turns = demoPlanTurns.get(thread) ?? [];
+      const replyText = [
+        "I staged a protected 90-minute morning focus block on Wednesday before your architecture sync and scheduled the overdue fallback-flag audit for Tuesday.",
+        "",
+        "```talos-plan-patch",
+        JSON.stringify(
+          {
+            summary: "Added Wed 9:00–10:00 focus block and scheduled overdue fallback audit for Tue",
+            addFocusBlocks: [
+              {
+                id: "fb-wed-ai",
+                title: "Deep work: tenant #8–#10 rollout",
+                date: "2027-02-17",
+                start: "09:00",
+                end: "10:00",
+                goalId: "make-search-fast",
+                priorityId: "p-indexing",
+              },
+            ],
+            scheduleTasks: [{ taskId: "o2", day: "2027-02-16" }],
+          },
+          null,
+          2,
+        ),
+        "```",
+      ].join("\n");
+      turns.push({
+        message: String(a.message ?? ""),
+        lines: [JSON.stringify({ type: "assistant", message: { id: `m-plan-${turns.length + 1}`, content: [{ type: "text", text: replyText }] } })],
+        status: "replied",
+      });
+      demoPlanTurns.set(thread, turns);
+      return turns.length;
+    }
+    if (cmd === "assistant_new") {
+      demoPlanTurns.delete(String(a.thread ?? ""));
+      return null;
+    }
+    if (cmd === "assistant_stop") return null;
+    if (cmd === "assistant_read") {
+      const custom = demoPlanTurns.get(String(a.thread ?? ""))?.[Number(a.turn) - 1];
+      if (custom) {
+        return {
+          message: custom.message,
+          lines: custom.lines.slice(Number(a.offset ?? 0)),
+          offset: custom.lines.length,
+          status: custom.status,
+          error: null,
+        };
+      }
       return a.thread === "task-t1" && a.turn === 1
         ? { message: "Add my review notes to the standup minutes and draft a reply to Priya", lines: CHAT.slice(a.offset), offset: CHAT.length, status: "replied", error: null }
         : null;
+    }
     if (cmd === "calendar_list") return [{ id: "work", title: "Work", source: "Google", color: "#4f8cc9" }];
     return null;
   },

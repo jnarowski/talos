@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readConfigFile } from "../widgets/configFiles";
 import { parseFocus, type YearGoal } from "../widgets/quarterlyFocus";
-import { parseWeek, resolveWorkHours, type WeekData } from "../widgets/week";
+import { parseWeek, type WeekData } from "../widgets/week";
+import PlannerView from "./PlannerView";
 import RecapView from "./RecapView";
+import { createInitialStagedState, type StagedPlanState } from "./plannerUtils";
 import {
   makeInitialDirectionDraft,
   sanitizeYearGoals,
@@ -30,18 +32,41 @@ type FocusContext = {
   yearLabel: string | null;
 };
 
-function formatWorkWindow(start: number, end: number, includeWeekend: boolean): string {
-  const days = includeWeekend ? "Mon–Sun" : "Mon–Fri";
-  return `${days} · ${start}:00–${end}:00`;
+function readInitialTab(): "recap" | "plan" {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("tab") === "plan" ? "plan" : "recap";
+  } catch {
+    return "recap";
+  }
 }
 
-export default function WeeklyStudioApp() {
+function readInitialWeekOffset(): 0 | 1 {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("week") === "next" ? 1 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export type WeeklyStudioAppProps = {
+  initialTab?: "recap" | "plan";
+  initialWeekOffset?: 0 | 1;
+};
+
+export default function WeeklyStudioApp({
+  initialTab,
+  initialWeekOffset,
+}: WeeklyStudioAppProps = {}) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [focusContext, setFocusContext] = useState<FocusContext>({ yearGoals: [], yearLabel: null });
-  const [tab, setTab] = useState<"recap" | "plan">("recap");
+  const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? readInitialTab());
+  const [plannerWeekOffset, setPlannerWeekOffset] = useState<0 | 1>(() => initialWeekOffset ?? readInitialWeekOffset());
   const [fullscreen, setFullscreen] = useState(false);
   const [personalHidden, setPersonalHidden] = useState(false);
   const [directionDraft, setDirectionDraft] = useState<DirectionDraftState | null>(null);
+  const [stagedPlan, setStagedPlan] = useState<StagedPlanState | null>(null);
 
   const load = useCallback(async () => {
     setState({ kind: "loading" });
@@ -70,12 +95,14 @@ export default function WeeklyStudioApp() {
 
       if (!weekFile) {
         setDirectionDraft(null);
+        setStagedPlan(null);
         setState({ kind: "empty" });
         return;
       }
       const parsed = parseWeek(weekFile.content);
       if (!parsed) {
         setDirectionDraft(null);
+        setStagedPlan(null);
         setState({
           kind: "error",
           message: "week.json could not be parsed (expected version 1 with period and updatedAt).",
@@ -83,9 +110,11 @@ export default function WeeklyStudioApp() {
         return;
       }
       setDirectionDraft(makeInitialDirectionDraft(parsed));
+      setStagedPlan(createInitialStagedState(parsed));
       setState({ kind: "ready", week: parsed, mtime: weekFile.mtime });
     } catch (err) {
       setDirectionDraft(null);
+      setStagedPlan(null);
       setState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
     }
   }, []);
@@ -126,10 +155,14 @@ export default function WeeklyStudioApp() {
 
   const week = state.kind === "ready" ? state.week : null;
   const weekMtime = state.kind === "ready" ? state.mtime : undefined;
-  const workHours = resolveWorkHours(week?.workHours);
 
   const handleWeekSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
     setDirectionDraft(makeInitialDirectionDraft(nextWeek));
+    setStagedPlan((prev) =>
+      prev
+        ? { ...prev, focusBlocks: (nextWeek.plan?.focusBlocks ?? []).map((b) => ({ ...b })) }
+        : createInitialStagedState(nextWeek),
+    );
     setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
   }, []);
 
@@ -249,54 +282,19 @@ export default function WeeklyStudioApp() {
               />
             </TabsContent>
 
-            <TabsContent value="plan" className="mt-0 min-h-0 flex-1 overflow-y-auto px-6 py-8">
-              <div className="mx-auto max-w-[820px] space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-solid border-white/[0.065] bg-[#171614] px-5 py-3.5 text-[12.5px] text-[#eeece6]/56">
-                  <span>Work window: {formatWorkWindow(workHours.start, workHours.end, workHours.includeWeekend)}</span>
-                  {week.plan?.capacity && (
-                    <span className="tabular-nums">
-                      {week.plan.capacity.meetingHours}h meetings · {week.plan.capacity.focusHours}h focus ·{" "}
-                      {week.plan.capacity.workHours}h total
-                    </span>
-                  )}
-                </div>
-
-                {week.plan ? (
-                  <div className="space-y-4 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-6">
-                    <div className="text-[11px] font-medium tracking-[0.14em] text-[#c9a45c]/80 uppercase">
-                      Priorities ({week.plan.priorities.length})
-                    </div>
-                    {week.plan.priorities.length > 0 ? (
-                      <ul className="m-0 list-disc space-y-2 pl-5 text-[14px] text-[#eeece6]/88">
-                        {week.plan.priorities.map((p, i) => (
-                          <li key={p.id ?? `${p.title}-${i}`}>{p.title}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="m-0 text-sm text-[#eeece6]/52">No priorities set yet.</p>
-                    )}
-                    {week.plan.practice && (
-                      <div className="border-0 border-t border-solid border-white/[0.065] pt-3.5 text-[13.5px]">
-                        <span className="text-[#eeece6]/48">Practice: </span>
-                        <span className="text-[#eeece6]/88">{week.plan.practice}</span>
-                      </div>
-                    )}
-                    {week.plan.letGo && (
-                      <div className="text-[13.5px]">
-                        <span className="text-[#eeece6]/48">Let go: </span>
-                        <span className="text-[#eeece6]/78">{week.plan.letGo}</span>
-                      </div>
-                    )}
-                    <div className="text-[12px] text-[#eeece6]/45 tabular-nums">
-                      Focus blocks scheduled: {week.plan.focusBlocks.length}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-6 text-sm text-[#eeece6]/54">
-                    No plan section recorded for this period yet.
-                  </div>
-                )}
-              </div>
+            <TabsContent value="plan" className="mt-0 min-h-0 flex-1 overflow-hidden">
+              <PlannerView
+                week={week}
+                weekMtime={weekMtime}
+                directionDraft={directionDraft}
+                personalHidden={personalHidden}
+                weekOffset={plannerWeekOffset}
+                onWeekOffsetChange={setPlannerWeekOffset}
+                staged={stagedPlan ?? undefined}
+                onStagedChange={setStagedPlan}
+                onOpenRecap={() => setTab("recap")}
+                onWeekSaved={handleWeekSaved}
+              />
             </TabsContent>
           </>
         )}

@@ -28,18 +28,23 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, args?: Record<string, unknown>) => invokeMock(cmd, args),
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({
+  emit: vi.fn(),
+  listen: vi.fn(async () => () => {}),
+}));
+
 beforeEach(() => {
   invokeMock.mockClear();
   weekResponse = { content: JSON.stringify(weekFixture), mtime: 1 };
   focusResponse = null;
 });
 
-async function renderStudio() {
+async function renderStudio(props?: { initialTab?: "recap" | "plan"; initialWeekOffset?: 0 | 1 }) {
   const el = document.createElement("div");
   document.body.appendChild(el);
   const root = createRoot(el);
   await act(async () => {
-    root.render(<WeeklyStudioApp />);
+    root.render(<WeeklyStudioApp {...props} />);
   });
   await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
   return {
@@ -223,6 +228,38 @@ describe("WeeklyStudioApp", () => {
     try {
       expect(el.textContent).toContain(weekFixture.recap.headline);
       expect(el.querySelector(".recap-year-goals")).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it("opens directly in Plan Next Week when configured and preserves Plan state + live Recap whisper across tab switches", async () => {
+    const { el, unmount } = await renderStudio({ initialTab: "plan", initialWeekOffset: 1 });
+    try {
+      expect(el.querySelector(".planner-week-range")?.textContent).toContain("Nov 23");
+
+      // Click the 1-line whisper to jump back to Recap
+      const whisper = el.querySelector<HTMLButtonElement>(".planner-recap-link")!;
+      await act(async () => void whisper.click());
+
+      // Edit practice in Recap without saving yet
+      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      await act(async () => {
+        setter.call(practice, "Live whisper practice edit");
+        practice.dispatchEvent(new Event("input", { bubbles: true }));
+        practice.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      // Switch back to Plan -> Next Week selection is preserved AND live practice edit appears in whisper
+      const planTab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
+        b.textContent?.includes("Plan"),
+      )!;
+      await act(async () => {
+        planTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      });
+      expect(el.querySelector(".planner-week-range")?.textContent).toContain("Nov 23");
+      expect(el.querySelector(".planner-recap-link")?.textContent).toContain("Live whisper practice edit");
     } finally {
       unmount();
     }

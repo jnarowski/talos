@@ -59,15 +59,22 @@ export async function loadThread(thread: string): Promise<{ messages: AssistantM
 }
 
 /** Connects `useChat` to Claude Code through Talos's Rust commands; there is no server. */
-export function assistantTransport(subject: ThreadSubject, running: number | null): ChatTransport<AssistantMessage> {
+export function assistantTransport(
+  subjectOrGetter: ThreadSubject | (() => ThreadSubject),
+  running: number | null,
+): ChatTransport<AssistantMessage> {
+  const getSubject = typeof subjectOrGetter === "function" ? subjectOrGetter : () => subjectOrGetter;
   return {
     // A reconnected reply is read again from its beginning.
     resumeStreamIsReplay: true,
     async sendMessages({ messages, abortSignal }) {
+      const subject = getSubject();
       const turn = await sendTurn(subject, messageText(messages[messages.length - 1]));
       return streamTurn(subject.threadId, turn, abortSignal);
     },
     reconnectToStream: async (options) =>
-      running === null ? null : streamTurn(subject.threadId, running, (options as { abortSignal?: AbortSignal }).abortSignal),
+      running === null
+        ? null
+        : streamTurn(getSubject().threadId, running, (options as { abortSignal?: AbortSignal }).abortSignal),
   };
 }
