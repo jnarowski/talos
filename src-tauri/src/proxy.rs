@@ -75,14 +75,22 @@ fn env_placeholders(s: &str) -> Vec<String> {
     re.captures_iter(s).map(|c| c[1].to_string()).collect()
 }
 
-/// Extract the lowercase hostname from an http(s) URL, rejecting userinfo (`@`) tricks.
-fn extract_host(url: &str) -> Result<String, String> {
+fn raw_url_authority(url: &str) -> Result<&str, String> {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
         .ok_or_else(|| "only http(s) URLs are allowed".to_string())?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() || authority.contains('@') {
+    if authority.is_empty() {
+        return Err("invalid URL host".into());
+    }
+    Ok(authority)
+}
+
+/// Extract the lowercase hostname from an http(s) URL, rejecting userinfo (`@`) tricks.
+fn extract_host(url: &str) -> Result<String, String> {
+    let authority = raw_url_authority(url)?;
+    if authority.contains('@') {
         return Err("invalid URL host".into());
     }
     let host = if let Some(inner) = authority.strip_prefix('[') {
@@ -94,6 +102,15 @@ fn extract_host(url: &str) -> Result<String, String> {
         return Err("invalid URL host".into());
     }
     Ok(host.to_ascii_lowercase())
+}
+
+/// Reject `env:*` placeholders inside the URL authority/host before any substitution occurs.
+fn check_url_authority_before_substitution(raw_url: &str) -> Result<String, String> {
+    let authority = raw_url_authority(raw_url)?;
+    if !env_placeholders(authority).is_empty() {
+        return Err("env placeholders are not allowed in URL host".into());
+    }
+    extract_host(raw_url)
 }
 
 fn configured_habitherd_host(vars: &HashMap<String, String>) -> Option<String> {
@@ -110,28 +127,50 @@ fn configured_habitherd_host(vars: &HashMap<String, String>) -> Option<String> {
     None
 }
 
-/// Enforce host allowlists for built-in API secrets so a compromised/misconfigured widget
-/// cannot exfiltrate credentials to an unrelated domain.
-fn check_secret_hosts(req: &Request, resolved_url: &str, vars: &HashMap<String, String>) -> Result<(), String> {
-    let host = extract_host(resolved_url)?;
+fn allowed_hosts_for_key(key: &str, vars: &HashMap<String, String>) -> Option<Vec<String>> {
+    match key {
+        "TODOIST_TOKEN" => Some(vec!["api.todoist.com".into()]),
+        "LINEAR_API_KEY" => Some(vec!["api.linear.app".into()]),
+        "HABITHERD_API_KEY" => {
+            let mut hosts = vec!["app.habitherd.com".into()];
+            if let Some(extra) = configured_habitherd_host(vars) {
+                hosts.push(extra);
+            }
+            Some(hosts)
+        }
+        _ => None,
+    }
+}
+
+fn request_env_keys(req: &Request) -> Vec<String> {
     let mut keys = env_placeholders(&req.url);
     for v in req.headers.values() {
         keys.extend(env_placeholders(v));
     }
-    for key in keys {
-        let allowed: Option<Vec<String>> = match key.as_str() {
-            "TODOIST_TOKEN" => Some(vec!["api.todoist.com".into()]),
-            "LINEAR_API_KEY" => Some(vec!["api.linear.app".into()]),
-            "HABITHERD_API_KEY" => {
-                let mut hosts = vec!["app.habitherd.com".into()];
-                if let Some(extra) = configured_habitherd_host(vars) {
-                    hosts.push(extra);
-                }
-                Some(hosts)
-            }
-            _ => None,
-        };
-        if let Some(allowed) = allowed {
+    keys
+}
+
+fn has_builtin_secret(req: &Request, vars: &HashMap<String, String>) -> bool {
+    request_env_keys(req).iter().any(|k| allowed_hosts_for_key(k, vars).is_some())
+}
+
+/// Replace any substituted secret value in an error string so secrets never leak back to widgets.
+fn redact_secrets(message: &str, secrets: &[String]) -> String {
+    let mut out = message.to_string();
+    let mut ordered: Vec<&str> = secrets.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
+    ordered.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    for secret in ordered {
+        out = out.replace(secret, "[REDACTED]");
+    }
+    out
+}
+
+/// Enforce host allowlists for built-in API secrets so a compromised/misconfigured widget
+/// cannot exfiltrate credentials to an unrelated domain.
+fn check_secret_hosts(req: &Request, resolved_url: &str, vars: &HashMap<String, String>) -> Result<(), String> {
+    let host = extract_host(resolved_url)?;
+    for key in request_env_keys(req) {
+        if let Some(allowed) = allowed_hosts_for_key(&key, vars) {
             if !allowed.iter().any(|h| h == &host) {
                 return Err(format!("{key} is not allowed for host {host}"));
             }
@@ -183,6 +222,7 @@ pub struct Response {
 #[derive(Default)]
 struct CacheInner {
     env_mtime: Option<SystemTime>,
+    env_generation: u64,
     entries: HashMap<String, (Instant, Response)>,
 }
 
@@ -196,31 +236,58 @@ impl Cache {
         h.sort();
         format!("{} {} {:?}", r.method, r.url, h)
     }
-    fn sync_env_mtime(&self, env_mtime: Option<SystemTime>) {
+    /// Sync `.env` mtime, clearing entries and bumping `env_generation` on change. Returns current generation.
+    fn sync_env_mtime(&self, env_mtime: Option<SystemTime>) -> u64 {
         let mut c = self.0.lock().unwrap();
         if c.env_mtime != env_mtime {
             c.entries.clear();
             c.env_mtime = env_mtime;
+            c.env_generation += 1;
         }
+        c.env_generation
     }
     fn get(&self, key: &str, ttl: Duration) -> Option<Response> {
         let c = self.0.lock().unwrap();
         c.entries.get(key).filter(|(at, _)| at.elapsed() < ttl).map(|(_, r)| r.clone())
     }
-    fn put(&self, key: String, r: Response) {
+    /// Insert into cache only if `env_generation` has not advanced since the request began.
+    fn put(&self, key: String, r: Response, generation: u64) -> bool {
         let mut c = self.0.lock().unwrap();
+        if c.env_generation != generation {
+            return false;
+        }
         c.entries.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
         c.entries.insert(key, (Instant::now(), r));
+        true
     }
 }
 
 fn perform(req: &Request, vars: &HashMap<String, String>) -> Result<Response, String> {
+    // Validate scheme and reject env:* placeholders in the authority BEFORE any substitution.
+    check_url_authority_before_substitution(&req.url)?;
+    check_secret_hosts(req, &req.url, vars)?;
+
+    let used_secrets: Vec<String> = request_env_keys(req)
+        .into_iter()
+        .filter_map(|k| vars.get(&k).cloned())
+        .collect();
+    let sanitize = |err: String| redact_secrets(&err, &used_secrets);
+
     let url = substitute(&req.url, vars)?;
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("only http(s) URLs are allowed".into());
     }
-    check_secret_hosts(req, &url, vars)?;
-    let mut r = ureq::request(&req.method.to_uppercase(), &url).timeout(Duration::from_secs(15));
+    check_secret_hosts(req, &url, vars).map_err(&sanitize)?;
+
+    // Disable automatic redirects whenever a built-in allowlisted secret is attached so
+    // credentials cannot be forwarded to an unvalidated redirect target.
+    let mut agent_builder = ureq::AgentBuilder::new().timeout(Duration::from_secs(15));
+    if has_builtin_secret(req, vars) {
+        agent_builder = agent_builder.redirects(0);
+    }
+    let agent = agent_builder.build();
+
+    let mut r = agent.request(&req.method.to_uppercase(), &url);
     for (k, v) in &req.headers {
         r = r.set(k, &substitute(v, vars)?);
     }
@@ -230,11 +297,11 @@ fn perform(req: &Request, vars: &HashMap<String, String>) -> Result<Response, St
     };
     let resp = match result {
         Ok(resp) => resp,
-        Err(ureq::Error::Status(_, resp)) => resp, // non-2xx: let the widget see status + body
-        Err(e) => return Err(e.to_string()),
+        Err(ureq::Error::Status(_, resp)) => resp, // non-2xx / 3xx: let the widget see status + body
+        Err(e) => return Err(sanitize(e.to_string())),
     };
     let status = resp.status();
-    let body = resp.into_string().map_err(|e| e.to_string())?;
+    let body = resp.into_string().map_err(|e| sanitize(e.to_string()))?;
     Ok(Response { status, body })
 }
 
@@ -245,7 +312,7 @@ pub async fn http_request(
     request: Request,
 ) -> Result<Response, String> {
     let (env_mtime, vars) = env.load()?;
-    cache.sync_env_mtime(env_mtime);
+    let env_gen = cache.sync_env_mtime(env_mtime);
     let ttl = Duration::from_secs(request.cache_sec.unwrap_or(10));
     let cacheable = request.method.eq_ignore_ascii_case("GET") && !ttl.is_zero();
     let key = Cache::key(&request);
@@ -259,7 +326,10 @@ pub async fn http_request(
         .await
         .map_err(|e| e.to_string())??;
     if cacheable && resp.status < 400 {
-        cache.put(key, resp.clone());
+        if let Ok((latest_mtime, _)) = env.load() {
+            cache.sync_env_mtime(latest_mtime);
+        }
+        cache.put(key, resp.clone(), env_gen);
     }
     Ok(resp)
 }
@@ -332,22 +402,124 @@ mod tests {
         };
         let key = Cache::key(&req);
         assert!(!key.contains("abc123"));
-        c.put(key.clone(), Response { status: 200, body: "x".into() });
+        assert!(c.put(key.clone(), Response { status: 200, body: "x".into() }, 0));
         assert!(c.get(&key, Duration::from_secs(10)).is_some());
         assert!(c.get(&key, Duration::ZERO).is_none());
     }
 
     #[test]
-    fn cache_invalidates_when_env_mtime_changes() {
+    fn cache_invalidates_when_env_mtime_changes_and_rejects_stale_inflight_writes() {
         let c = Cache::default();
         let t1 = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
         let t2 = SystemTime::UNIX_EPOCH + Duration::from_secs(200);
-        c.sync_env_mtime(Some(t1));
-        c.put("k".into(), Response { status: 200, body: "v1".into() });
-        c.sync_env_mtime(Some(t1));
+        let gen1 = c.sync_env_mtime(Some(t1));
+        assert!(c.put("k".into(), Response { status: 200, body: "v1".into() }, gen1));
+        assert_eq!(c.sync_env_mtime(Some(t1)), gen1);
         assert!(c.get("k", Duration::from_secs(10)).is_some());
-        c.sync_env_mtime(Some(t2));
+
+        // .env changes while an older request (captured at gen1) is still in flight.
+        let gen2 = c.sync_env_mtime(Some(t2));
+        assert!(gen2 > gen1);
         assert!(c.get("k", Duration::from_secs(10)).is_none());
+        assert!(!c.put("k".into(), Response { status: 200, body: "stale".into() }, gen1));
+        assert!(c.get("k", Duration::from_secs(10)).is_none());
+
+        // A fresh request at gen2 can populate the cache.
+        assert!(c.put("k".into(), Response { status: 200, body: "v2".into() }, gen2));
+        assert_eq!(c.get("k", Duration::from_secs(10)).unwrap().body, "v2");
+    }
+
+    #[test]
+    fn rejects_env_placeholders_in_url_authority_and_sanitizes_errors() {
+        let secret = "super_secret_token_98765";
+        let vars = HashMap::from([
+            ("TODOIST_TOKEN".into(), secret.into()),
+            ("CUSTOM_KEY".into(), secret.into()),
+        ]);
+
+        // Placeholder in host or userinfo is rejected BEFORE substitution, never leaking the value.
+        for bad_url in [
+            "https://env:TODOIST_TOKEN.evil.com/api",
+            "https://user:env:TODOIST_TOKEN@api.todoist.com/api",
+            "https://env:CUSTOM_KEY@example.com/",
+        ] {
+            let req = Request {
+                method: "GET".into(),
+                url: bad_url.into(),
+                headers: HashMap::new(),
+                body: None,
+                cache_sec: None,
+            };
+            let err = perform(&req, &vars).unwrap_err();
+            assert!(!err.contains(secret), "secret leaked in error: {err}");
+        }
+
+        // Transport errors (e.g. connection refused on unused localhost port) never echo substituted secrets.
+        let unused = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = unused.local_addr().unwrap().port();
+        drop(unused);
+        let req = Request {
+            method: "GET".into(),
+            url: format!("http://127.0.0.1:{port}/path?token=env:CUSTOM_KEY"),
+            headers: HashMap::new(),
+            body: None,
+            cache_sec: None,
+        };
+        let err = perform(&req, &vars).unwrap_err();
+        assert!(!err.contains(secret), "secret leaked in transport error: {err}");
+        assert!(redact_secrets(&format!("failed for {secret}"), &[secret.into()]).contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn built_in_secrets_do_not_follow_redirects() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        let target_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target_port = target_listener.local_addr().unwrap().port();
+        let target_hit = Arc::new(AtomicBool::new(false));
+        let target_hit_bg = target_hit.clone();
+        target_listener.set_nonblocking(true).unwrap();
+
+        let redirect_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let redirect_port = redirect_listener.local_addr().unwrap().port();
+
+        let server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = redirect_listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let resp = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{target_port}/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+            // Check briefly if target received a redirected request.
+            std::thread::sleep(Duration::from_millis(50));
+            if target_listener.accept().is_ok() {
+                target_hit_bg.store(true, Ordering::SeqCst);
+            }
+        });
+
+        let vars = HashMap::from([
+            ("HABITHERD_API_KEY".into(), "secret_hh_key".into()),
+            ("HABITHERD_HOST".into(), "127.0.0.1".into()),
+        ]);
+        let req = Request {
+            method: "GET".into(),
+            url: format!("http://127.0.0.1:{redirect_port}/api/habits"),
+            headers: HashMap::from([("x-api-key".into(), "env:HABITHERD_API_KEY".into())]),
+            body: None,
+            cache_sec: None,
+        };
+        let resp = perform(&req, &vars).unwrap();
+        server.join().unwrap();
+
+        assert_eq!(resp.status, 302);
+        assert!(!target_hit.load(Ordering::SeqCst), "redirect target must not be contacted when built-in secrets are attached");
     }
 
     #[test]

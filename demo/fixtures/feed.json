@@ -184,7 +184,6 @@
       "goalId": "lead-a-project-end-to-end",
       "title": "Lead a project end to end",
       "personal": false,
-      "status": "moving",
       "progress": null,
       "milestones": { "done": 1, "total": 2 },
       "effortByWeek": [

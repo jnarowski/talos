@@ -101,7 +101,7 @@ def effort_by_week(goal_id, quarter, today, items, history_records=None):
 
 
 def deterministic_progress(pf):
-    """Keep only deterministic Linear issue progress; retire AI-estimated 'steps' percentages."""
+    """Compute progress strictly from verified Linear issue counts; retire AI-estimated percentages."""
     basis = pf.get("progressBasis")
     if basis == "linear":
         linear = pf.get("linear") or []
@@ -110,8 +110,6 @@ def deterministic_progress(pf):
             done = sum(i["done"] for i in counted)
             total = sum(i["total"] for i in counted)
             return round(100 * done / total), "linear", pf.get("progressReason")
-        if isinstance(pf.get("progress"), int):
-            return pf["progress"], "linear", pf.get("progressReason")
     return None, None, None
 
 

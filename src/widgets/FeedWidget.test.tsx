@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { feedWidget } from "./FeedWidget";
+import { WidgetFrame } from "./WidgetFrame";
 import feedFixture from "./fixtures/feed.json";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -207,5 +208,92 @@ describe("FeedWidget", () => {
 
     expect(setAttention).toHaveBeenLastCalledWith("warn", expect.stringContaining("Pulse stale"));
     expect(el.querySelector(".feed-stale")?.textContent).toContain("Stale");
+  });
+
+  it("never renders estimated % in ProjectsTable and shows verified issue ratios when present", async () => {
+    // Legacy fixture has project.progress: 25 without verified issues -> must NOT render "%".
+    const legacyPanel = await mount(<Panel data={{ instance: "x", goal, read: [], theme: null }} close={vi.fn()} />);
+    expect(legacyPanel.querySelector(".feed-projects")?.textContent).not.toContain("%");
+
+    // With verified issue counts, renders done/total under Issues header.
+    const verifiedGoal = {
+      ...goal,
+      projects: goal.projects.map((p, i) => (i === 0 ? { ...p, issues: { done: 4, total: 10 } } : p)),
+    };
+    const verifiedPanel = await mount(<Panel data={{ instance: "x", goal: verifiedGoal, read: [], theme: null }} close={vi.fn()} />);
+    const tableText = verifiedPanel.querySelector(".feed-projects")?.textContent ?? "";
+    expect(tableText).toContain("Issues");
+    expect(tableText).toContain("4/10");
+    expect(tableText).not.toContain("%");
+  });
+
+  it("settles without render loops when mounted inside WidgetFrame for fresh, stale, and unavailable feeds", async () => {
+    const mountInFrame = async () => {
+      const el = document.createElement("div");
+      const root = createRoot(el);
+      await act(async () =>
+        root.render(
+          <WidgetFrame
+            def={{ id: "feed-1", type: "feed", title: "Pulse", config: {} }}
+            box={{ x: 0, y: 0, w: 380, h: 420 }}
+            onDrag={vi.fn()}
+            setConfig={vi.fn()}
+            onRename={vi.fn()}
+            onDelete={vi.fn()}
+            pinned={false}
+            onTogglePinned={vi.fn()}
+            spaceScoped={false}
+            onToggleSpace={vi.fn()}
+            onToggleTitle={vi.fn()}
+            profiles={[]}
+            onSetProfileVisible={vi.fn()}
+            onFillColumn={vi.fn()}
+            editing={false}
+          />,
+        ),
+      );
+      await flush();
+      return { el, root };
+    };
+
+    const today = new Date();
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+    // 1. Fresh feed
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockImplementation(async (cmd) =>
+      cmd === "read_config_file" ? { content: JSON.stringify({ ...feedFixture, date: todayIso }), mtime: 1 } : undefined,
+    );
+    const fresh = await mountInFrame();
+    const freshAtt = vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "report_attention");
+    expect(freshAtt.length).toBeLessThanOrEqual(2);
+    expect(freshAtt[freshAtt.length - 1][1]).toEqual(expect.objectContaining({ level: "ok" }));
+    expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "js_log")).toHaveLength(0);
+    act(() => fresh.root.unmount());
+
+    // 2. Stale feed (>24h)
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockImplementation(async (cmd) =>
+      cmd === "read_config_file" ? { content: JSON.stringify({ ...feedFixture, date: "2025-01-10" }), mtime: 1 } : undefined,
+    );
+    const stale = await mountInFrame();
+    const staleAtt = vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "report_attention");
+    expect(staleAtt.length).toBeLessThanOrEqual(3);
+    expect(staleAtt[staleAtt.length - 1][1]).toEqual(expect.objectContaining({ level: "warn", message: expect.stringContaining("Pulse stale") }));
+    expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "js_log")).toHaveLength(0);
+    act(() => stale.root.unmount());
+
+    // 3. Unavailable feed (read error)
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd === "read_config_file") throw new Error("disk error");
+      return undefined;
+    });
+    const failed = await mountInFrame();
+    const failAtt = vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "report_attention");
+    expect(failAtt.length).toBeLessThanOrEqual(3);
+    expect(failAtt[failAtt.length - 1][1]).toEqual(expect.objectContaining({ level: "warn", message: "Pulse unavailable" }));
+    expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "js_log")).toHaveLength(0);
+    act(() => failed.root.unmount());
   });
 });

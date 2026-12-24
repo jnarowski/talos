@@ -197,12 +197,16 @@ function FeedWidget({ config, setConfig, setAttention }: WidgetProps) {
 
   const now = new Date();
   const feedStale = feed ? feedStaleDays(feed, now) : null;
+  const feedDate = feed?.date ?? null;
+  const hasFeed = feed != null;
+  const setAttentionRef = useRef(setAttention);
+  setAttentionRef.current = setAttention;
 
   useEffect(() => {
-    if (error && !feed) setAttention("warn", "Pulse unavailable");
-    else if (feed && feedStale != null) setAttention("warn", `Pulse stale (${shortDate(feed.date)})`);
-    else setAttention("ok");
-  }, [error, feed, feedStale, setAttention]);
+    if (error && !hasFeed) setAttentionRef.current("warn", "Pulse unavailable");
+    else if (feedDate && feedStale != null) setAttentionRef.current("warn", `Pulse stale (${shortDate(feedDate)})`);
+    else setAttentionRef.current("ok");
+  }, [error, hasFeed, feedDate, feedStale]);
 
   if (error && !feed) return <div className="px-(--pad) text-sm text-muted-foreground">⚠︎ {error}</div>;
   if (!feed && loading) return <div className="px-(--pad) text-sm text-muted-foreground">Loading…</div>;
@@ -357,10 +361,11 @@ function ActivityRow({ item, project, isUnread, onOpen, onRead }: { item: FeedAc
   );
 }
 
-// The Projects table: one aligned row per project (name, Linear due date, status and last update, issues/%). An
+// The Projects table: one aligned row per project (name, Linear due date, status and last update, optional verified issues). An
 // umbrella over several Linear projects collapses to one row with a rolled-up status, and expands to its Linear
 // projects. A Linear project with no update in STALE_DAYS (or none ever) and a passed due date show in amber.
-const COLS = "grid grid-cols-[minmax(0,1fr)_96px_96px_42px] items-center gap-x-3";
+const COLS_3 = "grid grid-cols-[minmax(0,1fr)_96px_96px] items-center gap-x-3";
+const COLS_4 = "grid grid-cols-[minmax(0,1fr)_96px_96px_48px] items-center gap-x-3";
 
 /** A Linear project's flags: quiet (no recent update) and overdue (due date passed, not done). */
 function flags(l: FeedLinear, now: Date) {
@@ -411,21 +416,22 @@ function ProjectsTable({ projects, now, onOpen, label }: { projects: FeedProject
     );
   };
 
-  const hasIssues = projects.some((p) => p.issues != null);
+  const hasIssues = projects.some((p) => p.issues != null && p.issues.total > 0);
+  const cols = hasIssues ? COLS_4 : COLS_3;
   return (
     <div className="feed-projects mt-4 text-[13px] text-muted-foreground">
-      <div className={cn(COLS, "pb-1.5")}>
+      <div className={cn(cols, "pb-1.5")}>
         <span className={label}>Projects</span>
         <span className={label}>Due</span>
         <span className={label}>Status</span>
-        <span className={cn(label, "text-right")}>{hasIssues ? "Issues" : "%"}</span>
+        {hasIssues && <span className={cn(label, "text-right")}>Issues</span>}
       </div>
       <div className="divide-y divide-white/[0.07] border-0 border-t border-solid border-white/[0.07]">
         {projectRows(projects, now).map(({ p, umbrella, flagged }) => {
           const isOpen = open.has(p.projectId);
           return (
             <div key={p.projectId} className="feed-project py-1.5">
-              <div className={COLS}>
+              <div className={cols}>
                 {/* Every row keeps the chevron's slot so names line up. */}
                 <span className="flex min-w-0 items-center gap-1">
                   {umbrella ? (
@@ -447,14 +453,16 @@ function ProjectsTable({ projects, now, onOpen, label }: { projects: FeedProject
                     <Status l={p.linear[0]} now={now} />
                   ) : null}
                 </span>
-                <span className="text-right tabular-nums">
-                  {p.issues ? `${p.issues.done}/${p.issues.total}` : p.progress != null ? `${p.progress}%` : ""}
-                </span>
+                {hasIssues && (
+                  <span className="text-right tabular-nums">
+                    {p.issues && p.issues.total > 0 ? `${p.issues.done}/${p.issues.total}` : ""}
+                  </span>
+                )}
               </div>
               {umbrella && isOpen && (
                 <div className="mt-1">
                   {p.linear.map((l) => (
-                    <div key={l.name} className={cn(COLS, "feed-linear py-1 pl-5")}>
+                    <div key={l.name} className={cn(cols, "feed-linear py-1 pl-5")}>
                       {name(l.name, l.url, true)}
                       <span className="tabular-nums">
                         <Due l={l} now={now} />
@@ -462,7 +470,7 @@ function ProjectsTable({ projects, now, onOpen, label }: { projects: FeedProject
                       <span className="min-w-0 tabular-nums">
                         <Status l={l} now={now} />
                       </span>
-                      <span />
+                      {hasIssues && <span />}
                     </div>
                   ))}
                 </div>

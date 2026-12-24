@@ -22,9 +22,9 @@ FOCUS = {
 }
 
 
-def facts_for(status_a="moving", status_b="slow", progress=(None, None), basis=(None, None)):
-    def pf(status, prog, b):
-        return {"status": status, "stallReason": None, "summary": "s", "steer": None, "linear": [], "lastUpdate": None,
+def facts_for(status_a="moving", status_b="slow", progress=(None, None), basis=(None, None), linear=(None, None)):
+    def pf(status, prog, b, lin):
+        return {"status": status, "stallReason": None, "summary": "s", "steer": None, "linear": lin or [], "lastUpdate": None,
                 "progress": prog, "progressBasis": b, "progressReason": None, "owner": None, "url": None, "evidence": []}
     return {
         "date": "2026-11-20",
@@ -41,7 +41,11 @@ def facts_for(status_a="moving", status_b="slow", progress=(None, None), basis=(
             {"text": "late", "due": "2026-11-19", "overdue": True, "url": None},
             {"text": "soon", "due": "2026-11-22", "overdue": False, "url": None},
         ]}},
-        "projects": {"a": pf(status_a, progress[0], basis[0]), "b": pf(status_b, progress[1], basis[1]), "me": pf("moving", 50, "steps")},
+        "projects": {
+            "a": pf(status_a, progress[0], basis[0], linear[0]),
+            "b": pf(status_b, progress[1], basis[1], linear[1]),
+            "me": pf("moving", 50, "steps", []),
+        },
     }
 
 
@@ -50,7 +54,9 @@ NOW = datetime(2026, 11, 20, 6, 40, tzinfo=ZoneInfo("UTC"))
 
 class BuildTest(unittest.TestCase):
     def test_rollups(self):
-        pulse, problems = pj.build(FOCUS, facts_for(progress=(20, 40), basis=("linear", "linear")), NOW)
+        lin_a = [{"slug": "lin-a", "issues": {"done": 2, "total": 10}}]
+        lin_b = [{"slug": "lin-b", "issues": {"done": 4, "total": 10}}]
+        pulse, problems = pj.build(FOCUS, facts_for(basis=("linear", "linear"), linear=(lin_a, lin_b)), NOW)
         self.assertEqual(problems, [])
         self.assertEqual(pulse["quarterElapsed"], 54)
         quality, me = pulse["goals"]
@@ -69,25 +75,74 @@ class BuildTest(unittest.TestCase):
             self.assertIsNone(p["progress"])
             self.assertIsNone(p["progressBasis"])
 
-    def test_effort_by_week_counts_deduped_quarter_activity(self):
-        facts = facts_for()
-        facts["projects"]["a"]["evidence"] = [
-            {"date": "2026-11-18", "source": "todoist", "text": "shipped", "url": "https://app.todoist.com/app/task/1"},
-            {"date": "2026-11-19", "source": "vault", "text": "note", "url": "obsidian://open?vault=v&file=n"},
-        ]
-        history = [
-            {"kind": "evidence", "id": "hist-1", "date": "2026-10-08", "goalId": "quality", "projectId": "a", "source": "linear", "text": "kickoff", "url": None},
-            {"kind": "evidence", "id": "old-1", "date": "2026-09-20", "goalId": "quality", "projectId": "a", "source": "linear", "text": "before quarter", "url": None},
-        ]
-        pulse, problems = pj.build(FOCUS, facts, NOW, history_records=history)
+    def test_linear_basis_without_verified_issue_counts_is_rejected(self):
+        # Raw AI-provided percentage (89%) with empty Linear projects or zero-total issues must NOT pass through.
+        zero_issues = [{"slug": "lin-b", "issues": {"done": 0, "total": 0}}]
+        pulse, problems = pj.build(FOCUS, facts_for(progress=(89, 75), basis=("linear", "linear"), linear=([], zero_issues)), NOW)
         self.assertEqual(problems, [])
-        effort = pulse["goals"][0]["effortByWeek"]
-        self.assertEqual(effort[0]["week"], "2026-09-28")
-        self.assertEqual(effort[-1]["week"], "2026-11-16")
-        by_week = {w["week"]: w["count"] for w in effort}
-        self.assertEqual(by_week["2026-10-05"], 1)
-        self.assertEqual(by_week["2026-11-16"], 2)
-        self.assertEqual(by_week["2026-10-12"], 0)
+        quality = pulse["goals"][0]
+        self.assertIsNone(quality["progress"])
+        for p in quality["projects"]:
+            self.assertIsNone(p["progress"])
+            self.assertIsNone(p["progressBasis"])
+
+    def test_effort_by_week_counts_distinct_obsidian_mentions_and_persists_across_runs(self):
+        import pulse_history as ph
+
+        focus = {
+            "quarter": {"start_date": "2026-10-01", "end_date": "2026-12-31"},
+            "goals": [
+                {"id": "goal-a", "success": [{"done": False}], "projects": [project("pa")]},
+                {"id": "goal-b", "success": [{"done": False}], "projects": [project("pb")]},
+            ],
+        }
+        shared_meeting = {"date": "2026-10-08", "source": "granola", "text": "Aligned both goals", "url": "https://docs.example.com/m1"}
+        obs_1 = {"date": "2026-10-09", "source": "vault", "text": "Mentioned in daily note", "url": "obsidian://open?vault=Notes&file=Daily%2F2026-10-09"}
+        obs_2 = {"date": "2026-10-09", "source": "vault", "text": "Mentioned in design doc", "url": "obsidian://open?vault=Notes&file=Projects%2FDesign"}
+
+        def pf(ev):
+            return {"status": "moving", "stallReason": None, "summary": "s", "linear": [], "lastUpdate": None, "owner": None, "url": None, "evidence": ev}
+
+        run1_facts = {
+            "date": "2026-10-10",
+            "sourceIssues": [],
+            "attention": [],
+            "goals": {
+                "goal-a": {"verdict": "Moving.", "todoist": [{"date": "2026-10-07", "text": "Closed goal task", "url": "https://app.todoist.com/app/task/1"}], "tasks": []},
+                "goal-b": {"verdict": "Moving.", "todoist": [], "tasks": []},
+            },
+            "projects": {"pa": pf([shared_meeting, obs_1, obs_2]), "pb": pf([shared_meeting])},
+        }
+        run2_facts = {
+            "date": "2026-11-05",  # 26 days later: all Oct 7-9 items have left the 14-day rolling window
+            "sourceIssues": [],
+            "attention": [],
+            "goals": {
+                "goal-a": {"verdict": "Quiet.", "todoist": [], "tasks": []},
+                "goal-b": {"verdict": "Quiet.", "todoist": [], "tasks": []},
+            },
+            "projects": {"pa": pf([]), "pb": pf([])},
+        }
+
+        with tempfile.TemporaryDirectory() as d:
+            history_path = Path(d) / "history.jsonl"
+            backups_dir = Path(d) / "backups"
+            p1, probs1 = pj.build(focus, run1_facts, datetime(2026, 10, 10, 8, 0, tzinfo=ZoneInfo("UTC")))
+            self.assertEqual(probs1, [])
+            added, err = ph.write(p1, history_path, backups_dir, now=datetime(2026, 10, 10, 8, 0, tzinfo=ZoneInfo("UTC")))
+            self.assertIsNone(err)
+            # goal-a: 1 todoist + 1 meeting + 2 distinct obsidian notes = 4; goal-b: 1 shared meeting = 1 -> 5 total
+            self.assertEqual(added, 5)
+
+            history_records = list(ph.read(history_path))
+            p2, probs2 = pj.build(focus, run2_facts, datetime(2026, 11, 5, 8, 0, tzinfo=ZoneInfo("UTC")), history_records=history_records)
+            self.assertEqual(probs2, [])
+            effort_a = {w["week"]: w["count"] for w in p2["goals"][0]["effortByWeek"]}
+            effort_b = {w["week"]: w["count"] for w in p2["goals"][1]["effortByWeek"]}
+            # All 4 goal-a actions (including goal-level Todoist + both distinct Obsidian notes) survive past rolling window.
+            self.assertEqual(effort_a["2026-10-05"], 4)
+            # Shared meeting survives for goal-b too.
+            self.assertEqual(effort_b["2026-10-05"], 1)
 
     def test_personal_goal_is_unscored(self):
         pulse, _ = pj.build(FOCUS, facts_for(), NOW)
@@ -160,7 +215,9 @@ class TrendTest(unittest.TestCase):
         self.assertEqual(trends["b"], {"direction": "down", "change": "slow → stalled", "since": "2026-11-13"})
 
     def test_progress_change_when_status_holds(self):
-        trends, _ = self.trends(facts_for("slow", "slow", (50, 25), ("linear", "linear")), last_week())
+        lin_a = [{"slug": "lin-a", "issues": {"done": 5, "total": 10}}]
+        lin_b = [{"slug": "lin-b", "issues": {"done": 1, "total": 4}}]
+        trends, _ = self.trends(facts_for("slow", "slow", basis=("linear", "linear"), linear=(lin_a, lin_b)), last_week())
         self.assertEqual(trends["a"]["direction"], "up")
         self.assertEqual(trends["a"]["change"], "progress 20 → 50")
         self.assertEqual(trends["b"]["change"], "progress 40 → 25")

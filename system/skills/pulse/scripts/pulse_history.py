@@ -26,6 +26,7 @@ import shutil
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 HISTORY = Path(__file__).resolve().parents[4] / "plan/history.jsonl"  # repo root, from system/skills/pulse/scripts/ or .claude/skills/pulse/scripts/
@@ -39,14 +40,21 @@ THREAD = re.compile(r"[?&]thread_ts=([\d.]+)")
 
 def source_key(e):
     """Where an item came from. A Slack item is its conversation: channel plus thread (a reply resolves to the thread's
-    first message), whatever the link's query string or the day it was dated. Any other link drops its query string
-    and keeps the date, since a Linear project page can carry different events on different days."""
+    first message), whatever the link's query string or the day it was dated. An Obsidian link keeps its canonical
+    vault and file query parameters so distinct notes on the same date stay distinct. Any other link drops its query
+    string and keeps the date, since a Linear project page can carry different events on different days."""
     url = e.get("url")
     if not url:
         return f"{e['source']}\n{e['date']}\n{e['text']}"
     if (m := SLACK.search(url)):
         thread = THREAD.search(url)
         return f"slack\n{m.group(1)}\n{thread.group(1) if thread else m.group(2)[:-6] + '.' + m.group(2)[-6:]}"
+    if url.lower().startswith("obsidian://"):
+        qs = parse_qs(urlsplit(url).query, keep_blank_values=False)
+        vault = (qs.get("vault") or [""])[0]
+        file_ = (qs.get("file") or qs.get("path") or [""])[0]
+        if vault or file_:
+            return f"{e['source']}\nobsidian\n{vault}\n{file_}\n{e['date']}"
     return f"{e['source']}\n{url.split('?')[0]}\n{e['date']}"
 
 
@@ -72,6 +80,13 @@ def records(pulse):
     yield {"kind": "run", "date": day, "sourceIssues": pulse.get("sourceIssues", [])}
     for g in pulse["goals"]:
         yield {"kind": "goal", "date": day, "goalId": g["goalId"], "status": g["status"], "progress": g["progress"]}
+        for t in g.get("todoist") or []:
+            item = {"date": t["date"], "source": "todoist", "text": t["text"], "url": t.get("url")}
+            yield {
+                "kind": "evidence", "id": evidence_id(item), "date": t["date"], "goalId": g["goalId"], "projectId": None,
+                "source": "todoist", "title": t.get("title"), "who": None, "health": None,
+                "theme": False, "text": t["text"], "url": t.get("url"),
+            }
         for p in g["projects"]:
             yield {
                 "kind": "project", "date": day, "goalId": g["goalId"], "projectId": p["projectId"],
@@ -111,11 +126,18 @@ def write(pulse, path=HISTORY, backups=BACKUPS, now=None, tz="UTC"):
     kept, seen = [], set()
     for r in read(path):
         if r["kind"] == "evidence":
-            seen.add(r["id"])
+            seen.add((r.get("goalId"), r["id"]))
         elif r["date"] == day:
             continue  # a rerun replaces the day's status lines
         kept.append(r)
-    added = [r for r in records(pulse) if r["kind"] != "evidence" or (r["id"] not in seen and not seen.add(r["id"]))]
+    added = []
+    for r in records(pulse):
+        if r["kind"] == "evidence":
+            key = (r.get("goalId"), r["id"])
+            if key in seen:
+                continue
+            seen.add(key)
+        added.append(r)
     lines = kept + added
     if sum(r["kind"] == "evidence" for r in lines) < old_evidence:
         return 0, f"history.jsonl: refusing a write that would drop evidence ({old_evidence} lines before)"

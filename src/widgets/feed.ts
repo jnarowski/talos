@@ -208,38 +208,35 @@ export function goalMilestones(goal: FeedGoal): MilestoneCounts | null {
 export type GoalHealthBadge = { tone: "ok" | "warn" | "alert" | "muted"; label: string };
 
 /**
- * Owner-set health label for a work goal: Linear's own offTrack/atRisk/onTrack status,
- * or "Quiet Nd" when updates/activity have gone stale beyond STALE_DAYS.
+ * Owner-set health label for a work goal: derived strictly from explicit owner health updates
+ * (offTrack / atRisk / onTrack) and dated evidence staleness (Quiet Nd beyond STALE_DAYS).
+ * Never infers health from AI-assigned status values; returns null when neither exists.
  */
 export function goalHealth(goal: FeedGoal, now: Date): GoalHealthBadge | null {
   if (goal.personal) return null;
 
   const healths: FeedHealth[] = [];
-  const updateDates: string[] = [];
+  const datedEvidence: string[] = [];
   for (const p of goal.projects) {
     if (p.linear.length > 0) {
       for (const l of p.linear) {
         if (l.state === "Completed" || l.state === "Canceled") continue;
         if (l.health !== "none") healths.push(l.health);
-        if (l.lastUpdate) updateDates.push(l.lastUpdate);
+        if (l.lastUpdate) datedEvidence.push(l.lastUpdate);
       }
     } else {
       if (p.health !== "none") healths.push(p.health);
-      if (p.lastUpdate) updateDates.push(p.lastUpdate);
+      if (p.lastUpdate) datedEvidence.push(p.lastUpdate);
     }
   }
-  const activityDates = [...updateDates, ...goal.activity.map((a) => a.date)];
-  const newestDate = activityDates.length ? activityDates.reduce((a, b) => (b > a ? b : a)) : null;
+  for (const a of goal.activity) datedEvidence.push(a.date);
+  const newestDate = datedEvidence.length ? datedEvidence.reduce((a, b) => (b > a ? b : a)) : null;
   const quietDays = newestDate ? daysAgo(newestDate, now) : null;
 
   if (healths.includes("offTrack")) return { tone: "alert", label: "Off track" };
   if (healths.includes("atRisk")) return { tone: "warn", label: "At risk" };
   if (quietDays != null && quietDays > STALE_DAYS) return { tone: "warn", label: `Quiet ${quietDays}d` };
-  if (goal.status === "quiet") return quietDays != null && quietDays > 0 ? { tone: "warn", label: `Quiet ${quietDays}d` } : { tone: "muted", label: "Quiet" };
-  if (goal.status === "stalled") return { tone: "warn", label: quietDays != null && quietDays > 0 ? `Quiet ${quietDays}d` : "At risk" };
   if (healths.includes("onTrack")) return { tone: "ok", label: "On track" };
-  if (goal.status === "slow") return { tone: "warn", label: "At risk" };
-  if (goal.status === "moving") return { tone: "ok", label: "On track" };
   return null;
 }
 

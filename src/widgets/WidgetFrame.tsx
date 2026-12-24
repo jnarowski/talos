@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
 import { type Box, dragBox } from "../layout/grid";
 import { NOTE_COLORS } from "./NoteWidget";
@@ -44,6 +44,11 @@ type Props = {
 export function WidgetFrame({ def, box, onDrag, setConfig, onRename, onDelete, pinned, onTogglePinned, spaceScoped, onToggleSpace, onToggleTitle, profiles, onSetProfileVisible, onFillColumn, editing, pulse }: Props) {
   const drag = useRef<{ mode: "move" | "resize"; px: number; py: number; start: Box } | null>(null);
   const [attention, setAttention] = useState<{ level: Attention; message?: string }>({ level: "ok" });
+  const reportAttention = useCallback(
+    (level: Attention, message?: string) =>
+      setAttention((prev) => (prev.level === level && prev.message === message ? prev : { level, message })),
+    [],
+  );
   const [editingTitle, setEditingTitle] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Report attention to the menu bar (aggregated across all widgets and monitors). Deleting a
@@ -234,7 +239,7 @@ export function WidgetFrame({ def, box, onDrag, setConfig, onRename, onDelete, p
           <mod.component
             config={def.config}
             setConfig={setConfig}
-            setAttention={(level, message) => setAttention({ level, message })}
+            setAttention={reportAttention}
             setTitle={onRename}
           />
           </WidgetErrorBoundary>

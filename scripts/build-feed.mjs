@@ -32,6 +32,14 @@ const sourceKey = (e) => {
     const thread = e.url.match(/[?&]thread_ts=([\d.]+)/);
     return `slack\n${slack[1]}\n${thread ? thread[1] : `${slack[2].slice(0, -6)}.${slack[2].slice(-6)}`}`;
   }
+  if (e.url.toLowerCase().startsWith("obsidian://")) {
+    try {
+      const u = new URL(e.url);
+      const vault = u.searchParams.get("vault") ?? "";
+      const file = u.searchParams.get("file") ?? u.searchParams.get("path") ?? "";
+      if (vault || file) return `${e.source}\nobsidian\n${vault}\n${file}\n${e.date}`;
+    } catch {}
+  }
   return `${e.source}\n${e.url.split("?")[0]}\n${e.date}`;
 };
 const idOf = (e) => createHash("sha1").update(sourceKey(e)).digest("hex").slice(0, 12);
@@ -116,12 +124,14 @@ const goals = focus.goals.map((g) => {
   const projects = g.projects.map((p) => {
     const pp = pg?.projects.find((x) => x.projectId === p.id);
     const linear = (pp?.linear ?? []).map((l) => ({ name: l.name, url: l.url ?? null, health: l.health ?? "none", lastUpdate: l.lastUpdate ?? null, targetDate: l.targetDate ?? null, state: l.state ?? null }));
-    const proj = { projectId: p.id, label: p.label, url: pp?.url ?? null, ...health(pp ?? {}), progress: pp?.progress ?? null, linear };
+    const issues = aggregateIssues(pp);
+    // Suppress legacy AI-estimated `steps` percentages and unverified raw numbers at the feed boundary.
+    const verifiedProgress = pp?.progressBasis === "linear" && issues && issues.total > 0 ? Math.round((100 * issues.done) / issues.total) : null;
+    const proj = { projectId: p.id, label: p.label, url: pp?.url ?? null, ...health(pp ?? {}), progress: verifiedProgress, linear };
     if (pp && "steer" in pp) proj.steer = pp.steer ?? null;
     const owner = pp?.owner ?? p.owner ?? null;
     if (owner !== null || (pp && "owner" in pp)) proj.owner = owner;
     if (pp && "targetDateDrift" in pp) proj.targetDateDrift = pp.targetDateDrift ?? null;
-    const issues = aggregateIssues(pp);
     if (issues !== null) proj.issues = issues;
     return proj;
   });
@@ -147,7 +157,11 @@ const goals = focus.goals.map((g) => {
     ...(pg?.todoist ?? []).map((t) => ({ date: t.date, source: "todoist", text: t.text, url: t.url ?? null })),
   ];
   const effortByWeek = pg?.effortByWeek ?? (historyFile ? computeEffortByWeek(g.id, focus.quarter, pulse.date, todayEffortItems, historyEvidence) : undefined);
-  const goalObj = { goalId: g.id, title: g.title, personal, progress: personal ? null : (pg?.progress ?? null), summary, projects, activity };
+  const verifiedGoalProgress = projects.map((p) => p.progress).filter((n) => n !== null);
+  const goalProgress = personal || g.id === "other-projects" || !verifiedGoalProgress.length
+    ? null
+    : Math.round(verifiedGoalProgress.reduce((a, b) => a + b, 0) / verifiedGoalProgress.length);
+  const goalObj = { goalId: g.id, title: g.title, personal, progress: goalProgress, summary, projects, activity };
   if (pg && "status" in pg) goalObj.status = pg.status ?? null;
   if (milestones !== null) goalObj.milestones = milestones;
   if (pg?.successMet !== undefined) goalObj.successMet = pg.successMet;

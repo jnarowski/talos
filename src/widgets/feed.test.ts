@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import feedFixture from "./fixtures/feed.json";
-import { byProject, byWeek, shortDate, weekLabel, weekOf, headline, markRead, parseFeed, readSet, staleDays, unread, unreadCount } from "./feed";
+import { byProject, byWeek, goalHealth, shortDate, weekLabel, weekOf, headline, markRead, parseFeed, readSet, staleDays, unread, unreadCount, type FeedGoal } from "./feed";
 
 const feed = parseFeed(JSON.stringify(feedFixture))!;
 const now = new Date("2026-11-24T12:00:00");
@@ -104,5 +104,53 @@ describe("staleDays", () => {
     expect(staleDays({ ...p, lastUpdate: "2026-11-03" }, now)).toBe(21);
     expect(staleDays({ ...p, lastUpdate: "2026-11-10" }, now)).toBeNull();
     expect(staleDays({ ...p, lastUpdate: null }, now)).toBeNull();
+  });
+});
+
+describe("goalHealth", () => {
+  const baseGoal = (overrides: Partial<FeedGoal> = {}): FeedGoal => ({
+    goalId: "g1",
+    title: "Goal",
+    personal: false,
+    progress: null,
+    summary: "",
+    projects: [{ projectId: "p1", label: "P1", url: null, health: "none", lastUpdate: null, progress: null, linear: [] }],
+    activity: [{ id: "a1", date: "2026-11-22", type: "meeting", projectId: "p1", title: null, who: null, health: null, theme: false, text: "Talked", url: null }],
+    ...overrides,
+  });
+
+  it("never infers health from AI-assigned status when no explicit owner health exists", () => {
+    for (const status of ["moving", "slow", "stalled", "quiet", "paused"] as const) {
+      expect(goalHealth(baseGoal({ status }), now)).toBeNull();
+    }
+  });
+
+  it("uses explicit owner health updates and calculates Quiet Nd strictly from dated evidence", () => {
+    expect(
+      goalHealth(
+        baseGoal({ projects: [{ projectId: "p1", label: "P1", url: null, health: "onTrack", lastUpdate: "2026-11-23", progress: null, linear: [] }] }),
+        now,
+      ),
+    ).toEqual({ tone: "ok", label: "On track" });
+
+    expect(
+      goalHealth(
+        baseGoal({ projects: [{ projectId: "p1", label: "P1", url: null, health: "atRisk", lastUpdate: "2026-11-23", progress: null, linear: [] }] }),
+        now,
+      ),
+    ).toEqual({ tone: "warn", label: "At risk" });
+
+    expect(
+      goalHealth(
+        baseGoal({
+          status: "moving",
+          activity: [{ id: "old", date: "2026-11-01", type: "meeting", projectId: "p1", title: null, who: null, health: null, theme: false, text: "Old", url: null }],
+        }),
+        now,
+      ),
+    ).toEqual({ tone: "warn", label: "Quiet 23d" });
+
+    // No owner health and no dated evidence -> omits unsupported health claims.
+    expect(goalHealth(baseGoal({ status: "stalled", activity: [] }), now)).toBeNull();
   });
 });

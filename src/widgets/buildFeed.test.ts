@@ -180,4 +180,147 @@ describe("scripts/build-feed.mjs", () => {
     expect(alpha.projects[0].issues).toEqual({ done: 4, total: 10 });
     expect(beta.projects[0].owner).toBe("Jordan");
   });
+
+  it("suppresses legacy steps/unverified percentages and keeps distinct Obsidian notes separate", () => {
+    const dir = mkdtempSync(join(tmpdir(), "talos-build-feed-obs-"));
+    dirs.push(dir);
+    const focusPath = join(dir, "quarterly-focus.json");
+    const pulsePath = join(dir, "pulse.json");
+    const outPath = join(dir, "feed.json");
+    const historyPath = join(dir, "history.jsonl");
+
+    const focus = {
+      version: 1,
+      generated_at: "2026-11-20T08:00:00Z",
+      source: "plan/quarter.md",
+      theme: { title: "One Thing Well", note: "year.md" },
+      quarter: { name: "Q4 2026", start_date: "2026-10-01", end_date: "2026-12-31" },
+      goals: [
+        {
+          id: "work-goal",
+          title: "Work Goal",
+          personal: false,
+          projects: [
+            { id: "legacy-steps", label: "Legacy Steps", target: null, owner: "Sam", linear: [], linear_links: [], slack: [], docs: [], slite: [], success: "Done" },
+            { id: "fake-linear", label: "Fake Linear", target: null, owner: "Alex", linear: [], linear_links: [], slack: [], docs: [], slite: [], success: "Done" },
+          ],
+          success: [{ text: "M1", done: false }],
+        },
+        {
+          id: "personal-goal",
+          title: "Personal Goal",
+          personal: true,
+          projects: [
+            { id: "journal-proj", label: "Journal", target: null, owner: null, linear: [], linear_links: [], slack: [], docs: [], slite: [], success: null },
+          ],
+          success: [],
+        },
+      ],
+    };
+
+    const pulse = {
+      version: 1,
+      date: "2026-11-20",
+      generatedAt: "2026-11-20T09:00:00Z",
+      quarterElapsed: 55,
+      sourceIssues: [],
+      attention: [],
+      attentionOverflow: 0,
+      goals: [
+        {
+          goalId: "work-goal",
+          personal: false,
+          verdict: "Steady.",
+          status: "moving",
+          progress: 57, // legacy estimated average must be stripped
+          successMet: { done: 0, total: 1 },
+          counts: { moving: 2, slow: 0, stalled: 0, quiet: 0 },
+          todoist: [],
+          projects: [
+            {
+              projectId: "legacy-steps",
+              status: "moving",
+              stallReason: null,
+              summary: "Legacy.",
+              steer: null,
+              linear: [],
+              lastUpdate: null,
+              progress: 25,
+              progressBasis: "steps",
+              progressReason: "AI guess",
+              owner: null,
+              url: null,
+              evidence: [],
+            },
+            {
+              projectId: "fake-linear",
+              status: "moving",
+              stallReason: null,
+              summary: "Unverified linear.",
+              steer: null,
+              linear: [],
+              lastUpdate: null,
+              progress: 89,
+              progressBasis: "linear",
+              progressReason: "no issues",
+              owner: null,
+              url: null,
+              evidence: [],
+            },
+          ],
+        },
+        {
+          goalId: "personal-goal",
+          personal: true,
+          verdict: null,
+          status: null,
+          progress: null,
+          successMet: null,
+          counts: null,
+          todoist: [],
+          projects: [
+            {
+              projectId: "journal-proj",
+              status: null,
+              stallReason: null,
+              summary: "Two notes.",
+              steer: null,
+              linear: [],
+              lastUpdate: null,
+              progress: null,
+              progressBasis: null,
+              progressReason: null,
+              owner: null,
+              url: null,
+              evidence: [
+                { date: "2026-11-19", source: "vault", text: "First note", url: "obsidian://open?vault=Notes&file=Daily%2F2026-11-19" },
+                { date: "2026-11-19", source: "vault", text: "Second note", url: "obsidian://open?vault=Notes&file=Projects%2FPlan" },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    writeFileSync(focusPath, JSON.stringify(focus));
+    writeFileSync(pulsePath, JSON.stringify(pulse));
+    writeFileSync(historyPath, "");
+
+    const run = spawnSync(process.execPath, ["scripts/build-feed.mjs", "--pulse", pulsePath, "--focus", focusPath, "--out", outPath, "--history", historyPath], {
+      encoding: "utf8",
+    });
+    expect(run.status, run.stderr + run.stdout).toBe(0);
+
+    const feed = JSON.parse(readFileSync(outPath, "utf8"));
+    const [work, personal] = feed.goals;
+    expect(work.progress).toBeNull();
+    expect(work.projects[0].progress).toBeNull();
+    expect(work.projects[1].progress).toBeNull();
+
+    // Two distinct Obsidian notes on the same date produce 2 distinct activity items and count as 2 actions.
+    expect(personal.activity).toHaveLength(2);
+    expect(personal.activity[0].id).not.toBe(personal.activity[1].id);
+    const nov16Week = personal.effortByWeek?.find((w: { week: string }) => w.week === "2026-11-16");
+    expect(nov16Week?.count).toBe(2);
+  });
 });
