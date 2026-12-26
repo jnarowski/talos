@@ -93,9 +93,11 @@ class ParseTest(unittest.TestCase):
     def test_theme_comes_from_year_md(self):
         data, _ = q.parse(VALID, YEAR)
         self.assertEqual(data["theme"], {"title": "Build in the Open", "note": "year.md", "summary": "Shipping small things often.\n\nTalking to users every week."})
+        self.assertEqual(data["yearGoals"], [{"id": "ship-the-beta", "title": "Ship the beta", "success": "200 weekly active users.", "done": False}])
 
     def test_theme_without_feels_like_section(self):
         self.assertEqual(q.parse_year("Theme: Calm\n"), ("Calm", None))
+        self.assertEqual(q.parse_year_goals("Theme: Calm\n"), [])
 
     def test_year_without_theme(self):
         with self.assertRaises(ValueError):

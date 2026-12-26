@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useSource } from "./useSource";
+import { FreshnessContext, useSource } from "./useSource";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -80,6 +80,68 @@ describe("useSource", () => {
     setVisible(true);
     await flush();
     expect(fetcher).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
+  });
+
+  it("ignores stale responses when key changes mid-flight", async () => {
+    let resolveA!: (v: number) => void;
+    let resolveB!: (v: number) => void;
+    const seen: (number | null)[] = [];
+    function W({ sourceKey }: { sourceKey: string }) {
+      const s = useSource(
+        () => new Promise<number>((r) => (sourceKey === "a" ? (resolveA = r) : (resolveB = r))),
+        { intervalSec: 60, key: sourceKey },
+      );
+      seen.push(s.data);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(<W sourceKey="a" />));
+    await flush();
+    act(() => root.render(<W sourceKey="b" />));
+    await flush();
+    await act(async () => {
+      resolveB(2);
+      await Promise.resolve();
+    });
+    expect(seen[seen.length - 1]).toBe(2);
+    await act(async () => {
+      resolveA(1);
+      await Promise.resolve();
+    });
+    expect(seen[seen.length - 1]).toBe(2);
+    act(() => root.unmount());
+  });
+
+  it("does not update state after unmount", async () => {
+    let resolveFetch!: (v: number) => void;
+    const report = vi.fn();
+    function W() {
+      useSource(() => new Promise<number>((r) => (resolveFetch = r)), { intervalSec: 60, key: "u" });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(<FreshnessContext.Provider value={report}><W /></FreshnessContext.Provider>));
+    await flush();
+    const callsBeforeUnmount = report.mock.calls.length;
+    act(() => root.unmount());
+    await act(async () => {
+      resolveFetch(99);
+      await Promise.resolve();
+    });
+    expect(report).toHaveBeenCalledTimes(callsBeforeUnmount);
+  });
+
+  it("skips freshness reporting when reportFreshness is false", async () => {
+    const report = vi.fn();
+    function W() {
+      useSource(async () => 42, { intervalSec: 60, key: "secondary", reportFreshness: false });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(<FreshnessContext.Provider value={report}><W /></FreshnessContext.Provider>));
+    await flush();
+    expect(report).not.toHaveBeenCalled();
     act(() => root.unmount());
   });
 });

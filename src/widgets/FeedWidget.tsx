@@ -14,6 +14,9 @@ import {
   byProject,
   daysAgo,
   byWeek,
+  feedStaleDays,
+  goalHealth,
+  goalMilestones,
   headline,
   markRead,
   parseFeed,
@@ -24,12 +27,15 @@ import {
   unreadCount,
   weekLabel,
   type ActivityType,
+  type EffortWeek,
   type Feed,
   type FeedActivity,
   type FeedGoal,
   type FeedHealth,
   type FeedLinear,
   type FeedProject,
+  type GoalHealthBadge,
+  type MilestoneCounts,
 } from "./feed";
 import type { PopoverProps, WidgetModule, WidgetProps } from "./types";
 
@@ -75,18 +81,89 @@ function TypeIcon({ type, className }: { type: ActivityType; className?: string 
   return <t.icon className={className} aria-label={t.label} />;
 }
 
-/** A goal's progress as a small ring with the percentage inside. */
-function Ring({ progress }: { progress: number }) {
-  const r = 18;
+const HEALTH_TONE: Record<GoalHealthBadge["tone"], { dot: string; text: string }> = {
+  ok: { dot: "bg-emerald-500", text: "text-emerald-400" },
+  warn: { dot: "bg-warning", text: "text-warning" },
+  alert: { dot: "bg-red-500", text: "text-red-400" },
+  muted: { dot: "bg-muted-foreground/50", text: "text-muted-foreground" },
+};
+
+/** Deterministic segmented ring showing done/total milestones (no AI percentage estimates). */
+function MilestoneRing({ milestones }: { milestones: MilestoneCounts }) {
+  const r = 17.5;
   const c = 2 * Math.PI * r;
+  const total = Math.max(1, milestones.total);
+  const done = Math.min(milestones.done, total);
+  const gap = total > 1 ? Math.min(4, c / total / 3) : 0;
+  const seg = c / total - gap;
   return (
-    <span className="feed-ring relative flex size-10 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 40 40" className="absolute inset-0 -rotate-90">
-        <circle cx="20" cy="20" r={r} fill="none" strokeWidth="2" className="stroke-foreground/10" />
-        <circle cx="20" cy="20" r={r} fill="none" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${(progress / 100) * c} ${c}`} className="stroke-primary" />
+    <span
+      className="feed-ring feed-milestone-ring relative flex size-10 shrink-0 items-center justify-center"
+      title={`${done} of ${total} milestones done`}
+      aria-label={`${done} of ${total} milestones`}
+    >
+      <svg viewBox="0 0 40 40" className="absolute inset-0 -rotate-90" aria-hidden="true">
+        {Array.from({ length: total }, (_, i) => {
+          const offset = -(i * (seg + gap));
+          return (
+            <circle
+              key={i}
+              cx="20"
+              cy="20"
+              r={r}
+              fill="none"
+              strokeWidth="2.5"
+              strokeLinecap={total > 1 ? "round" : "butt"}
+              strokeDasharray={`${Math.max(1, seg)} ${c}`}
+              strokeDashoffset={offset}
+              className={i < done ? "stroke-primary" : "stroke-foreground/15"}
+            />
+          );
+        })}
       </svg>
-      <span className="text-[9.5px] font-medium tracking-tight text-foreground/80 tabular-nums">{progress}%</span>
+      <span className="text-[9.5px] font-medium tracking-tight text-foreground/85 tabular-nums">
+        {done}/{total}
+      </span>
     </span>
+  );
+}
+
+/** Compact quarter momentum sparkline: one bar per week of recorded activity. */
+function EffortSparkline({ weeks, className }: { weeks: EffortWeek[]; className?: string }) {
+  if (!weeks.length) return null;
+  const max = Math.max(1, ...weeks.map((w) => w.count));
+  const total = weeks.reduce((n, w) => n + w.count, 0);
+  const w = 56;
+  const h = 14;
+  const gap = 1.5;
+  const barW = Math.max(2, (w - gap * (weeks.length - 1)) / weeks.length);
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      width={w}
+      height={h}
+      className={cn("feed-sparkline shrink-0", className)}
+      role="img"
+      aria-label={`${total} actions across ${weeks.length} weeks`}
+    >
+      <title>{`${total} actions across ${weeks.length} weeks`}</title>
+      {weeks.map((wk, i) => {
+        const x = i * (barW + gap);
+        const barH = wk.count > 0 ? Math.max(3, (wk.count / max) * (h - 1)) : 1.5;
+        const isLast = i === weeks.length - 1;
+        return (
+          <rect
+            key={wk.week}
+            x={x}
+            y={h - barH}
+            width={barW}
+            height={barH}
+            rx={1}
+            className={wk.count === 0 ? "fill-foreground/15" : isLast ? "fill-primary" : "fill-primary/60"}
+          />
+        );
+      })}
+    </svg>
   );
 }
 
@@ -100,7 +177,7 @@ const NewBadge = ({ n }: { n: number }) => (
 
 type PopoverData = { instance: string; goal: FeedGoal; read: string[]; theme: string | null };
 
-function FeedWidget({ config, setConfig }: WidgetProps) {
+function FeedWidget({ config, setConfig, setAttention }: WidgetProps) {
   const { data: feed, error, loading } = useSource<Feed | null>(loadFeed, { intervalSec: 60, key: "feed" });
   const [instance] = useState(() => crypto.randomUUID());
   const popover = usePopover("feed");
@@ -118,6 +195,19 @@ function FeedWidget({ config, setConfig }: WidgetProps) {
     [instance],
   );
 
+  const now = new Date();
+  const feedStale = feed ? feedStaleDays(feed, now) : null;
+  const feedDate = feed?.date ?? null;
+  const hasFeed = feed != null;
+  const setAttentionRef = useRef(setAttention);
+  setAttentionRef.current = setAttention;
+
+  useEffect(() => {
+    if (error && !hasFeed) setAttentionRef.current("warn", "Pulse unavailable");
+    else if (feedDate && feedStale != null) setAttentionRef.current("warn", `Pulse stale (${shortDate(feedDate)})`);
+    else setAttentionRef.current("ok");
+  }, [error, hasFeed, feedDate, feedStale]);
+
   if (error && !feed) return <div className="px-(--pad) text-sm text-muted-foreground">⚠︎ {error}</div>;
   if (!feed && loading) return <div className="px-(--pad) text-sm text-muted-foreground">Loading…</div>;
   if (!feed)
@@ -130,7 +220,7 @@ function FeedWidget({ config, setConfig }: WidgetProps) {
       </div>
     );
 
-  const read = readSet(feed, savedRead, new Date());
+  const read = readSet(feed, savedRead, now);
   const total = unreadCount(feed, read);
   const allUnread = feed.goals.flatMap((g) => unread(g, read).map((a) => a.id));
 
@@ -140,12 +230,16 @@ function FeedWidget({ config, setConfig }: WidgetProps) {
         {total > 0 ? (
           <>
             <span className="feed-count font-semibold text-primary tabular-nums">{total} new</span>
+            {feedStale != null && <span className="feed-stale text-[11px] text-warning tabular-nums">· Stale ({shortDate(feed.date)})</span>}
             <Button variant="ghost" size="xs" className={cn("feed-mark-all -mr-2 ml-auto", quietButton)} onClick={() => requestRead(instance, allUnread)}>
               Mark all read
             </Button>
           </>
         ) : (
-          <span className="feed-quiet">All caught up</span>
+          <>
+            <span className="feed-quiet">All caught up</span>
+            {feedStale != null && <span className="feed-stale ml-auto text-[11px] text-warning tabular-nums">Stale ({shortDate(feed.date)})</span>}
+          </>
         )}
       </div>
       {feed.goals.length === 0 && (
@@ -158,6 +252,8 @@ function FeedWidget({ config, setConfig }: WidgetProps) {
           const h = headline(g, read);
           const fresh = unread(g, read).length;
           const isOpen = popover.openKey === g.goalId;
+          const milestones = goalMilestones(g);
+          const health = goalHealth(g, now);
           // With nothing new, the row reads the goal's summary instead of an old item.
           const line = h?.item.text ?? g.summary.split(/(?<=\.)\s/)[0];
           return (
@@ -168,9 +264,9 @@ function FeedWidget({ config, setConfig }: WidgetProps) {
                 isOpen ? popover.close() : popover.open(g.goalId, e.currentTarget, { instance, goal: g, read: [...read], theme: feed.theme ?? null } satisfies PopoverData)
               }
             >
-              {/* Scored goals get a progress ring; the personal goal a flame; unscored work (Other Projects) a stack. */}
-              {g.progress != null ? (
-                <Ring progress={g.progress} />
+              {/* Goals with deterministic milestones get a segmented ring; personal goals a flame; others a calm stack. */}
+              {milestones ? (
+                <MilestoneRing milestones={milestones} />
               ) : (
                 <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", g.personal ? "bg-primary/10 text-primary" : "bg-white/[0.06] text-muted-foreground")}>
                   {g.personal ? <Flame className="size-4" /> : <Layers className="size-4" />}
@@ -181,6 +277,17 @@ function FeedWidget({ config, setConfig }: WidgetProps) {
                   <span className={cn("feed-goal-title min-w-0 flex-1 truncate text-[14px] font-medium group-hover:text-primary", isOpen && "text-primary")}>{g.title}</span>
                   {fresh > 0 && <NewBadge n={fresh} />}
                 </span>
+                {(health || (g.effortByWeek && g.effortByWeek.length > 0)) && (
+                  <span className="mt-0.5 flex items-center gap-2 text-[11px]">
+                    {health && (
+                      <span className={cn("feed-goal-health inline-flex items-center gap-1 font-medium", HEALTH_TONE[health.tone].text)}>
+                        <span className={cn("size-1.5 rounded-full", HEALTH_TONE[health.tone].dot)} />
+                        {health.label}
+                      </span>
+                    )}
+                    {g.effortByWeek && g.effortByWeek.length > 0 && <EffortSparkline weeks={g.effortByWeek} className={health ? "ml-auto" : undefined} />}
+                  </span>
+                )}
                 {line && (
                   <span className={cn("feed-headline mt-0.5 block truncate text-[12px]", h ? "text-foreground/70" : "text-muted-foreground")}>{line}</span>
                 )}
@@ -254,10 +361,11 @@ function ActivityRow({ item, project, isUnread, onOpen, onRead }: { item: FeedAc
   );
 }
 
-// The Projects table: one aligned row per project (name, Linear due date, status and last update, progress). An
+// The Projects table: one aligned row per project (name, Linear due date, status and last update, optional verified issues). An
 // umbrella over several Linear projects collapses to one row with a rolled-up status, and expands to its Linear
 // projects. A Linear project with no update in STALE_DAYS (or none ever) and a passed due date show in amber.
-const COLS = "grid grid-cols-[minmax(0,1fr)_52px_96px_34px] items-center gap-x-3";
+const COLS_3 = "grid grid-cols-[minmax(0,1fr)_96px_96px] items-center gap-x-3";
+const COLS_4 = "grid grid-cols-[minmax(0,1fr)_96px_96px_48px] items-center gap-x-3";
 
 /** A Linear project's flags: quiet (no recent update) and overdue (due date passed, not done). */
 function flags(l: FeedLinear, now: Date) {
@@ -273,9 +381,9 @@ function flags(l: FeedLinear, now: Date) {
 
 function Due({ l, now }: { l: FeedLinear; now: Date }) {
   const f = flags(l, now);
-  if (f.finished) return <span>{l.state}</span>;
-  if (!l.targetDate) return <span className="text-muted-foreground/40">None</span>;
-  return <span className={cn(f.overdue && "font-medium text-warning")}>{f.overdue ? `Passed ${shortDate(l.targetDate)}` : shortDate(l.targetDate)}</span>;
+  if (f.finished) return <span className="whitespace-nowrap">{l.state}</span>;
+  if (!l.targetDate) return <span className="whitespace-nowrap text-muted-foreground/40">None</span>;
+  return <span className={cn("whitespace-nowrap", f.overdue && "font-medium text-warning")}>{f.overdue ? `Passed ${shortDate(l.targetDate)}` : shortDate(l.targetDate)}</span>;
 }
 
 /** The health dot and last update date; the health's name shows on hover. A quiet project says so in amber. */
@@ -308,20 +416,22 @@ function ProjectsTable({ projects, now, onOpen, label }: { projects: FeedProject
     );
   };
 
+  const hasIssues = projects.some((p) => p.issues != null && p.issues.total > 0);
+  const cols = hasIssues ? COLS_4 : COLS_3;
   return (
     <div className="feed-projects mt-4 text-[13px] text-muted-foreground">
-      <div className={cn(COLS, "pb-1.5")}>
+      <div className={cn(cols, "pb-1.5")}>
         <span className={label}>Projects</span>
         <span className={label}>Due</span>
         <span className={label}>Status</span>
-        <span className={cn(label, "text-right")}>%</span>
+        {hasIssues && <span className={cn(label, "text-right")}>Issues</span>}
       </div>
       <div className="divide-y divide-white/[0.07] border-0 border-t border-solid border-white/[0.07]">
         {projectRows(projects, now).map(({ p, umbrella, flagged }) => {
           const isOpen = open.has(p.projectId);
           return (
             <div key={p.projectId} className="feed-project py-1.5">
-              <div className={COLS}>
+              <div className={cols}>
                 {/* Every row keeps the chevron's slot so names line up. */}
                 <span className="flex min-w-0 items-center gap-1">
                   {umbrella ? (
@@ -343,12 +453,16 @@ function ProjectsTable({ projects, now, onOpen, label }: { projects: FeedProject
                     <Status l={p.linear[0]} now={now} />
                   ) : null}
                 </span>
-                <span className="text-right tabular-nums">{p.progress != null ? `${p.progress}%` : ""}</span>
+                {hasIssues && (
+                  <span className="text-right tabular-nums">
+                    {p.issues && p.issues.total > 0 ? `${p.issues.done}/${p.issues.total}` : ""}
+                  </span>
+                )}
               </div>
               {umbrella && isOpen && (
                 <div className="mt-1">
                   {p.linear.map((l) => (
-                    <div key={l.name} className={cn(COLS, "feed-linear py-1 pl-5")}>
+                    <div key={l.name} className={cn(cols, "feed-linear py-1 pl-5")}>
                       {name(l.name, l.url, true)}
                       <span className="tabular-nums">
                         <Due l={l} now={now} />
@@ -356,7 +470,7 @@ function ProjectsTable({ projects, now, onOpen, label }: { projects: FeedProject
                       <span className="min-w-0 tabular-nums">
                         <Status l={l} now={now} />
                       </span>
-                      <span />
+                      {hasIssues && <span />}
                     </div>
                   ))}
                 </div>
@@ -397,6 +511,8 @@ function GoalPanel({ instance, goal, read: initialRead, theme }: PopoverData) {
   };
 
   const fresh = goal.activity.filter((a) => !read.has(a.id));
+  const milestones = goalMilestones(goal);
+  const health = goalHealth(goal, now);
   const label = "text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase";
   // The popover scrolls as one block: the summary and the Projects list scroll away, and only the title and progress
   // bar stick to the top. The panel adds 6px to the popover's 14px side padding. Negative margins cover that padding
@@ -407,15 +523,33 @@ function GoalPanel({ instance, goal, read: initialRead, theme }: PopoverData) {
   return (
     <div className="feed-panel px-1.5">
       <div className={cn(pinned, "-top-6 -mt-6 pt-7 pb-3")}>
-        <div className="pr-6 text-[15px] leading-snug font-semibold">{goal.title}</div>
-        {goal.progress != null && (
+        <div className="flex items-center gap-2 pr-6">
+          <div className="text-[15px] leading-snug font-semibold">{goal.title}</div>
+          {health && (
+            <span className={cn("inline-flex shrink-0 items-center gap-1 text-[11px] font-medium", HEALTH_TONE[health.tone].text)}>
+              <span className={cn("size-1.5 rounded-full", HEALTH_TONE[health.tone].dot)} />
+              {health.label}
+            </span>
+          )}
+        </div>
+        {milestones && (
           <div className="mt-2.5 flex items-center gap-2.5">
-            <Bar progress={goal.progress} className="flex-1" />
-            <span className="text-xs text-muted-foreground tabular-nums">{goal.progress}%</span>
+            <Bar progress={Math.round((milestones.done / milestones.total) * 100)} className="flex-1" />
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {milestones.done}/{milestones.total} milestones
+            </span>
           </div>
         )}
       </div>
       {goal.summary && <p className="feed-summary m-0 mt-1 rounded-lg bg-white/[0.04] px-3.5 py-3 text-[13px] leading-relaxed text-foreground/85">{goal.summary}</p>}
+      {goal.effortByWeek && goal.effortByWeek.length > 0 && (
+        <div className="mt-3 flex items-center justify-between rounded-lg bg-white/[0.03] px-3 py-2 text-[11.5px] text-muted-foreground">
+          <span className="tabular-nums">
+            Quarter momentum · {goal.effortByWeek.reduce((n, w) => n + w.count, 0)} actions across {goal.effortByWeek.length}w
+          </span>
+          <EffortSparkline weeks={goal.effortByWeek} />
+        </div>
+      )}
       {goal.projects.length > 0 && <ProjectsTable projects={goal.projects} now={now} onOpen={openUrl} label={label} />}
       <div className="mt-5 flex items-center gap-2 pb-1">
         <span className={label}>Latest activity</span>

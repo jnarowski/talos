@@ -66,7 +66,13 @@ function AgendaWidget({ config, setConfig, setAttention }: WidgetProps) {
   const [openError, setOpenError] = useState<string | null>(null);
   const openUrl = (url: string) => invoke("open_external", { url }).catch((e) => setOpenError(String(e)));
 
-  const now = new Date();
+  // Tick the clock between polls so active/next meeting highlights and the "now" line stay current.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const now = new Date(nowMs);
   // While dragging, empty days in the coming week appear as drop targets.
   const events = (data?.events ?? []).filter((e) => !(config.hideOptional && e.optional));
   const show = String(config.show ?? "all");

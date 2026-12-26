@@ -2,10 +2,11 @@
 //! an "can this URL be embedded?" check, opening links in the default browser, and opening
 //! Obsidian `[[wikilinks]]`.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -87,17 +88,34 @@ pub fn write_text_file(path: String, content: String, expected_mtime: Option<u64
     write_text_at(check_path(&path)?, &content, expected_mtime)
 }
 
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn temp_path_for(p: &Path) -> PathBuf {
+    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("file");
+    p.with_file_name(format!(".{name}.talos-tmp-{pid}-{ts}-{n}"))
+}
+
 fn write_text_at(p: &Path, content: &str, expected_mtime: Option<u64>) -> Result<u64, String> {
     if let Some(expected) = expected_mtime {
         if p.exists() && mtime_ms(p)? != expected {
             return Err("conflict".into());
         }
     }
-    let tmp = p.with_extension("talos-tmp");
-    let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    f.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
-    f.sync_all().map_err(|e| e.to_string())?;
-    fs::rename(&tmp, p).map_err(|e| e.to_string())?;
+    let tmp = temp_path_for(p);
+    let write_res = (|| -> Result<(), String> {
+        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| e.to_string())?;
+        f.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+        f.sync_all().map_err(|e| e.to_string())?;
+        fs::rename(&tmp, p).map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
     mtime_ms(p)
 }
 
@@ -138,18 +156,43 @@ pub async fn check_embeddable(url: String) -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Desktop-app links widgets may open besides web links: Todoist tasks, Fantastical days.
-const APP_SCHEMES: &[&str] = &["todoist://", "x-fantastical3://"];
+/// Desktop-app links widgets may open besides web links: Todoist tasks, Fantastical days, Obsidian notes.
+const APP_SCHEMES: &[&str] = &["todoist://", "x-fantastical3://", "obsidian://"];
+
+fn is_local_markdown_path(target: &str) -> bool {
+    let p = Path::new(target);
+    if !p.is_absolute() {
+        return false;
+    }
+    if p.components().any(|c| matches!(c, Component::ParentDir)) {
+        return false;
+    }
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+}
 
 fn check_external(url: &str) -> Result<(), String> {
-    if APP_SCHEMES.iter().any(|s| url.starts_with(s)) { Ok(()) } else { check_http(url) }
+    if APP_SCHEMES.iter().any(|s| url.starts_with(s)) || is_local_markdown_path(url) {
+        Ok(())
+    } else {
+        check_http(url)
+    }
+}
+
+/// Spawn macOS `open` and reap the child on a lightweight thread so it never lingers as a zombie.
+fn spawn_open(target: &str) -> Result<(), String> {
+    let mut child = std::process::Command::new("open").arg(target).spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 #[tauri::command]
 pub fn open_external(url: String) -> Result<(), String> {
     check_external(&url)?;
-    std::process::Command::new("open").arg(&url).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    spawn_open(&url)
 }
 
 /// Name of the Obsidian vault containing `path`: the nearest ancestor folder holding `.obsidian/`.
@@ -176,8 +219,7 @@ fn encode_query(s: &str) -> String {
 pub fn open_wikilink(from: String, target: String) -> Result<(), String> {
     let vault = obsidian_vault(check_path(&from)?).ok_or("not inside an Obsidian vault")?;
     let url = format!("obsidian://open?vault={}&file={}", encode_query(&vault), encode_query(&target));
-    std::process::Command::new("open").arg(&url).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    spawn_open(&url)
 }
 
 /// Obsidian's registry of vaults it knows about.
@@ -263,8 +305,7 @@ fn vault_for(vaults: &[PathBuf], target: &str) -> Option<PathBuf> {
 pub fn open_obsidian_note(target: String) -> Result<(), String> {
     let vault = vault_for(&known_vaults(&obsidian_registry()), &target).ok_or("no Obsidian vault found")?;
     let url = format!("obsidian://open?vault={}&file={}", encode_query(&vault_name(&vault)), encode_query(&target));
-    std::process::Command::new("open").arg(&url).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    spawn_open(&url)
 }
 
 #[cfg(test)]
@@ -276,8 +317,24 @@ mod tests {
         assert!(check_external("https://example.com").is_ok());
         assert!(check_external("todoist://task?id=1").is_ok());
         assert!(check_external("x-fantastical3://show/calendar/2026-11-03").is_ok());
+        assert!(check_external("obsidian://open?vault=Notes&file=Daily").is_ok());
+        assert!(check_external("/Users/alex/notes/today.md").is_ok());
+        assert!(check_external("/Users/alex/notes/TODAY.MD").is_ok());
+        assert!(check_external("relative/today.md").is_err());
+        assert!(check_external("/Users/alex/../etc/passwd.md").is_err());
+        assert!(check_external("/Users/alex/script.sh").is_err());
         assert!(check_external("file:///etc/passwd").is_err());
         assert!(check_external("x-other://thing").is_err());
+    }
+
+    #[test]
+    fn temp_paths_are_unique_per_write() {
+        let p = Path::new("/tmp/talos-unique-note.md");
+        let a = temp_path_for(p);
+        let b = temp_path_for(p);
+        assert_ne!(a, b);
+        assert_eq!(a.parent(), p.parent());
+        assert_eq!(b.parent(), p.parent());
     }
 
     fn tmp(name: &str) -> String {

@@ -98,6 +98,40 @@ class HistoryTest(unittest.TestCase):
         hits = list(ph.query(self.path, kind="evidence", since="2026-11-25", theme=True))
         self.assertEqual([h["text"] for h in hits], ["theme"])
 
+    def test_distinct_obsidian_notes_on_same_day_have_distinct_ids(self):
+        n1 = {**ev("2026-11-30", "Note A"), "source": "vault", "url": "obsidian://open?vault=Notes&file=Daily%2F2026-11-30"}
+        n2 = {**ev("2026-11-30", "Note B"), "source": "vault", "url": "obsidian://open?vault=Notes&file=Projects%2FAlpha"}
+        n1_reordered = {**n1, "url": "obsidian://open?file=Daily%2F2026-11-30&vault=Notes&extra=1"}
+        self.assertNotEqual(ph.evidence_id(n1), ph.evidence_id(n2))
+        self.assertEqual(ph.evidence_id(n1), ph.evidence_id(n1_reordered))
+        self.assertEqual(self.write(pulse("2026-12-01", [n1, n2])), (2, None))
+
+    def test_persists_goal_todoist_and_dedupes_evidence_per_goal(self):
+        shared = {**ev("2026-11-30", "Cross-goal sync"), "source": "granola", "url": "https://docs.example.com/sync"}
+        p = {
+            "date": "2026-12-01",
+            "goals": [
+                {
+                    "goalId": "goal-a", "status": "moving", "progress": None,
+                    "todoist": [{"date": "2026-11-29", "text": "Finished goal task", "url": "https://app.todoist.com/app/task/9"}],
+                    "projects": [{"projectId": "pa", "status": "moving", "progress": None, "summary": "s", "lastUpdate": None, "linear": [], "evidence": [shared]}],
+                },
+                {
+                    "goalId": "goal-b", "status": "moving", "progress": None,
+                    "todoist": [],
+                    "projects": [{"projectId": "pb", "status": "moving", "progress": None, "summary": "s", "lastUpdate": None, "linear": [], "evidence": [shared]}],
+                },
+            ],
+        }
+        self.assertEqual(self.write(p), (3, None))
+        # Re-writing the same day does not duplicate.
+        self.assertEqual(self.write(p), (0, None))
+        ev_a = list(ph.query(self.path, kind="evidence", goal="goal-a"))
+        ev_b = list(ph.query(self.path, kind="evidence", goal="goal-b"))
+        self.assertEqual(len(ev_a), 2)
+        self.assertEqual(len(ev_b), 1)
+        self.assertTrue(any(r["source"] == "todoist" and r["projectId"] is None for r in ev_a))
+
 
 if __name__ == "__main__":
     unittest.main()

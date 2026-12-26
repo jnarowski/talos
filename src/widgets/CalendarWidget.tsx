@@ -166,7 +166,7 @@ function EventDetails({ data, close }: { data: EventData; close: () => void }) {
       </div>
       {prep && (
         <Tabs value={tab} onValueChange={(t) => setTab(t as typeof tab)} className="mt-1">
-          <TabsList variant="line" className="cal-tabs h-8 w-full justify-start gap-4 rounded-none border-b border-border p-0">
+          <TabsList variant="line" className="cal-tabs h-8 w-full justify-start gap-4 rounded-none border-0 border-b border-solid border-border p-0">
             {(["context", "details"] as const).map((t) => (
               <TabsTrigger
                 key={t}

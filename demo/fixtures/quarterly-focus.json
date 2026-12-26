@@ -155,6 +155,26 @@
       ]
     }
   ],
+  "yearGoals": [
+    {
+      "id": "lead-a-project-end-to-end",
+      "title": "Lead a project end to end",
+      "success": "Led one cross-team project from proposal to launch.",
+      "done": false
+    },
+    {
+      "id": "make-search-fast",
+      "title": "Make search fast",
+      "success": "p95 search latency under 200 ms for every customer.",
+      "done": false
+    },
+    {
+      "id": "get-stronger",
+      "title": "Get stronger",
+      "success": "Running three times a week and a fall half marathon.",
+      "done": false
+    }
+  ],
   "not_right_now": [
     "Rewrite the admin dashboard",
     "Mobile search",

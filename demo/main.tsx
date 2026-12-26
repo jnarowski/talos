@@ -1,7 +1,7 @@
 import "./fakeDate";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/App.css";
 import { FocusLogContext } from "../src/sdk/focusLog";
@@ -187,6 +187,11 @@ const SCENES: Record<string, Placed[]> = {
 function Widget({ type, x, y, w, h, title, config }: Placed) {
   const mod = registry[type];
   const [attention, setAtt] = useState<{ level: Attention; message?: string }>({ level: "ok" });
+  const reportAttention = useCallback(
+    (level: Attention, message?: string) =>
+      setAtt((prev) => (prev.level === level && prev.message === message ? prev : { level, message })),
+    [],
+  );
   const [cfg, setCfg] = useState<Config>({ ...mod.defaults.config, ...config });
   const W = mod.component;
   // Same as WidgetFrame: notes take their paper color from config.
@@ -204,7 +209,7 @@ function Widget({ type, x, y, w, h, title, config }: Placed) {
         </div>
       )}
       <div className="widget-body">
-        <W config={cfg} setConfig={(p) => setCfg((c) => ({ ...c, ...p }))} setAttention={(level, message) => setAtt({ level, message })} setTitle={() => {}} />
+        <W config={cfg} setConfig={(p) => setCfg((c) => ({ ...c, ...p }))} setAttention={reportAttention} setTitle={() => {}} />
       </div>
     </div>
   );

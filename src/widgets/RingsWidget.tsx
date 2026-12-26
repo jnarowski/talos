@@ -182,7 +182,7 @@ function WeekView({ days, byDate, goals, keyRing, today }: GridProps) {
         })}
       </div>
       {shown && (
-        <div className="rings-today flex items-end justify-between gap-2 border-t border-border pt-1.5 text-[11px] tabular-nums">
+        <div className="rings-today flex items-end justify-between gap-2 border-0 border-t border-solid border-border pt-1.5 text-[11px] tabular-nums">
           <span className="rings-shown whitespace-nowrap font-semibold text-foreground">
             {shown === today ? "Today" : `${days[shownCol].toLocaleDateString(undefined, { weekday: "short" })} ${days[shownCol].getDate()}`}
           </span>

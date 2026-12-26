@@ -59,6 +59,34 @@ struct AppState {
     canvases: Mutex<HashMap<String, Canvas>>,
     raised: AtomicBool,
     display_generation: AtomicU64,
+    hit_state_version: AtomicU64,
+}
+
+impl AppState {
+    fn bump_hit_state(&self) -> u64 {
+        self.hit_state_version.fetch_add(1, Ordering::SeqCst) + 1
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ClickthroughCursorState {
+    x: f64,
+    y: f64,
+    version: u64,
+}
+
+fn should_evaluate_clickthrough(
+    last: &mut Option<ClickthroughCursorState>,
+    x: f64,
+    y: f64,
+    version: u64,
+) -> bool {
+    let current = ClickthroughCursorState { x, y, version };
+    if *last == Some(current) {
+        return false;
+    }
+    *last = Some(current);
+    true
 }
 
 fn canvas_label(uuid: &str) -> String {
@@ -113,6 +141,7 @@ fn set_state(app: AppHandle, store: State<store::Store>, json: String, base_rev:
 fn set_hit_rects(webview: Webview, state: State<AppState>, rects: Vec<Rect>) {
     if let Some(c) = state.canvases.lock().unwrap().get_mut(webview.label()) {
         c.rects = rects;
+        state.bump_hit_state();
     }
 }
 
@@ -141,6 +170,7 @@ pub(crate) fn set_raised(app: &AppHandle, raised: bool) {
         canvases.values_mut().for_each(|c| c.ignoring = None);
         canvases.iter().map(|(l, c)| (l.clone(), c.top)).collect()
     };
+    state.bump_hit_state();
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         for (label, top) in &labels {
@@ -278,6 +308,7 @@ fn sync_canvases(app: &AppHandle) -> tauri::Result<()> {
         c.origin = b.origin;
         c.ignoring = None;
     }
+    state.bump_hit_state();
 
     app.emit("displays-changed", display_infos())?;
     app.emit("spaces", macos::display_spaces())?;
@@ -344,29 +375,44 @@ fn set_desktop_hover(app: &AppHandle, label: String, hover: bool) {
 
 /// Click-through: a window ignores the mouse unless the cursor is over one of its widgets.
 fn spawn_clickthrough_loop(app: AppHandle) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(16));
-        let state = app.state::<AppState>();
-        // Raised desktop canvases take all input; the top layer stays click-through around its widgets.
-        let raised = state.raised.load(Ordering::SeqCst);
-        let p = macos::cursor_location();
-        let mut canvases = state.canvases.lock().unwrap();
-        for (label, c) in canvases.iter_mut().filter(|(_, c)| !(raised && !c.top)) {
-            let (lx, ly) = (p.x - c.origin.x, p.y - c.origin.y);
-            let over = c
-                .rects
-                .iter()
-                .any(|r| lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h);
-            let want_ignore = !over;
-            if c.ignoring != Some(want_ignore) {
-                if let Some(w) = app.get_window(label) {
-                    if w.set_ignore_cursor_events(want_ignore).is_ok() {
-                        c.ignoring = Some(want_ignore);
-                        if !c.top {
-                            set_desktop_hover(&app, label.clone(), over);
+    std::thread::spawn(move || {
+        let mut last: Option<ClickthroughCursorState> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(16));
+            let state = app.state::<AppState>();
+            let version = state.hit_state_version.load(Ordering::SeqCst);
+            let p = macos::cursor_location();
+            if !should_evaluate_clickthrough(&mut last, p.x, p.y, version) {
+                continue;
+            }
+            // Raised desktop canvases take all input; the top layer stays click-through around its widgets.
+            let raised = state.raised.load(Ordering::SeqCst);
+            let mut canvases = state.canvases.lock().unwrap();
+            let mut retry = false;
+            for (label, c) in canvases.iter_mut().filter(|(_, c)| !(raised && !c.top)) {
+                let (lx, ly) = (p.x - c.origin.x, p.y - c.origin.y);
+                let over = c
+                    .rects
+                    .iter()
+                    .any(|r| lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h);
+                let want_ignore = !over;
+                if c.ignoring != Some(want_ignore) {
+                    if let Some(w) = app.get_window(label) {
+                        if w.set_ignore_cursor_events(want_ignore).is_ok() {
+                            c.ignoring = Some(want_ignore);
+                            if !c.top {
+                                set_desktop_hover(&app, label.clone(), over);
+                            }
+                        } else {
+                            retry = true;
                         }
+                    } else {
+                        retry = true;
                     }
                 }
+            }
+            if retry {
+                last = None;
             }
         }
     });
@@ -464,4 +510,27 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clickthrough_skips_idle_ticks_and_reruns_on_cursor_or_hit_state_change() {
+        let state = AppState::default();
+        let mut last = None;
+        let v0 = state.hit_state_version.load(Ordering::SeqCst);
+
+        assert!(should_evaluate_clickthrough(&mut last, 100.0, 200.0, v0));
+        assert!(!should_evaluate_clickthrough(&mut last, 100.0, 200.0, v0), "stationary cursor with same version skips");
+        assert!(should_evaluate_clickthrough(&mut last, 101.0, 200.0, v0), "cursor move re-evaluates");
+        assert!(!should_evaluate_clickthrough(&mut last, 101.0, 200.0, v0));
+
+        // Bumping hit_state_version (e.g. set_hit_rects, set_raised, sync_canvases) invalidates stationary cursor.
+        let v1 = state.bump_hit_state();
+        assert!(v1 > v0);
+        assert!(should_evaluate_clickthrough(&mut last, 101.0, 200.0, v1));
+        assert!(!should_evaluate_clickthrough(&mut last, 101.0, 200.0, v1));
+    }
 }

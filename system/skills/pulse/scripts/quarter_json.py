@@ -183,6 +183,40 @@ def parse_year(text):
     return theme.group(1), summary or None
 
 
+def parse_year_goals(text):
+    """Parse optional yearly goals from year.md's `## Goals` section."""
+    m = re.search(r"^## Goals\s*$", text, re.M | re.I)
+    if not m:
+        return []
+    rest = text[m.end():]
+    section = rest[: n.start()] if (n := re.search(r"^#{1,2} ", rest, re.M)) else rest
+    goals = []
+    blocks = re.split(r"^### (.+)$", section, flags=re.M)
+    for heading, body in zip(blocks[1::2], blocks[2::2]):
+        title = heading.strip()
+        if not title:
+            continue
+        success = None
+        done = False
+        for raw in body.splitlines():
+            line = raw.strip()
+            if (sm := re.match(r"^(?:\*\*)?Success(?:\*\*)?:\s*(.+)$", line, re.I)):
+                success = sm.group(1).strip()
+            elif (bm := CHECKBOX.match(line)):
+                done = bm.group(1) == "x"
+                if not success:
+                    success = bm.group(2).strip()
+        goals.append({"id": slug(title), "title": title, "success": success, "done": done})
+    if goals:
+        return goals
+    # Also support plain checkbox lists under `## Goals` when no `###` headings are used.
+    for raw in section.splitlines():
+        if (bm := CHECKBOX.match(raw.strip())):
+            title = bm.group(2).strip()
+            goals.append({"id": slug(title), "title": title, "success": None, "done": bm.group(1) == "x"})
+    return goals
+
+
 def parse(text, year_text, tz="UTC", source=SOURCE):
     """Returns (data, problems)."""
     problems = []
@@ -190,6 +224,7 @@ def parse(text, year_text, tz="UTC", source=SOURCE):
     if not quarter:
         raise ValueError("quarter.md has no `## Qn (Mon D – Mon D, YYYY)` heading")
     theme_title, theme_summary = parse_year(year_text)
+    year_goals = parse_year_goals(year_text)
     name, start, end, year = quarter.groups()
     quarter_end = iso_date(end, year)
 
@@ -210,7 +245,7 @@ def parse(text, year_text, tz="UTC", source=SOURCE):
             problems.append(f"duplicate id `{item['id']}`: rename a goal or project so names are unique")
         seen.add(item["id"])
 
-    return {
+    out = {
         "version": VERSION,
         "generated_at": datetime.now(ZoneInfo(tz)).isoformat(timespec="seconds"),
         "source": str(source),
@@ -222,7 +257,10 @@ def parse(text, year_text, tz="UTC", source=SOURCE):
         },
         "goals": goals,
         "not_right_now": not_right_now,
-    }, problems
+    }
+    if year_goals:
+        out["yearGoals"] = year_goals
+    return out, problems
 
 
 def fail(problems, output):

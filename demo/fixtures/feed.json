@@ -46,7 +46,17 @@
       "goalId": "make-search-fast",
       "title": "Make search fast",
       "personal": false,
-      "progress": 45,
+      "progress": null,
+      "milestones": { "done": 1, "total": 2 },
+      "effortByWeek": [
+        { "week": "2027-01-04", "count": 2 },
+        { "week": "2027-01-11", "count": 3 },
+        { "week": "2027-01-18", "count": 1 },
+        { "week": "2027-01-25", "count": 4 },
+        { "week": "2027-02-01", "count": 2 },
+        { "week": "2027-02-08", "count": 3 },
+        { "week": "2027-02-15", "count": 5 }
+      ],
       "summary": "The new index serves 7 of 10 large tenants and p95 is down to 240 ms. Load tests still have no owner, so the regression guard is the open risk.",
       "projects": [
         {
@@ -174,7 +184,17 @@
       "goalId": "lead-a-project-end-to-end",
       "title": "Lead a project end to end",
       "personal": false,
-      "progress": 50,
+      "progress": null,
+      "milestones": { "done": 1, "total": 2 },
+      "effortByWeek": [
+        { "week": "2027-01-04", "count": 1 },
+        { "week": "2027-01-11", "count": 2 },
+        { "week": "2027-01-18", "count": 2 },
+        { "week": "2027-01-25", "count": 3 },
+        { "week": "2027-02-01", "count": 0 },
+        { "week": "2027-02-08", "count": 2 },
+        { "week": "2027-02-15", "count": 2 }
+      ],
       "summary": "The Ranking v2 proposal is approved by both teams. Weekly updates went out 6 of 7 weeks; last week's was skipped.",
       "projects": [
         {
@@ -231,6 +251,15 @@
       "title": "Get stronger",
       "personal": true,
       "progress": null,
+      "effortByWeek": [
+        { "week": "2027-01-04", "count": 3 },
+        { "week": "2027-01-11", "count": 3 },
+        { "week": "2027-01-18", "count": 2 },
+        { "week": "2027-01-25", "count": 3 },
+        { "week": "2027-02-01", "count": 1 },
+        { "week": "2027-02-08", "count": 3 },
+        { "week": "2027-02-15", "count": 2 }
+      ],
       "summary": "Three runs a week for 5 of the last 7 weeks. The half marathon sign-up is still open.",
       "projects": [],
       "activity": [

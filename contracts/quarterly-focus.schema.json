@@ -73,6 +73,13 @@
         "$ref": "#/$defs/goal"
       }
     },
+    "yearGoals": {
+      "type": "array",
+      "description": "Optional yearly goals parsed from plan/year.md (## Goals).",
+      "items": {
+        "$ref": "#/$defs/yearGoal"
+      }
+    },
     "not_right_now": {
       "type": "array",
       "items": {
@@ -81,6 +88,30 @@
     }
   },
   "$defs": {
+    "yearGoal": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "success": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "done": {
+          "type": "boolean"
+        }
+      }
+    },
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
