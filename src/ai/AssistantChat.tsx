@@ -31,7 +31,25 @@ export type ChatAction = {
   finishes?: boolean;
 };
 
-type Props = ThreadSubject & { actions?: ChatAction[] };
+type Props = ThreadSubject & {
+  actions?: ChatAction[];
+  className?: string;
+  scrollerClassName?: string;
+  composerClassName?: string;
+  placeholder?: string;
+  autoFocus?: boolean;
+  emptyState?: ReactNode;
+  /** Optional parent-owned set of already-processed assistant reply IDs (persists across unmounts). */
+  processedReplyIds?: Set<string>;
+  /** Optional parent-owned set of thread IDs whose initial historical turns have been seeded. */
+  seededThreads?: Set<string>;
+  /** Return false to defer delivery until the handler is ready. Preserve reply order. */
+  onAssistantReply?: (message: AssistantMessage) => void | false;
+  renderReplyText?: (text: string, messageId: string) => string;
+  quickPrompt?: { id: number; text: string } | null;
+  onQuickPromptConsumed?: () => void;
+  onNewChat?: () => void;
+};
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -59,6 +77,7 @@ export function AssistantChat(props: Props) {
   }, [threadId, session]);
 
   const startOver = async () => {
+    props.onNewChat?.();
     await newThread(threadId);
     setSession((s) => s + 1);
   };
@@ -76,7 +95,12 @@ export function AssistantChat(props: Props) {
     );
 
   return (
-    <div className="assistant-chat mt-2 flex min-w-0 flex-col gap-2 border-0 border-t border-solid border-border pt-3 text-[13px] [&_*]:box-border">
+    <div
+      className={cn(
+        "assistant-chat mt-2 flex min-w-0 flex-col gap-2 border-0 border-t border-solid border-border pt-3 text-[13px] [&_*]:box-border",
+        props.className,
+      )}
+    >
       {error && <ErrorLine>{error}</ErrorLine>}
       {loaded && <Chat key={`${threadId}-${session}`} {...props} loaded={loaded} folder={info?.folder} blocked={blocked} startOver={startOver} />}
     </div>
@@ -87,7 +111,20 @@ function Chat({
   threadId,
   title,
   context,
+  refreshContext,
+  mode,
   actions = [],
+  scrollerClassName,
+  composerClassName,
+  placeholder,
+  autoFocus = true,
+  emptyState,
+  processedReplyIds,
+  seededThreads,
+  onAssistantReply,
+  renderReplyText,
+  quickPrompt,
+  onQuickPromptConsumed,
   loaded,
   folder,
   blocked,
@@ -101,7 +138,9 @@ function Chat({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
-  const transport = useMemo(() => assistantTransport({ threadId, title, context }, loaded.running), [threadId, title, context, loaded]);
+  const subjectRef = useRef<ThreadSubject>({ threadId, title, context, refreshContext, mode });
+  subjectRef.current = { threadId, title, context, refreshContext, mode };
+  const transport = useMemo(() => assistantTransport(() => subjectRef.current, loaded.running), [threadId, loaded]);
   const { messages, setMessages, sendMessage, status, stop, clearError } = useChat<AssistantMessage>({
     id: threadId,
     messages: loaded.messages,
@@ -114,6 +153,49 @@ function Chat({
   const last = messages[messages.length - 1];
   const replied = !working && last?.role === "assistant";
 
+  // Notify caller once for each newly completed assistant reply. When `processedReplyIds` and
+  // `seededThreads` are supplied by the parent, historical turns from before this session are
+  // seeded once, while any turn that finishes while unmounted (e.g. during Recap <-> Plan tab
+  // switches) is delivered exactly once on return.
+  const localSeenRepliesRef = useRef<Set<string>>(
+    new Set(loaded.messages.filter((m) => m.role === "assistant").map((m) => m.id)),
+  );
+  if (processedReplyIds && seededThreads && !seededThreads.has(threadId)) {
+    seededThreads.add(threadId);
+    for (const m of loaded.messages) {
+      if (m.role === "assistant") processedReplyIds.add(m.id);
+    }
+  }
+  useEffect(() => {
+    if (working || !onAssistantReply) return;
+    const seen = processedReplyIds ?? localSeenRepliesRef.current;
+    for (const m of messages) {
+      if (m.role !== "assistant" || seen.has(m.id)) continue;
+      if (m.metadata?.status === "failed" || m.metadata?.status === "stopped") {
+        seen.add(m.id);
+        continue;
+      }
+      if (onAssistantReply(m) === false) break;
+      seen.add(m.id);
+    }
+  }, [messages, working, processedReplyIds, onAssistantReply]);
+
+  // Allow parent quick-prompt chips to submit cleanly through the same transport, and consume
+  // them immediately so remounts or New chat never replay an old prompt.
+  const lastQuickPromptIdRef = useRef<number>(0);
+  const onQuickPromptConsumedRef = useRef(onQuickPromptConsumed);
+  onQuickPromptConsumedRef.current = onQuickPromptConsumed;
+  useEffect(() => {
+    if (!quickPrompt || quickPrompt.id === lastQuickPromptIdRef.current) return;
+    if (working || blocked) return;
+    const text = quickPrompt.text.trim();
+    if (!text) return;
+    lastQuickPromptIdRef.current = quickPrompt.id;
+    onQuickPromptConsumedRef.current?.();
+    setError(null);
+    void sendMessage({ text });
+  }, [quickPrompt, working, blocked, sendMessage]);
+
   // Closing the chat only stops reading; Claude carries on, and its reply brings a notification.
   const stopRef = useRef(stop);
   stopRef.current = stop;
@@ -121,7 +203,7 @@ function Chat({
 
   // Ready to type as soon as it opens. The click that opened it may have gone to another window.
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const ready = !blocked;
+  const ready = !blocked && autoFocus;
   useEffect(() => {
     if (!ready) return;
     const focusWindow = async () => getCurrentWindow().setFocus();
@@ -159,14 +241,18 @@ function Chat({
 
   return (
     <>
-      {messages.length > 0 && (
+      {messages.length > 0 ? (
         <MessageScrollerProvider autoScroll defaultScrollPosition="end">
-          <MessageScroller className="max-h-80">
+          <MessageScroller className={cn("max-h-80", scrollerClassName)}>
             <MessageScrollerViewport aria-label="Conversation with Claude" className="[scrollbar-gutter:auto]">
               <MessageScrollerContent className="gap-3">
                 {messages.map((m, i) => (
                   <MessageScrollerItem key={m.id} messageId={m.id} scrollAnchor={m.role === "user"}>
-                    {m.role === "user" ? <Asked text={messageText(m)} /> : <Reply message={m} live={working && i === messages.length - 1} />}
+                    {m.role === "user" ? (
+                      <Asked text={messageText(m)} />
+                    ) : (
+                      <Reply message={m} live={working && i === messages.length - 1} renderReplyText={renderReplyText} />
+                    )}
                   </MessageScrollerItem>
                 ))}
                 {working && last?.role === "user" && (
@@ -178,10 +264,12 @@ function Chat({
             </MessageScrollerViewport>
           </MessageScroller>
         </MessageScrollerProvider>
+      ) : (
+        emptyState ?? null
       )}
       {error && <ErrorLine>{error}</ErrorLine>}
       {/* The popover scrolls when it's long; the box to type in stays in view. */}
-      <div className="sticky -bottom-3 -mb-3 flex flex-col gap-2 bg-popover pb-3">
+      <div className={cn("sticky -bottom-3 -mb-3 flex flex-col gap-2 bg-popover pb-3", composerClassName)}>
         {blocked ?? (
           <InputGroup className="rounded-lg has-[[data-slot=input-group-control]:focus-visible]:ring-0">
             <InputGroupTextarea
@@ -190,7 +278,7 @@ function Chat({
               rows={1}
               value={draft}
               aria-label="Message Claude"
-              placeholder={messages.length ? "Reply…" : "Ask Claude…"}
+              placeholder={messages.length ? "Reply…" : (placeholder ?? "Ask Claude…")}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -309,14 +397,25 @@ function Asked({ text }: { text: string }) {
 }
 
 /** Claude's reply: its text, with a line for each thing it did. `live` while it's still being written. */
-function Reply({ message, live }: { message: AssistantMessage; live: boolean }) {
+function Reply({
+  message,
+  live,
+  renderReplyText,
+}: {
+  message: AssistantMessage;
+  live: boolean;
+  renderReplyText?: (text: string, messageId: string) => string;
+}) {
   const { status, error } = message.metadata ?? {};
   const lastPart = message.parts[message.parts.length - 1];
   return (
     <Message>
       <MessageContent className="gap-1.5 text-[13px]">
         {message.parts.map((p, i) => {
-          if (p.type === "text") return <Markdown key={i} text={p.text} live={live && p === lastPart} />;
+          if (p.type === "text") {
+            const text = !live && renderReplyText ? renderReplyText(p.text, message.id) : p.text;
+            return <Markdown key={i} text={text} live={live && p === lastPart} />;
+          }
           if (p.type !== "dynamic-tool") return null;
           const label = stepLabel(p.toolName, p.input);
           if (!label) return null;

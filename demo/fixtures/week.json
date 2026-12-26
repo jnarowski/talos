@@ -45,6 +45,18 @@
     "letGo": "Deferring the optional telemetry cleanup until after Mar 15.",
     "focusBlocks": [
       {
+        "id": "fb-tue-1",
+        "title": "Deep work: tenant #8–#10 cutover prep",
+        "date": "2027-02-16",
+        "start": "09:00",
+        "end": "10:30",
+        "goalId": "make-search-fast",
+        "priorityId": "p-indexing",
+        "calendarId": "work",
+        "calendarEventId": "cal-synced-tue-1",
+        "notes": "Protected morning block"
+      },
+      {
         "id": "fb-thu-1",
         "title": "Deep work: ranking dashboard",
         "date": "2027-02-18",
@@ -53,8 +65,32 @@
         "goalId": "make-search-fast",
         "priorityId": "p-ranking",
         "calendarId": "work",
-        "calendarEventId": null,
+        "calendarEventId": "focus",
         "notes": null
+      },
+      {
+        "id": "fb-fri-1",
+        "title": "Deep work: events schema migration doc",
+        "date": "2027-02-19",
+        "start": "13:00",
+        "end": "14:30",
+        "goalId": "make-search-fast",
+        "priorityId": "p-ranking",
+        "calendarId": "work",
+        "calendarEventId": null,
+        "notes": "Draft before Friday recap"
+      },
+      {
+        "id": "fb-next-tue-1",
+        "title": "Deep work: Ranking v2 schema rollout",
+        "date": "2027-02-23",
+        "start": "09:30",
+        "end": "11:00",
+        "goalId": "make-search-fast",
+        "priorityId": "p-ranking",
+        "calendarId": "work",
+        "calendarEventId": null,
+        "notes": "Next week protected maker block"
       }
     ],
     "capacity": {

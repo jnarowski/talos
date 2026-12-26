@@ -18,6 +18,20 @@ export type Task = {
   /** Markdown notes. */
   description?: string;
   checked?: boolean;
+  project_id?: string;
+  section_id?: string | null;
+};
+
+export type TodoistProject = {
+  id: string;
+  name: string;
+  is_inbox_project?: boolean;
+};
+
+export type TodoistSection = {
+  id: string;
+  project_id: string;
+  name: string;
 };
 
 /** Preset views; "custom" uses the widget's own filter. */
@@ -140,13 +154,54 @@ export function movedDue(due: Due | null, day: string): Due {
 }
 
 /** Create a task from exact fields; unlike quick-add, the content isn't parsed for dates or tags. */
-export const addTask = (task: { content: string; description?: string; due_string?: string; priority?: number }) =>
+export const addTask = (task: {
+  content: string;
+  description?: string;
+  due_string?: string;
+  priority?: number;
+  project_id?: string;
+  section_id?: string;
+}) =>
   httpJson<Task>(`${API}/tasks`, {
     method: "POST",
     headers: { ...AUTH, "Content-Type": "application/json" },
     body: JSON.stringify(task),
     cacheSec: 0,
   });
+
+export async function fetchProjects(): Promise<TodoistProject[]> {
+  const res = await httpJson<{ results: TodoistProject[] }>(`${API}/projects?limit=200`, {
+    headers: AUTH,
+    cacheSec: 120,
+  });
+  return res.results ?? [];
+}
+
+export async function fetchSections(projectId?: string): Promise<TodoistSection[]> {
+  const query = projectId ? `&project_id=${encodeURIComponent(projectId)}` : "";
+  const res = await httpJson<{ results: TodoistSection[] }>(`${API}/sections?limit=200${query}`, {
+    headers: AUTH,
+    cacheSec: 120,
+  });
+  return res.results ?? [];
+}
+
+/** Move a task to a project and/or section via the Sync API. */
+export async function moveTask(id: string, target: { project_id?: string; section_id?: string }): Promise<void> {
+  if (!target.project_id && !target.section_id) return;
+  const uuid = crypto.randomUUID();
+  const args: Record<string, string> = { id };
+  if (target.section_id) args.section_id = target.section_id;
+  else if (target.project_id) args.project_id = target.project_id;
+  const res = await httpJson<{ sync_status: Record<string, unknown> }>(`${API}/sync`, {
+    method: "POST",
+    headers: { ...AUTH, "Content-Type": "application/x-www-form-urlencoded" },
+    body: `commands=${encodeURIComponent(JSON.stringify([{ type: "item_move", uuid, args }]))}`,
+    cacheSec: 0,
+  });
+  const status = res.sync_status[uuid];
+  if (status !== "ok") throw new Error(`Move task failed: ${JSON.stringify(status)}`);
+}
 
 /** Replace a task's labels and complete it, in one Sync call. */
 export async function resolveTask(id: string, labels: string[]): Promise<void> {

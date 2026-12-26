@@ -1,13 +1,25 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Calendar, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readConfigFile } from "../widgets/configFiles";
 import { parseFocus, type YearGoal } from "../widgets/quarterlyFocus";
+import { isoDay } from "../widgets/todoist";
 import { parseWeek, resolveWorkHours, type WeekData } from "../widgets/week";
+import { useStudioOperations } from "./useStudioOperations";
+import PlannerView from "./PlannerView";
 import RecapView from "./RecapView";
+import {
+  type CreatedBlockRef,
+  type ReplyPatchOutcome,
+  type StagedPlanState,
+  createInitialStagedState,
+  reconcileCreatedBlocks,
+  resolveWeekSwitcher,
+  outstandingCalendarEntries,
+} from "./plannerUtils";
 import {
   makeInitialDirectionDraft,
   sanitizeYearGoals,
@@ -30,20 +42,59 @@ type FocusContext = {
   yearLabel: string | null;
 };
 
-function formatWorkWindow(start: number, end: number, includeWeekend: boolean): string {
-  const days = includeWeekend ? "Mon–Sun" : "Mon–Fri";
-  return `${days} · ${start}:00–${end}:00`;
+function readInitialTab(): "recap" | "plan" {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("tab") === "plan" ? "plan" : "recap";
+  } catch {
+    return "recap";
+  }
 }
 
-export default function WeeklyStudioApp() {
+function readInitialWeekOffset(): 0 | 1 | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("week");
+    if (raw === "next" || raw === "1") return 1;
+    if (raw === "this" || raw === "last" || raw === "0") return 0;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export type WeeklyStudioAppProps = {
+  initialTab?: "recap" | "plan";
+  initialWeekOffset?: 0 | 1;
+};
+
+export default function WeeklyStudioApp({
+  initialTab,
+  initialWeekOffset,
+}: WeeklyStudioAppProps = {}) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [focusContext, setFocusContext] = useState<FocusContext>({ yearGoals: [], yearLabel: null });
-  const [tab, setTab] = useState<"recap" | "plan">("recap");
+  const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? readInitialTab());
+  const explicitInitialWeekOffset = useMemo<0 | 1 | null>(
+    () => initialWeekOffset ?? readInitialWeekOffset(),
+    [initialWeekOffset],
+  );
+  const [plannerWeekOffset, setPlannerWeekOffset] = useState<0 | 1>(() => explicitInitialWeekOffset ?? 0);
+  const weekOffsetInitializedForPeriodRef = useRef<string | null>(null);
+  const [plannerIncludeWeekend, setPlannerIncludeWeekend] = useState<boolean>(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [personalHidden, setPersonalHidden] = useState(false);
   const [directionDraft, setDirectionDraft] = useState<DirectionDraftState | null>(null);
+  const [stagedPlan, setStagedPlan] = useState<StagedPlanState | null>(null);
+  const [createdCalendarLedger, setCreatedCalendarLedger] = useState<CreatedBlockRef[]>([]);
+  const processedReplyIdsRef = useRef<Set<string>>(new Set());
+  const seededThreadsRef = useRef<Set<string>>(new Set());
+  const [replyPatchOutcomes, setReplyPatchOutcomes] = useState<Record<string, ReplyPatchOutcome>>({});
 
-  const load = useCallback(async () => {
+  const operations = useStudioOperations();
+  const { begin, finish, setSyncReport } = operations;
+  const load = useCallback(async (ledger: CreatedBlockRef[] = []) => {
+    if (!begin("reload")) return;
     setState({ kind: "loading" });
     try {
       const [weekFile, focusFile] = await Promise.all([
@@ -83,12 +134,30 @@ export default function WeeklyStudioApp() {
         return;
       }
       setDirectionDraft(makeInitialDirectionDraft(parsed));
+      setPlannerIncludeWeekend(resolveWorkHours(parsed.workHours).includeWeekend);
+      if (explicitInitialWeekOffset === null && weekOffsetInitializedForPeriodRef.current !== parsed.period.start) {
+        weekOffsetInitializedForPeriodRef.current = parsed.period.start;
+        setPlannerWeekOffset(resolveWeekSwitcher(parsed.period.start, isoDay(new Date())).defaultOffset);
+      }
+      const initial = createInitialStagedState(parsed);
+      setCreatedCalendarLedger(outstandingCalendarEntries(ledger, initial.focusBlocks));
+      setStagedPlan((prev) => ({
+        ...initial,
+        focusBlocks: reconcileCreatedBlocks(initial.focusBlocks, ledger),
+        suggestionReceipts: prev?.suggestionReceipts ?? {},
+        // A failed follow-up date write belongs to the already-created task.
+        stagedDueDates: Object.fromEntries(
+          Object.entries(prev?.stagedDueDates ?? {}).filter(([id]) => prev?.suggestionReceipts[id]),
+        ),
+      }));
       setState({ kind: "ready", week: parsed, mtime: weekFile.mtime });
     } catch (err) {
       setDirectionDraft(null);
       setState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      finish();
     }
-  }, []);
+  }, [begin, finish, explicitInitialWeekOffset]);
 
   const closeStudio = useCallback(() => {
     void invoke("close_weekly_studio").catch(() => {});
@@ -126,11 +195,58 @@ export default function WeeklyStudioApp() {
 
   const week = state.kind === "ready" ? state.week : null;
   const weekMtime = state.kind === "ready" ? state.mtime : undefined;
-  const workHours = resolveWorkHours(week?.workHours);
 
-  const handleWeekSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
+  /**
+   * Recap direction save: updates week.json direction fields while preserving unsaved staged
+   * Plan focus blocks, due dates, and triage decisions (reconciling only removed priorityIds).
+   * Clears any prior fully-confirmed sync banner since direction edits return plan.status to "draft",
+   * while preserving partial-failure reports and pending Calendar cleanup state.
+   */
+  const handleRecapSaved = useCallback(
+    (nextWeek: WeekData, nextMtime: number) => {
+      setDirectionDraft(makeInitialDirectionDraft(nextWeek));
+      const validPriorityIds = new Set(
+        (nextWeek.plan?.priorities ?? []).map((p) => p.id).filter((id): id is string => Boolean(id)),
+      );
+      setStagedPlan((prev) => {
+        if (!prev) return createInitialStagedState(nextWeek);
+        return {
+          ...prev,
+          focusBlocks: prev.focusBlocks.map((block) =>
+            block.priorityId && !validPriorityIds.has(block.priorityId)
+              ? { ...block, priorityId: null }
+              : block,
+          ),
+        };
+      });
+      setSyncReport((prev) =>
+        prev && prev.status === "confirmed" && prev.failed.length === 0 ? null : prev,
+      );
+      setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
+    },
+    [setSyncReport],
+  );
+
+  /** Plan Lock & Sync confirmation: syncs focusBlocks and workHours.includeWeekend to confirmed week.json. */
+  const handlePlanSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
     setDirectionDraft(makeInitialDirectionDraft(nextWeek));
+    setPlannerIncludeWeekend(resolveWorkHours(nextWeek.workHours).includeWeekend);
+    setStagedPlan((prev) =>
+      prev
+        ? { ...prev, focusBlocks: (nextWeek.plan?.focusBlocks ?? []).map((b) => ({ ...b })) }
+        : createInitialStagedState(nextWeek),
+    );
     setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
+  }, []);
+
+  const handleReplyPatchOutcome = useCallback((replyId: string, outcome: ReplyPatchOutcome) => {
+    setReplyPatchOutcomes((prev) => ({ ...prev, [replyId]: outcome }));
+  }, []);
+
+  const handleResetThreadTracking = useCallback((tid: string) => {
+    seededThreadsRef.current.delete(tid);
+    processedReplyIdsRef.current.clear();
+    setReplyPatchOutcomes({});
   }, []);
 
   return (
@@ -182,7 +298,8 @@ export default function WeeklyStudioApp() {
               variant="ghost"
               size="icon-sm"
               className={ghostButton}
-              onClick={() => void load()}
+              disabled={operations.active !== null}
+              onClick={() => void load(createdCalendarLedger)}
               title="Reload week.json"
               aria-label="Reload"
             >
@@ -237,11 +354,12 @@ export default function WeeklyStudioApp() {
           <>
             <TabsContent value="recap" className="mt-0 min-h-0 flex-1 overflow-hidden">
               <RecapView
+                operations={operations}
                 week={week}
                 yearGoals={focusContext.yearGoals}
                 yearLabel={focusContext.yearLabel}
                 weekMtime={weekMtime}
-                onWeekSaved={handleWeekSaved}
+                onWeekSaved={handleRecapSaved}
                 personalHidden={personalHidden}
                 onPersonalHiddenChange={setPersonalHidden}
                 draft={directionDraft ?? undefined}
@@ -249,54 +367,29 @@ export default function WeeklyStudioApp() {
               />
             </TabsContent>
 
-            <TabsContent value="plan" className="mt-0 min-h-0 flex-1 overflow-y-auto px-6 py-8">
-              <div className="mx-auto max-w-[820px] space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-solid border-white/[0.065] bg-[#171614] px-5 py-3.5 text-[12.5px] text-[#eeece6]/56">
-                  <span>Work window: {formatWorkWindow(workHours.start, workHours.end, workHours.includeWeekend)}</span>
-                  {week.plan?.capacity && (
-                    <span className="tabular-nums">
-                      {week.plan.capacity.meetingHours}h meetings · {week.plan.capacity.focusHours}h focus ·{" "}
-                      {week.plan.capacity.workHours}h total
-                    </span>
-                  )}
-                </div>
-
-                {week.plan ? (
-                  <div className="space-y-4 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-6">
-                    <div className="text-[11px] font-medium tracking-[0.14em] text-[#c9a45c]/80 uppercase">
-                      Priorities ({week.plan.priorities.length})
-                    </div>
-                    {week.plan.priorities.length > 0 ? (
-                      <ul className="m-0 list-disc space-y-2 pl-5 text-[14px] text-[#eeece6]/88">
-                        {week.plan.priorities.map((p, i) => (
-                          <li key={p.id ?? `${p.title}-${i}`}>{p.title}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="m-0 text-sm text-[#eeece6]/52">No priorities set yet.</p>
-                    )}
-                    {week.plan.practice && (
-                      <div className="border-0 border-t border-solid border-white/[0.065] pt-3.5 text-[13.5px]">
-                        <span className="text-[#eeece6]/48">Practice: </span>
-                        <span className="text-[#eeece6]/88">{week.plan.practice}</span>
-                      </div>
-                    )}
-                    {week.plan.letGo && (
-                      <div className="text-[13.5px]">
-                        <span className="text-[#eeece6]/48">Let go: </span>
-                        <span className="text-[#eeece6]/78">{week.plan.letGo}</span>
-                      </div>
-                    )}
-                    <div className="text-[12px] text-[#eeece6]/45 tabular-nums">
-                      Focus blocks scheduled: {week.plan.focusBlocks.length}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-6 text-sm text-[#eeece6]/54">
-                    No plan section recorded for this period yet.
-                  </div>
-                )}
-              </div>
+            <TabsContent value="plan" className="mt-0 min-h-0 flex-1 overflow-hidden">
+              <PlannerView
+                operations={operations}
+                week={week}
+                weekMtime={weekMtime}
+                directionDraft={directionDraft}
+                personalHidden={personalHidden}
+                weekOffset={plannerWeekOffset}
+                onWeekOffsetChange={setPlannerWeekOffset}
+                includeWeekend={plannerIncludeWeekend}
+                onIncludeWeekendChange={setPlannerIncludeWeekend}
+                staged={stagedPlan ?? undefined}
+                onStagedChange={setStagedPlan}
+                createdCalendarLedger={createdCalendarLedger}
+                onCreatedCalendarLedgerChange={setCreatedCalendarLedger}
+                processedReplyIds={processedReplyIdsRef.current}
+                seededThreads={seededThreadsRef.current}
+                replyPatchOutcomes={replyPatchOutcomes}
+                onReplyPatchOutcome={handleReplyPatchOutcome}
+                onResetThreadTracking={handleResetThreadTracking}
+                onOpenRecap={() => setTab("recap")}
+                onWeekSaved={handlePlanSaved}
+              />
             </TabsContent>
           </>
         )}
