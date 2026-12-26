@@ -13,21 +13,13 @@ import {
   Eye,
   EyeOff,
   Minus,
-  Plus,
   Sparkles,
-  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { writeConfigFile } from "../widgets/configFiles";
 import type { YearGoal } from "../widgets/quarterlyFocus";
 import type { WeekCoach, WeekData, WeekGoalEffort, WeekPersonalNoteItem, WeekProtectedTime } from "../widgets/week";
 import {
-  MAX_WEEK_PRIORITIES,
-  applyDirectionEdits,
   buildQuarterWeeks,
   buildRidgeGeometry,
   filterRecapFeeds,
@@ -36,19 +28,14 @@ import {
   formatShortDate,
   formatSourceLabel,
   formatWeekday,
-  makeInitialDirectionDraft,
   protectedMinutes,
   sanitizeYearGoals,
-  validateDirectionDraft,
-  type DirectionDraftState,
 } from "./recapUtils";
-import type { StudioOperations } from "./useStudioOperations";
 
 const CHAPTERS = [
   { id: "beat-the-week", num: "1", label: "The Week" },
   { id: "beat-bigger-picture", num: "2", label: "Bigger Picture & Effort" },
   { id: "beat-weekly-monitors", num: "3", label: "Weekly Monitors" },
-  { id: "beat-next-week", num: "4", label: "Next Week's Direction" },
 ] as const;
 
 type ChapterId = (typeof CHAPTERS)[number]["id"];
@@ -559,26 +546,16 @@ export type RecapViewProps = {
   week: WeekData;
   yearGoals?: YearGoal[];
   yearLabel?: string | null;
-  weekMtime?: number;
-  operations?: StudioOperations;
-  onWeekSaved?: (nextWeek: WeekData, nextMtime: number) => void;
   personalHidden?: boolean;
   onPersonalHiddenChange?: (hidden: boolean) => void;
-  draft?: DirectionDraftState;
-  onDraftChange?: (next: DirectionDraftState) => void;
 };
 
 export default function RecapView({
   week,
   yearGoals = [],
   yearLabel,
-  weekMtime,
-  operations,
-  onWeekSaved,
   personalHidden: controlledPersonalHidden,
   onPersonalHiddenChange,
-  draft: controlledDraft,
-  onDraftChange,
 }: RecapViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [activeChapter, setActiveChapter] = useState<ChapterId>("beat-the-week");
@@ -589,65 +566,6 @@ export default function RecapView({
     if (onPersonalHiddenChange) onPersonalHiddenChange(next);
     else setUncontrolledPersonalHidden(next);
   };
-
-  // Beat 4 inline editable direction form state (controlled when lifted into WeeklyStudioApp)
-  const [uncontrolledDraft, setUncontrolledDraft] = useState<DirectionDraftState>(() =>
-    makeInitialDirectionDraft(week),
-  );
-  const draft = controlledDraft ?? uncontrolledDraft;
-  const updateDraft = (updater: (prev: DirectionDraftState) => DirectionDraftState) => {
-    const next = updater(draft);
-    if (onDraftChange) onDraftChange(next);
-    else setUncontrolledDraft(next);
-  };
-
-  const [saving, setSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saved">("idle");
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [localMtime, setLocalMtime] = useState<number | undefined>(weekMtime);
-
-  useEffect(() => {
-    setLocalMtime(weekMtime);
-  }, [weekMtime]);
-
-  const isControlledDraft = controlledDraft !== undefined;
-
-  useEffect(() => {
-    if (!isControlledDraft) {
-      setUncontrolledDraft(makeInitialDirectionDraft(week));
-    }
-    setSaveError(null);
-    setValidationError(null);
-  }, [week, isControlledDraft]);
-
-  const { priorities, practice, letGo } = draft;
-
-  const dirty = useMemo(() => {
-    const savedTitles = (week.plan?.priorities ?? []).map((p) => p.title.trim()).filter(Boolean);
-    const currentTitles = priorities.map((p) => p.raw.title.trim()).filter(Boolean);
-    const titlesChanged =
-      savedTitles.length !== currentTitles.length || savedTitles.some((t, i) => t !== currentTitles[i]);
-    const practiceOmittedWithSuggestion =
-      (week.plan == null || week.plan.practice === undefined) && Boolean(week.recap?.practice?.trim());
-    const letGoOmittedWithSuggestion =
-      (week.plan == null || week.plan.letGo === undefined) && Boolean(week.recap?.letGo?.trim());
-    const practiceChanged =
-      practiceOmittedWithSuggestion || (week.plan?.practice ?? "").trim() !== practice.trim();
-    const letGoChanged =
-      letGoOmittedWithSuggestion || (week.plan?.letGo ?? "").trim() !== letGo.trim();
-    return titlesChanged || practiceChanged || letGoChanged;
-  }, [week.plan, week.recap?.practice, week.recap?.letGo, priorities, practice, letGo]);
-
-  const liveValidationError = useMemo(
-    () =>
-      validateDirectionDraft({
-        priorities: priorities.map((p) => p.raw),
-        practice,
-        letGo,
-      }),
-    [priorities, practice, letGo],
-  );
 
   const safeYearGoals = useMemo(() => sanitizeYearGoals(yearGoals), [yearGoals]);
   const recap = week.recap;
@@ -685,47 +603,8 @@ export default function RecapView({
     setActiveChapter(current);
   };
 
-  const handleSaveDirection = async () => {
-    const draftPayload = {
-      priorities: priorities.map((p) => p.raw),
-      practice,
-      letGo,
-    };
-    const invalid = validateDirectionDraft(draftPayload);
-    if (invalid) {
-      setValidationError(invalid);
-      setSaveStatus("idle");
-      return;
-    }
-
-    if (operations && !operations.begin("direction")) return;
-    setValidationError(null);
-    setSaving(true);
-    setSaveError(null);
-    setSaveStatus("idle");
-    try {
-      const nextWeek = applyDirectionEdits(week, draftPayload);
-      const serialized = `${JSON.stringify(nextWeek, null, 2)}\n`;
-      const nextMtime = await writeConfigFile("week.json", serialized, localMtime);
-      setLocalMtime(nextMtime);
-      setSaveStatus("saved");
-      onWeekSaved?.(nextWeek, nextMtime);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setSaveError(
-        msg === "conflict"
-          ? "week.json changed on disk since it was loaded. Reload the studio before saving."
-          : `Could not save week.json: ${msg}`,
-      );
-    } finally {
-      operations?.finish();
-      setSaving(false);
-    }
-  };
-
   const doneYearGoals = safeYearGoals.filter((g) => g.done).length;
   const dayColumnsClass = (recap?.days.length ?? 5) > 5 ? "sm:grid-cols-7" : "sm:grid-cols-5";
-  const displayedValidationError = validationError ?? (dirty ? liveValidationError : null);
 
   return (
     <div className="flex h-full min-h-0 w-full bg-[#111110] text-[#eeece6]">
@@ -1016,6 +895,71 @@ export default function RecapView({
                 No weekly recap narrative recorded for this period yet.
               </div>
             )}
+
+            {/* Optional Local-Only Personal Context Whisper Card */}
+            {hasPersonal && personal && (
+              <div className="recap-personal-card mt-6 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="size-3.5 text-[#c9a45c]/80" />
+                    <span className="text-[11px] font-medium tracking-[0.14em] text-[#eeece6]/70 uppercase">
+                      Personal Context
+                    </span>
+                    <span className="text-[11px] text-[#eeece6]/38">· Local only</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPersonalHidden(!personalHidden)}
+                    className={cn(
+                      plainButton,
+                      "recap-personal-toggle inline-flex items-center gap-1.5 rounded-md border border-solid border-white/[0.08] px-2.5 py-1 text-[11.5px] text-[#eeece6]/65 transition-colors hover:border-white/[0.16] hover:text-[#eeece6]",
+                    )}
+                    aria-pressed={personalHidden}
+                  >
+                    {personalHidden ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+                    <span>{personalHidden ? "Show" : "Hide"}</span>
+                  </button>
+                </div>
+
+                {personalHidden ? (
+                  <div
+                    data-blurred="true"
+                    className="recap-personal-body relative mt-4 overflow-hidden rounded-lg bg-[#131210] px-4 py-6"
+                  >
+                    <div aria-hidden="true" className="space-y-2.5 opacity-25 blur-sm select-none">
+                      <div className="h-3 w-2/5 rounded bg-white/15" />
+                      <div className="h-3 w-4/5 rounded bg-white/10" />
+                      <div className="h-3 w-3/5 rounded bg-white/10" />
+                    </div>
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <span className="rounded-md border border-solid border-white/[0.08] bg-[#111110]/90 px-3 py-1.5 text-[12px] text-[#eeece6]/70">
+                        Personal notes hidden
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div data-blurred="false" className="recap-personal-body mt-4 space-y-4">
+                    {personal.energy !== undefined &&
+                      personal.energy !== null &&
+                      String(personal.energy).trim() !== "" && (
+                        <div>
+                          <div className="text-[10.5px] tracking-wider text-[#eeece6]/42 uppercase">Energy</div>
+                          <div className="mt-1 text-[13.5px] text-[#eeece6]/85">{String(personal.energy)}</div>
+                        </div>
+                      )}
+                    {personal.shifts && <PersonalNoteList title="Shifts" items={personal.shifts} />}
+                    {personal.themeMoments && (
+                      <PersonalNoteList title="Theme Moments" items={personal.themeMoments} />
+                    )}
+                    {personal.planningNote && (
+                      <blockquote className="m-0 border-0 border-l-2 border-solid border-[#c9a45c]/60 pl-3.5 font-serif text-[14.5px] leading-relaxed text-[#eeece6]/78 italic">
+                        {personal.planningNote}
+                      </blockquote>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           {/* BEAT 2: BIGGER PICTURE & EFFORT */}
@@ -1184,253 +1128,6 @@ export default function RecapView({
                 </div>
               </div>
             )}
-          </section>
-
-          {/* BEAT 4: REFLECTION & NEXT WEEK'S DIRECTION */}
-          <section
-            id="beat-next-week"
-            className="recap-beat-direction scroll-mt-10 border-0 border-t border-solid border-white/[0.065] pt-12 pb-10"
-          >
-            <div className="text-[11px] font-medium tracking-[0.16em] text-[#c9a45c]/80 uppercase">
-              04 · Reflection & Next Week's Direction
-            </div>
-            <h2 className="m-0 mt-2 font-serif text-[25px] leading-snug font-normal tracking-tight text-[#f4f2ec]">
-              Set the compass before Monday
-            </h2>
-            <p className="m-0 mt-1.5 text-[13.5px] text-[#eeece6]/54">
-              Name next week's priorities, one practice to carry forward, and one thing to intentionally let go.
-            </p>
-
-            {/* Optional Local-Only Personal Context Whisper Card */}
-            {hasPersonal && personal && (
-              <div className="recap-personal-card mt-6 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="size-3.5 text-[#c9a45c]/80" />
-                    <span className="text-[11px] font-medium tracking-[0.14em] text-[#eeece6]/70 uppercase">
-                      Personal Context
-                    </span>
-                    <span className="text-[11px] text-[#eeece6]/38">· Local only</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPersonalHidden(!personalHidden)}
-                    className={cn(
-                      plainButton,
-                      "recap-personal-toggle inline-flex items-center gap-1.5 rounded-md border border-solid border-white/[0.08] px-2.5 py-1 text-[11.5px] text-[#eeece6]/65 transition-colors hover:border-white/[0.16] hover:text-[#eeece6]",
-                    )}
-                    aria-pressed={personalHidden}
-                  >
-                    {personalHidden ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-                    <span>{personalHidden ? "Show" : "Hide"}</span>
-                  </button>
-                </div>
-
-                {personalHidden ? (
-                  <div
-                    data-blurred="true"
-                    className="recap-personal-body relative mt-4 overflow-hidden rounded-lg bg-[#131210] px-4 py-6"
-                  >
-                    <div aria-hidden="true" className="space-y-2.5 opacity-25 blur-sm select-none">
-                      <div className="h-3 w-2/5 rounded bg-white/15" />
-                      <div className="h-3 w-4/5 rounded bg-white/10" />
-                      <div className="h-3 w-3/5 rounded bg-white/10" />
-                    </div>
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="rounded-md border border-solid border-white/[0.08] bg-[#111110]/90 px-3 py-1.5 text-[12px] text-[#eeece6]/70">
-                        Personal notes hidden
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <div data-blurred="false" className="recap-personal-body mt-4 space-y-4">
-                    {personal.energy !== undefined &&
-                      personal.energy !== null &&
-                      String(personal.energy).trim() !== "" && (
-                        <div>
-                          <div className="text-[10.5px] tracking-wider text-[#eeece6]/42 uppercase">Energy</div>
-                          <div className="mt-1 text-[13.5px] text-[#eeece6]/85">{String(personal.energy)}</div>
-                        </div>
-                      )}
-                    {personal.shifts && <PersonalNoteList title="Shifts" items={personal.shifts} />}
-                    {personal.themeMoments && (
-                      <PersonalNoteList title="Theme Moments" items={personal.themeMoments} />
-                    )}
-                    {personal.planningNote && (
-                      <blockquote className="m-0 border-0 border-l-2 border-solid border-[#c9a45c]/60 pl-3.5 font-serif text-[14.5px] leading-relaxed text-[#eeece6]/78 italic">
-                        {personal.planningNote}
-                      </blockquote>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Editable Handoff Cards: Priorities, Practice, Let Go */}
-            <form
-              className="recap-handoff-form mt-6 space-y-6 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-6"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!saving) void handleSaveDirection();
-              }}
-            >
-              {/* Next Week's 1–3 Priorities */}
-              <div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <label className="text-[12px] font-medium tracking-[0.12em] text-[#eeece6]/78 uppercase">
-                    Next Week's 1–3 Priorities
-                  </label>
-                  {priorities.length < MAX_WEEK_PRIORITIES && (
-                    <button
-                      type="button"
-                      className={cn(
-                        plainButton,
-                        "recap-add-priority inline-flex items-center gap-1 text-[12px] text-[#c9a45c]/85 hover:text-[#c9a45c]",
-                      )}
-                      onClick={() => {
-                        setSaveStatus("idle");
-                        setValidationError(null);
-                        updateDraft((prev) => ({
-                          ...prev,
-                          priorities: [
-                            ...prev.priorities,
-                            { key: `p-new-${Date.now()}-${prev.priorities.length}`, raw: { title: "" } },
-                          ],
-                        }));
-                      }}
-                    >
-                      <Plus className="size-3.5" />
-                      <span>Add priority</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="mt-3 space-y-2.5">
-                  {priorities.map((row, idx) => (
-                    <div key={row.key} className="flex items-center gap-2.5">
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-solid border-[#c9a45c]/35 bg-[#c9a45c]/10 text-[11px] font-medium text-[#c9a45c] tabular-nums">
-                        {idx + 1}
-                      </span>
-                      <Input
-                        value={row.raw.title}
-                        aria-label={`Priority ${idx + 1}`}
-                        placeholder={`Priority ${idx + 1} for next week…`}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setSaveStatus("idle");
-                          setValidationError(null);
-                          updateDraft((prev) => ({
-                            ...prev,
-                            priorities: prev.priorities.map((item, i) =>
-                              i === idx ? { ...item, raw: { ...item.raw, title: value } } : item,
-                            ),
-                          }));
-                        }}
-                        className="box-border border-solid border-white/[0.09] bg-[#111110] [font-family:inherit] text-[13.5px] text-[#f3f1eb] placeholder:text-[#eeece6]/30 focus-visible:border-[#c9a45c]/70"
-                      />
-                      {priorities.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label={`Remove priority ${idx + 1}`}
-                          onClick={() => {
-                            setSaveStatus("idle");
-                            setValidationError(null);
-                            updateDraft((prev) => ({
-                              ...prev,
-                              priorities: prev.priorities.filter((_, i) => i !== idx),
-                            }));
-                          }}
-                          className={cn(
-                            plainButton,
-                            "recap-remove-priority flex size-7 shrink-0 items-center justify-center rounded-md text-[#eeece6]/38 transition-colors hover:bg-white/[0.06] hover:text-[#eeece6]/80",
-                          )}
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* One Thing to Practice + One Thing to Let Go */}
-              <div className="grid grid-cols-1 gap-5 border-0 border-t border-solid border-white/[0.065] pt-5 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="recap-practice"
-                    className="block text-[12px] font-medium tracking-[0.12em] text-[#eeece6]/78 uppercase"
-                  >
-                    One Thing to Practice
-                  </label>
-                  <p className="m-0 mt-1 text-[11.5px] text-[#eeece6]/42">
-                    Whispered quietly in your desktop Theme widget.
-                  </p>
-                  <Textarea
-                    id="recap-practice"
-                    rows={3}
-                    value={practice}
-                    placeholder="One concrete habit or intention to practice next week…"
-                    onChange={(e) => {
-                      setSaveStatus("idle");
-                      updateDraft((prev) => ({ ...prev, practice: e.target.value }));
-                    }}
-                    className="mt-2.5 box-border min-h-[82px] resize-y border-solid border-white/[0.09] bg-[#111110] [font-family:inherit] text-[13.5px] leading-relaxed text-[#f3f1eb] placeholder:text-[#eeece6]/30 focus-visible:border-[#c9a45c]/70"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="recap-let-go"
-                    className="block text-[12px] font-medium tracking-[0.12em] text-[#eeece6]/78 uppercase"
-                  >
-                    One Thing to Let Go
-                  </label>
-                  <p className="m-0 mt-1 text-[11.5px] text-[#eeece6]/42">
-                    Name what stays deliberately off next week's plate.
-                  </p>
-                  <Textarea
-                    id="recap-let-go"
-                    rows={3}
-                    value={letGo}
-                    placeholder="What you are intentionally deferring or dropping…"
-                    onChange={(e) => {
-                      setSaveStatus("idle");
-                      updateDraft((prev) => ({ ...prev, letGo: e.target.value }));
-                    }}
-                    className="mt-2.5 box-border min-h-[82px] resize-y border-solid border-white/[0.09] bg-[#111110] [font-family:inherit] text-[13.5px] leading-relaxed text-[#f3f1eb] placeholder:text-[#eeece6]/30 focus-visible:border-[#c9a45c]/70"
-                  />
-                </div>
-              </div>
-
-              {/* Save status + button */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-0 border-t border-solid border-white/[0.065] pt-4">
-                <div className="min-h-[20px] text-[12.5px]">
-                  {displayedValidationError ? (
-                    <span className="recap-validation-error text-[#e6b566]">{displayedValidationError}</span>
-                  ) : saveError ? (
-                    <span className="recap-save-error text-[#e5674e]">{saveError}</span>
-                  ) : saveStatus === "saved" ? (
-                    <span className="recap-save-status inline-flex items-center gap-1.5 text-[#c9a45c]">
-                      <Check className="size-3.5" />
-                      Saved to week.json
-                    </span>
-                  ) : dirty ? (
-                    <span className="text-[#eeece6]/48">Unsaved changes</span>
-                  ) : (
-                    <span className="text-[#eeece6]/38">Synced with week.json</span>
-                  )}
-                </div>
-
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={saving || Boolean(operations?.active) || !dirty}
-                  className="recap-save-direction cursor-pointer border-0 bg-[#c9a45c] px-4 text-[#111110] hover:bg-[#d5b36d] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {saving ? "Saving…" : "Save direction"}
-                </Button>
-              </div>
-            </form>
           </section>
         </div>
       </div>

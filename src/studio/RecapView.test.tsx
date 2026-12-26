@@ -253,8 +253,6 @@ async function renderRecap(props: Partial<React.ComponentProps<typeof RecapView>
         week={week}
         yearGoals={props.yearGoals ?? YEAR_GOALS}
         yearLabel={props.yearLabel ?? "2027"}
-        weekMtime={props.weekMtime ?? 10}
-        onWeekSaved={props.onWeekSaved}
       />,
     );
   });
@@ -267,16 +265,8 @@ async function renderRecap(props: Partial<React.ComponentProps<typeof RecapView>
   };
 }
 
-function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, "value")!.set!;
-  setter.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
 describe("RecapView", () => {
-  it("renders all 4 beats, chapter rail, Mountain Ridge SVG with Peak/Dip, and 5-day whisper strip", async () => {
+  it("renders the 3 reflection beats, chapter rail, Mountain Ridge SVG with Peak/Dip, and 5-day whisper strip", async () => {
     const { el, unmount } = await renderRecap();
     try {
       const rail = el.querySelector(".recap-chapter-rail");
@@ -284,12 +274,12 @@ describe("RecapView", () => {
       expect(rail?.textContent).toContain("1. The Week");
       expect(rail?.textContent).toContain("2. Bigger Picture & Effort");
       expect(rail?.textContent).toContain("3. Weekly Monitors");
-      expect(rail?.textContent).toContain("4. Next Week's Direction");
+      expect(rail?.textContent).not.toContain("4.");
 
       expect(el.querySelector(".recap-beat-week")).not.toBeNull();
       expect(el.querySelector(".recap-beat-bigger-picture")).not.toBeNull();
       expect(el.querySelector(".recap-beat-monitors")).not.toBeNull();
-      expect(el.querySelector(".recap-beat-direction")).not.toBeNull();
+      expect(el.querySelector("form, input, textarea")).toBeNull();
 
       // Beat 1: headline, lede, Mountain Ridge SVG, Peak & Dip, 5-day whisper strip
       expect(el.textContent).toContain("Seven of ten large tenants are now on the new search index");
@@ -478,88 +468,6 @@ describe("RecapView", () => {
     }
   });
 
-  it("edits Next Week's Priorities, One Thing to Practice, and One Thing to Let Go and persists via writeConfigFile", async () => {
-    const onWeekSaved = vi.fn();
-    const { el, unmount } = await renderRecap({ onWeekSaved });
-    try {
-      const priority1 = el.querySelector<HTMLInputElement>('input[aria-label="Priority 1"]')!;
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const letGo = el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
-      const addPriorityBtn = el.querySelector<HTMLButtonElement>(".recap-add-priority")!;
-
-      await act(async () => {
-        setInputValue(priority1, "Finish final 3 tenant migrations");
-        addPriorityBtn.click();
-      });
-
-      const priority3 = el.querySelector<HTMLInputElement>('input[aria-label="Priority 3"]')!;
-      expect(priority3).not.toBeNull();
-
-      await act(async () => {
-        setInputValue(priority3, "Run 3x before Friday");
-        setInputValue(practice, "Write a 2-sentence shutdown note every afternoon.");
-        setInputValue(letGo, "Deferring admin dashboard cleanup to Q2.");
-      });
-
-      const saveBtn = el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      expect(saveBtn.disabled).toBe(false);
-
-      await act(async () => void saveBtn.click());
-
-      expect(invokeMock).toHaveBeenCalledWith(
-        "write_config_file",
-        expect.objectContaining({
-          name: "week.json",
-          expectedMtime: 10,
-        }),
-      );
-
-      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
-      const payload = writeCall[1] as { content: string };
-      const parsed = parseWeek(payload.content);
-      expect(parsed).not.toBeNull();
-      expect(parsed?.plan?.status).toBe("draft");
-      expect(parsed?.plan?.confirmedAt).toBeNull();
-      expect(parsed?.plan?.focusBlocks).toHaveLength(1);
-      expect(parsed?.plan?.priorities.map((p) => p.title)).toEqual([
-        "Finish final 3 tenant migrations",
-        "Approve events column migration",
-        "Run 3x before Friday",
-      ]);
-      // Preserves existing priority metadata on edited row
-      expect(parsed?.plan?.priorities[0].id).toBe("p-indexing");
-      expect(parsed?.plan?.priorities[0].goalId).toBe("make-search-fast");
-      expect(parsed?.plan?.practice).toBe("Write a 2-sentence shutdown note every afternoon.");
-      expect(parsed?.plan?.letGo).toBe("Deferring admin dashboard cleanup to Q2.");
-      // Preserves untouched sections
-      expect(parsed?.recap?.headline).toBe("Seven of ten large tenants are now on the new search index");
-      expect(parsed?.coaches).toHaveLength(2);
-      expect(parsed?.personal?.energy).toContain("steady");
-
-      expect(onWeekSaved).toHaveBeenCalledWith(parsed, 42);
-      expect(el.querySelector(".recap-save-status")?.textContent).toContain("Saved");
-    } finally {
-      unmount();
-    }
-  });
-
-  it("shows a clean error state when writeConfigFile fails", async () => {
-    writeResult = new Error("conflict");
-    const { el, unmount } = await renderRecap();
-    try {
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      await act(async () => {
-        setInputValue(practice, "New practice text");
-      });
-      const saveBtn = el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      await act(async () => void saveBtn.click());
-
-      expect(el.querySelector(".recap-save-error")?.textContent).toContain("changed on disk");
-    } finally {
-      unmount();
-    }
-  });
-
   it("renders a 7-day whisper strip when includeWeekend is true with 7 recap days and supports omitted feed placement", async () => {
     const base = makeRichWeek();
     const weekendWeek: WeekData = {
@@ -587,31 +495,6 @@ describe("RecapView", () => {
       expect(el.querySelectorAll(".recap-day-whisper")).toHaveLength(7);
       expect(el.textContent).toContain("Morning trail run and market.");
       expect(el.textContent).toContain("Community Digest");
-    } finally {
-      unmount();
-    }
-  });
-
-  it("creates a valid draft plan when saving direction edits while week.plan is null", async () => {
-    const { plan: _plan, ...weekWithoutPlan } = makeRichWeek();
-    const { el, unmount } = await renderRecap({ week: { ...weekWithoutPlan, plan: null } });
-    try {
-      const p1 = el.querySelector<HTMLInputElement>('input[aria-label="Priority 1"]')!;
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      await act(async () => {
-        setInputValue(p1, "Ship weekly studio polish");
-        setInputValue(practice, "Keep mornings quiet until 10:30.");
-      });
-
-      const saveBtn = el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      await act(async () => void saveBtn.click());
-
-      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
-      const parsed = parseWeek((writeCall[1] as { content: string }).content);
-      expect(parsed).not.toBeNull();
-      expect(parsed?.plan?.status).toBe("draft");
-      expect(parsed?.plan?.priorities.map((p) => p.title)).toEqual(["Ship weekly studio polish"]);
-      expect(parsed?.plan?.practice).toBe("Keep mornings quiet until 10:30.");
     } finally {
       unmount();
     }
@@ -681,72 +564,6 @@ describe("RecapView", () => {
     }
   });
 
-  it("blocks saving 0 non-empty priorities with inline validation and reconciles dangling focusBlock priorityIds on removal", async () => {
-    const base = makeRichWeek();
-    const weekWithCalBlock: WeekData = {
-      ...base,
-      plan: {
-        ...base.plan!,
-        focusBlocks: [
-          {
-            id: "fb-1",
-            title: "Deep work: ranking dashboard",
-            date: "2027-02-18",
-            start: "11:00",
-            end: "12:30",
-            goalId: "make-search-fast",
-            priorityId: "p-ranking",
-            calendarId: "work",
-            calendarEventId: "cal-evt-999",
-            notes: "Keep scheduled event",
-          },
-        ],
-      },
-    };
-
-    // Part A: Clearing all priorities blocks saving with clear inline validation
-    const { el, unmount } = await renderRecap({ week: weekWithCalBlock });
-    try {
-      const p1 = el.querySelector<HTMLInputElement>('input[aria-label="Priority 1"]')!;
-      const p2 = el.querySelector<HTMLInputElement>('input[aria-label="Priority 2"]')!;
-      await act(async () => {
-        setInputValue(p1, "   ");
-        setInputValue(p2, "");
-      });
-
-      const saveBtn = el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      await act(async () => void saveBtn.click());
-
-      expect(invokeMock).not.toHaveBeenCalledWith("write_config_file", expect.anything());
-      expect(el.querySelector(".recap-validation-error")?.textContent).toContain("at least 1 priority");
-    } finally {
-      unmount();
-    }
-
-    // Part B: Removing priority p-ranking reconciles focusBlock.priorityId -> null while preserving block & calendarEventId
-    invokeMock.mockClear();
-    const res2 = await renderRecap({ week: weekWithCalBlock });
-    try {
-      const removeP2 = res2.el.querySelector<HTMLButtonElement>('button[aria-label="Remove priority 2"]')!;
-      await act(async () => void removeP2.click());
-
-      const saveBtn = res2.el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      await act(async () => void saveBtn.click());
-
-      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
-      expect(writeCall).toBeDefined();
-      const parsed = parseWeek((writeCall[1] as { content: string }).content);
-      expect(parsed).not.toBeNull();
-      expect(parsed?.plan?.priorities.map((p) => p.id)).toEqual(["p-indexing"]);
-      expect(parsed?.plan?.focusBlocks).toHaveLength(1);
-      expect(parsed?.plan?.focusBlocks[0].id).toBe("fb-1");
-      expect(parsed?.plan?.focusBlocks[0].calendarEventId).toBe("cal-evt-999");
-      expect(parsed?.plan?.focusBlocks[0].priorityId).toBeNull();
-    } finally {
-      res2.unmount();
-    }
-  });
-
   it("caps rendered SVG segments for huge milestone totals while keeping exact done/total readout", async () => {
     const base = makeRichWeek();
     const hugeGoalWeek: WeekData = {
@@ -813,7 +630,7 @@ describe("RecapView", () => {
   });
 
   // Regression tests for Wave 1 holistic review findings (#4 and #5)
-  it("prefills practice and letGo from recap suggestions when plan is null or omits them, persists them on save, and preserves explicit plan values", async () => {
+  it("prefills practice and letGo from recap suggestions when plan is null or omits them, and preserves explicit or cleared plan values", () => {
     // 1. When plan omits practice/letGo, prefill from recap.practice and recap.letGo (including after JSON round-trip)
     const base = makeRichWeek();
     const { practice: _planPractice, letGo: _planLetGo, ...planWithoutSuggestions } = base.plan!;
@@ -844,147 +661,35 @@ describe("RecapView", () => {
     expect(draftWithPlanValues.practice).toBe("Finish one concrete milestone before opening Slack.");
     expect(draftWithPlanValues.letGo).toBe("Deferring telemetry cleanup until after Mar 15.");
 
-    // 4. RecapView displays Friday's suggested practice/letGo ready to edit and persists them instead of null
-    const { el, unmount } = await renderRecap({ week: weekWithOmittedPlanSuggestions });
-    try {
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const letGo = el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
-      expect(practice.value).toBe("Protected three morning blocks before opening Slack.");
-      expect(letGo.value).toBe("Skipped optional telemetry refactor.");
-
-      const saveBtn = el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      expect(saveBtn.disabled).toBe(false);
-      await act(async () => void saveBtn.click());
-
-      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
-      expect(writeCall).toBeDefined();
-      const parsed = parseWeek((writeCall[1] as { content: string }).content);
-      expect(parsed).not.toBeNull();
-      expect(parsed?.plan?.practice).toBe("Protected three morning blocks before opening Slack.");
-      expect(parsed?.plan?.letGo).toBe("Skipped optional telemetry refactor.");
-    } finally {
-      unmount();
-    }
+    // 4. Fields cleared in the plan stay blank instead of restoring recap suggestions
+    const cleared = applyDirectionEdits(base, { priorities: base.plan!.priorities, practice: "", letGo: "   " });
+    const reloaded = makeInitialDirectionDraft(parseWeek(JSON.stringify(cleared))!);
+    expect(reloaded.practice).toBe("");
+    expect(reloaded.letGo).toBe("");
   });
 
-  it("keeps explicitly cleared practice and letGo blank across save, JSON round-trip, and reload instead of restoring recap suggestions", async () => {
+  it("creates a draft plan when week.plan is null and unlinks focus blocks from removed priorities", () => {
     const base = makeRichWeek();
-    expect(base.recap?.practice).toBe("Protected three morning blocks before opening Slack.");
-    expect(base.recap?.letGo).toBe("Skipped optional telemetry refactor.");
+    const created = applyDirectionEdits(
+      { ...base, plan: null },
+      { priorities: [{ title: "Ship weekly studio polish" }], practice: "", letGo: "" },
+    );
+    expect(parseWeek(JSON.stringify(created))?.plan?.status).toBe("draft");
 
-    // Clear both fields in RecapView and save
-    const first = await renderRecap({ week: base });
-    let savedJson = "";
-    try {
-      const practice = first.el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const letGo = first.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
-      await act(async () => {
-        setInputValue(practice, "");
-        setInputValue(letGo, "   ");
-      });
-
-      const saveBtn = first.el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      expect(saveBtn.disabled).toBe(false);
-      await act(async () => void saveBtn.click());
-
-      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
-      expect(writeCall).toBeDefined();
-      savedJson = (writeCall[1] as { content: string }).content;
-    } finally {
-      first.unmount();
-    }
-
-    // Round-trip through JSON.stringify -> parseWeek -> makeInitialDirectionDraft
-    const parsedFromDisk = parseWeek(savedJson);
-    expect(parsedFromDisk).not.toBeNull();
-    expect(parsedFromDisk?.plan?.practice).toBeNull();
-    expect(parsedFromDisk?.plan?.letGo).toBeNull();
-
-    const roundTripped = parseWeek(JSON.stringify(parsedFromDisk))!;
-    expect(roundTripped.plan?.practice).toBeNull();
-    expect(roundTripped.plan?.letGo).toBeNull();
-
-    const reloadedDraft = makeInitialDirectionDraft(roundTripped);
-    expect(reloadedDraft.practice).toBe("");
-    expect(reloadedDraft.letGo).toBe("");
-
-    // Re-rendering RecapView with the reloaded week keeps both fields blank and clean (not dirty)
-    const reloaded = await renderRecap({ week: roundTripped });
-    try {
-      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-practice")!.value).toBe("");
-      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!.value).toBe("");
-      expect(reloaded.el.querySelector<HTMLButtonElement>(".recap-save-direction")!.disabled).toBe(true);
-    } finally {
-      reloaded.unmount();
-    }
-  });
-
-  it("enables Save direction when clearing prefilled recap suggestions on a plan that omits practice and letGo without changing priorities", async () => {
-    const base = makeRichWeek();
-    const { practice: _planPractice, letGo: _planLetGo, ...planWithoutSuggestions } = base.plan!;
-    const weekWithOmittedSuggestions = parseWeek(
-      JSON.stringify({
-        ...base,
-        plan: {
-          ...planWithoutSuggestions,
-          status: "draft",
-          confirmedAt: null,
-        },
-      }),
-    )!;
-    expect(weekWithOmittedSuggestions.plan?.practice).toBeUndefined();
-    expect(weekWithOmittedSuggestions.plan?.letGo).toBeUndefined();
-
-    const onWeekSaved = vi.fn();
-    const first = await renderRecap({ week: weekWithOmittedSuggestions, onWeekSaved });
-    let savedJson = "";
-    try {
-      const practice = first.el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const letGo = first.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!;
-      expect(practice.value).toBe("Protected three morning blocks before opening Slack.");
-      expect(letGo.value).toBe("Skipped optional telemetry refactor.");
-
-      // Clear BOTH prefilled inputs without touching priorities
-      await act(async () => {
-        setInputValue(practice, "");
-        setInputValue(letGo, "");
-      });
-
-      const saveBtn = first.el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      expect(saveBtn.disabled).toBe(false);
-      expect(first.el.textContent).not.toContain("Synced with week.json");
-
-      await act(async () => void saveBtn.click());
-
-      expect(onWeekSaved).toHaveBeenCalledTimes(1);
-      const savedWeekArg = onWeekSaved.mock.calls[0][0] as WeekData;
-      expect(savedWeekArg.plan?.practice).toBeNull();
-      expect(savedWeekArg.plan?.letGo).toBeNull();
-
-      const writeCall = invokeMock.mock.calls.find(([cmd]) => cmd === "write_config_file")!;
-      expect(writeCall).toBeDefined();
-      savedJson = (writeCall[1] as { content: string }).content;
-    } finally {
-      first.unmount();
-    }
-
-    // Round-trip via JSON.stringify -> parseWeek and reload RecapView
-    const parsed = parseWeek(savedJson)!;
-    expect(parsed.plan?.practice).toBeNull();
-    expect(parsed.plan?.letGo).toBeNull();
-    const roundTripped = parseWeek(JSON.stringify(parsed))!;
-    expect(roundTripped.plan?.practice).toBeNull();
-    expect(roundTripped.plan?.letGo).toBeNull();
-
-    const reloaded = await renderRecap({ week: roundTripped });
-    try {
-      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-practice")!.value).toBe("");
-      expect(reloaded.el.querySelector<HTMLTextAreaElement>("#recap-let-go")!.value).toBe("");
-      expect(reloaded.el.querySelector<HTMLButtonElement>(".recap-save-direction")!.disabled).toBe(true);
-      expect(reloaded.el.textContent).toContain("Synced with week.json");
-    } finally {
-      reloaded.unmount();
-    }
+    const block = {
+      id: "fb-1",
+      title: "Deep work: ranking dashboard",
+      date: "2027-02-18",
+      start: "11:00",
+      end: "12:30",
+      priorityId: "p-ranking",
+      calendarEventId: "cal-evt-999",
+    };
+    const edited = applyDirectionEdits(
+      { ...base, plan: { ...base.plan!, focusBlocks: [block] } },
+      { priorities: base.plan!.priorities.filter((p) => p.id !== "p-ranking"), practice: "", letGo: "" },
+    );
+    expect(edited.plan?.focusBlocks).toEqual([{ ...block, priorityId: null }]);
   });
 
   it("resets status to draft and confirmedAt to null when editing direction on a previously confirmed plan", () => {

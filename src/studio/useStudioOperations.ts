@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { SyncReport } from "./plannerUtils";
 
-type Operation = "sync" | "cleanup" | "reload" | "direction";
+type Operation = "sync" | "cleanup" | "reload";
 
 /** Owned by the studio window so switching tabs cannot release a pending write. */
 export function useStudioOperations() {

@@ -345,7 +345,7 @@ describe("WeeklyStudioApp", () => {
     }
   });
 
-  it("loads yearly goals from quarterly-focus.json into Recap and syncs saved direction to Plan tab", async () => {
+  it("loads yearly goals from quarterly-focus.json into Recap", async () => {
     focusResponse = {
       content: JSON.stringify({
         ...focusFixture,
@@ -357,48 +357,14 @@ describe("WeeklyStudioApp", () => {
     const { el, unmount } = await renderStudio();
     try {
       expect(el.querySelector(".recap-year-goals")?.textContent).toContain("Ship reliable search");
-
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      practice.focus();
-      // Pressing Escape while typing blurs the field rather than closing the whole studio.
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      });
-      expect(invokeMock).not.toHaveBeenCalledWith("close_weekly_studio", undefined);
-
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      await act(async () => {
-        setter.call(practice, "Protect two deep morning blocks.");
-        practice.dispatchEvent(new Event("input", { bubbles: true }));
-        practice.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-
-      const saveBtn = el.querySelector<HTMLButtonElement>(".recap-save-direction")!;
-      await act(async () => void saveBtn.click());
-
-      const planTab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
-        b.textContent?.includes("Plan"),
-      )!;
-      await act(async () => {
-        planTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-      });
-      expect(el.textContent).toContain("Protect two deep morning blocks.");
     } finally {
       unmount();
     }
   });
 
-  it("preserves unsaved direction edits and hidden Personal Context state across Recap <-> Plan tab switches", async () => {
+  it("preserves hidden Personal Context state across Recap <-> Plan tab switches", async () => {
     const { el, unmount } = await renderStudio();
     try {
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      await act(async () => {
-        setter.call(practice, "Unsaved practice draft across tabs");
-        practice.dispatchEvent(new Event("input", { bubbles: true }));
-        practice.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-
       const personalToggle = el.querySelector<HTMLButtonElement>(".recap-personal-toggle")!;
       await act(async () => void personalToggle.click());
       expect(el.querySelector(".recap-personal-body")?.getAttribute("data-blurred")).toBe("true");
@@ -413,14 +379,29 @@ describe("WeeklyStudioApp", () => {
       await act(async () => {
         planTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       });
-      expect(el.querySelector("#recap-practice")).toBeNull();
+      expect(el.querySelector(".recap-personal-card")).toBeNull();
 
       await act(async () => {
         recapTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       });
 
-      expect(el.querySelector<HTMLTextAreaElement>("#recap-practice")?.value).toBe("Unsaved practice draft across tabs");
       expect(el.querySelector(".recap-personal-body")?.getAttribute("data-blurred")).toBe("true");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("blurs a focused field on Escape instead of closing the studio", async () => {
+    const { el, unmount } = await renderStudio({ initialTab: "plan" });
+    try {
+      const box = el.querySelector<HTMLTextAreaElement>(".planner-chat-rail textarea")!;
+      box.focus();
+      expect(document.activeElement).toBe(box);
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(document.activeElement).not.toBe(box);
+      expect(invokeMock).not.toHaveBeenCalledWith("close_weekly_studio", undefined);
     } finally {
       unmount();
     }
@@ -444,7 +425,7 @@ describe("WeeklyStudioApp", () => {
     }
   });
 
-  it("opens directly in Plan Next Week when configured and preserves Plan state + live Recap whisper across tab switches", async () => {
+  it("opens directly in Plan Next Week when configured and preserves Plan state across tab switches", async () => {
     const { el, unmount } = await renderStudio({ initialTab: "plan", initialWeekOffset: 1 });
     try {
       expect(el.querySelector(".planner-week-range")?.textContent).toContain("Nov 23");
@@ -453,16 +434,7 @@ describe("WeeklyStudioApp", () => {
       const whisper = el.querySelector<HTMLButtonElement>(".planner-recap-link")!;
       await act(async () => void whisper.click());
 
-      // Edit practice in Recap without saving yet
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      await act(async () => {
-        setter.call(practice, "Live whisper practice edit");
-        practice.dispatchEvent(new Event("input", { bubbles: true }));
-        practice.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-
-      // Switch back to Plan -> Next Week selection is preserved AND live practice edit appears in whisper
+      // Switch back to Plan -> Next Week selection is preserved
       const planTab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
         b.textContent?.includes("Plan"),
       )!;
@@ -470,13 +442,12 @@ describe("WeeklyStudioApp", () => {
         planTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       });
       expect(el.querySelector(".planner-week-range")?.textContent).toContain("Nov 23");
-      expect(el.querySelector(".planner-recap-link")?.textContent).toContain("Live whisper practice edit");
     } finally {
       unmount();
     }
   });
 
-  it("preserves unsaved staged Plan focus blocks across Recap direction saves, retains Calendar undo ledger across Reload, and applies a Claude patch finished while on Recap", async () => {
+  it("preserves unsaved staged Plan focus blocks across Recap visits, retains Calendar undo ledger across Reload, and applies a Claude patch finished while on Recap", async () => {
     const { el, unmount } = await renderStudio({ initialTab: "plan" });
     try {
       await act(async () => void (await new Promise((r) => setTimeout(r, 60))));
@@ -503,16 +474,8 @@ describe("WeeklyStudioApp", () => {
       });
       await act(async () => void (await new Promise((r) => setTimeout(r, 60))));
 
-      // Switch to Recap, save direction edits, AND let the Claude turn finish while unmounted
+      // Switch to Recap and let the Claude turn finish while unmounted
       await act(async () => void el.querySelector<HTMLButtonElement>(".planner-recap-link")!.click());
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      await act(async () => {
-        setter.call(practice, "Saved from Recap without wiping Plan");
-        practice.dispatchEvent(new Event("input", { bubbles: true }));
-        practice.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      await act(async () => void el.querySelector<HTMLButtonElement>(".recap-save-direction")!.click());
 
       const replyText = [
         "Added a Tuesday morning block.",
@@ -544,17 +507,13 @@ describe("WeeklyStudioApp", () => {
       expect(el.querySelector('[data-drop-kind="day-strip"][data-day="2026-11-20"]')?.textContent).toContain("Backlog audit");
       expect(el.querySelector('[data-day-column="2026-11-16"]')?.textContent).toContain("Studio inbox task");
       expect(el.querySelector('[data-day-column="2026-11-17"]')?.textContent).toContain("Focus: While on Recap");
-      expect(el.querySelector(".planner-whisper-practice")?.textContent).toContain("Saved from Recap without wiping Plan");
 
       // 3. Trigger Lock Week & Sync where Calendar succeeds but week.json hits mtime conflict -> Reload -> Undo ledger persists!
       writeShouldFail = true;
       await act(async () => void el.querySelector<HTMLButtonElement>(".planner-lock-sync-btn")!.click());
       await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
 
-      expect(configWrites()).toHaveLength(2); // Recap save, then the actual failed Plan write
-      const recapSaved = JSON.parse(String(configWrites()[0][1]?.content)) as typeof weekFixture;
-      expect(recapSaved.plan.status).toBe("draft");
-      expect(recapSaved.plan.confirmedAt).toBeNull();
+      expect(configWrites()).toHaveLength(1); // The failed Plan write
       expect(el.textContent).toContain("week.json changed on disk since load");
       expect(calendarCreateSeq).toBe(4);
       expect(dueCommands()).toEqual([["in-studio-1", "2026-11-16"], ["scheduled", "2026-11-20"]]);
@@ -566,7 +525,7 @@ describe("WeeklyStudioApp", () => {
       await click(el, ".planner-lock-sync-btn");
       expect(el.textContent).toContain("Week locked & synced");
       expect(calendarCreateSeq).toBe(4);
-      const saved = JSON.parse(String(configWrites()[2][1]?.content)) as typeof weekFixture;
+      const saved = JSON.parse(String(configWrites()[1][1]?.content)) as typeof weekFixture;
       expect(saved.plan.status).toBe("confirmed");
       expect(saved.plan.confirmedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
       expect(saved.plan.focusBlocks.map((block) => block.calendarEventId)).toEqual(["STUDIO-EK-1", "STUDIO-EK-2"]);
@@ -615,98 +574,6 @@ describe("WeeklyStudioApp", () => {
     } finally {
       window.history.replaceState({}, "", origUrl);
       vi.useRealTimers();
-    }
-  });
-
-  it("clears a stale Week locked & synced banner after Recap direction saves while preserving partial-failure cleanup reports", async () => {
-    const { el, unmount } = await renderStudio({ initialTab: "plan" });
-    try {
-      // 1. Fully lock & sync -> "Week locked & synced" banner appears
-      await click(el, ".planner-lock-sync-btn");
-      expect(el.querySelector(".planner-sync-report")?.textContent).toContain("Week locked & synced");
-
-      // 2. Edit & save Recap direction -> returns plan.status to "draft" and clears the stale confirmation banner
-      await switchTab(el, "Recap");
-      const practice = el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      await act(async () => {
-        setter.call(practice, "Updated practice invalidates prior lock");
-        practice.dispatchEvent(new Event("input", { bubbles: true }));
-        practice.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      await click(el, ".recap-save-direction");
-
-      await switchTab(el, "Plan");
-      expect(el.querySelector(".planner-sync-report")).toBeNull();
-      expect(el.textContent).not.toContain("Week locked & synced");
-      expect(el.querySelector("header")?.textContent).toContain("draft");
-    } finally {
-      unmount();
-    }
-
-    // 3. Partial-failure sync (Calendar events created, week.json write conflicts) -> Recap save preserves report & Undo button
-    const second = await renderStudio({ initialTab: "plan" });
-    try {
-      writeShouldFail = true;
-      await click(second.el, ".planner-lock-sync-btn");
-      expect(second.el.querySelector(".planner-sync-report")?.textContent).toContain("Partial sync");
-      expect(second.el.querySelector(".planner-undo-calendar-btn")?.textContent).toContain("Undo 2 created Calendar blocks");
-
-      writeShouldFail = false;
-      await switchTab(second.el, "Recap");
-      const practice = second.el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      await act(async () => {
-        setter.call(practice, "Keep partial failure report visible");
-        practice.dispatchEvent(new Event("input", { bubbles: true }));
-        practice.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      await click(second.el, ".recap-save-direction");
-
-      await switchTab(second.el, "Plan");
-      expect(second.el.querySelector(".planner-sync-report")?.textContent).toContain("Partial sync");
-      expect(second.el.querySelector(".planner-undo-calendar-btn")?.textContent).toContain("Undo 2 created Calendar blocks");
-    } finally {
-      second.unmount();
-    }
-
-    // 4. Write conflict creating 2 Calendar blocks -> reload (revised times) -> successful retry Lock
-    //    (now syncReport.status === "confirmed" AND createdCalendarLedger.length === 2) -> edit & save Recap ->
-    //    header shows draft, "Week locked & synced" is GONE, AND "Undo 2 created Calendar blocks" is STILL rendered.
-    const third = await renderStudio({ initialTab: "plan" });
-    try {
-      writeShouldFail = true;
-      await click(third.el, ".planner-lock-sync-btn");
-      expect(third.el.querySelector(".planner-undo-calendar-btn")?.textContent).toContain("Undo 2 created Calendar blocks");
-
-      const revised = structuredClone(weekFixture);
-      revised.plan.focusBlocks[0].start = "09:30";
-      revised.plan.focusBlocks[1].start = "10:30";
-      weekResponse = { content: JSON.stringify(revised), mtime: 2 };
-      await click(third.el, '[aria-label="Reload"]');
-
-      writeShouldFail = false;
-      await click(third.el, ".planner-lock-sync-btn");
-      expect(third.el.querySelector(".planner-sync-report")?.textContent).toContain("Week locked & synced");
-      expect(third.el.querySelector(".planner-undo-calendar-btn")?.textContent).toContain("Undo 2 created Calendar blocks");
-
-      await switchTab(third.el, "Recap");
-      const practice = third.el.querySelector<HTMLTextAreaElement>("#recap-practice")!;
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      await act(async () => {
-        setter.call(practice, "Recap edit clears confirmed banner but keeps cleanup button");
-        practice.dispatchEvent(new Event("input", { bubbles: true }));
-        practice.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      await click(third.el, ".recap-save-direction");
-
-      await switchTab(third.el, "Plan");
-      expect(third.el.querySelector("header")?.textContent).toContain("draft");
-      expect(third.el.querySelector(".planner-sync-report")).toBeNull();
-      expect(third.el.textContent).not.toContain("Week locked & synced");
-      expect(third.el.querySelector(".planner-undo-calendar-btn")?.textContent).toContain("Undo 2 created Calendar blocks");
-    } finally {
-      third.unmount();
     }
   });
 });
