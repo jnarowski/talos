@@ -92,7 +92,7 @@ export default function WeeklyStudioApp({
   const [replyPatchOutcomes, setReplyPatchOutcomes] = useState<Record<string, ReplyPatchOutcome>>({});
 
   const operations = useStudioOperations();
-  const { begin, finish, setSyncReport } = operations;
+  const { begin, finish } = operations;
   const load = useCallback(async (ledger: CreatedBlockRef[] = []) => {
     if (!begin("reload")) return;
     setState({ kind: "loading" });
@@ -195,37 +195,6 @@ export default function WeeklyStudioApp({
 
   const week = state.kind === "ready" ? state.week : null;
   const weekMtime = state.kind === "ready" ? state.mtime : undefined;
-
-  /**
-   * Recap direction save: updates week.json direction fields while preserving unsaved staged
-   * Plan focus blocks, due dates, and triage decisions (reconciling only removed priorityIds).
-   * Clears any prior fully-confirmed sync banner since direction edits return plan.status to "draft",
-   * while preserving partial-failure reports and pending Calendar cleanup state.
-   */
-  const handleRecapSaved = useCallback(
-    (nextWeek: WeekData, nextMtime: number) => {
-      setDirectionDraft(makeInitialDirectionDraft(nextWeek));
-      const validPriorityIds = new Set(
-        (nextWeek.plan?.priorities ?? []).map((p) => p.id).filter((id): id is string => Boolean(id)),
-      );
-      setStagedPlan((prev) => {
-        if (!prev) return createInitialStagedState(nextWeek);
-        return {
-          ...prev,
-          focusBlocks: prev.focusBlocks.map((block) =>
-            block.priorityId && !validPriorityIds.has(block.priorityId)
-              ? { ...block, priorityId: null }
-              : block,
-          ),
-        };
-      });
-      setSyncReport((prev) =>
-        prev && prev.status === "confirmed" && prev.failed.length === 0 ? null : prev,
-      );
-      setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
-    },
-    [setSyncReport],
-  );
 
   /** Plan Lock & Sync confirmation: syncs focusBlocks and workHours.includeWeekend to confirmed week.json. */
   const handlePlanSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
@@ -354,16 +323,11 @@ export default function WeeklyStudioApp({
           <>
             <TabsContent value="recap" className="mt-0 min-h-0 flex-1 overflow-hidden">
               <RecapView
-                operations={operations}
                 week={week}
                 yearGoals={focusContext.yearGoals}
                 yearLabel={focusContext.yearLabel}
-                weekMtime={weekMtime}
-                onWeekSaved={handleRecapSaved}
                 personalHidden={personalHidden}
                 onPersonalHiddenChange={setPersonalHidden}
-                draft={directionDraft ?? undefined}
-                onDraftChange={setDirectionDraft}
               />
             </TabsContent>
 

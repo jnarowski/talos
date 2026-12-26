@@ -14,9 +14,6 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const MIN_WEEK_PRIORITIES = 1;
-export const MAX_WEEK_PRIORITIES = 3;
-
 function parseIsoUtcMs(isoDate: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
   if (!m) return null;
@@ -292,18 +289,6 @@ export function makeInitialDirectionDraft(week: WeekData): DirectionDraftState {
     practice,
     letGo,
   };
-}
-
-/** Validates that a direction draft contains between 1 and 3 non-empty priorities. */
-export function validateDirectionDraft(draft: DirectionDraft): string | null {
-  const count = draft.priorities.filter((p) => p.title.trim().length > 0).length;
-  if (count < MIN_WEEK_PRIORITIES) {
-    return "Add at least 1 priority for next week before saving.";
-  }
-  if (count > MAX_WEEK_PRIORITIES) {
-    return `Keep at most ${MAX_WEEK_PRIORITIES} priorities for next week before saving.`;
-  }
-  return null;
 }
 
 /**
