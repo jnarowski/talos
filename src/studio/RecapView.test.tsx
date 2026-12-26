@@ -297,6 +297,31 @@ describe("RecapView", () => {
     }
   });
 
+  it("charts protected time with the change from last week, and omits it when absent", async () => {
+    const weeks = [
+      { week: "2027-W06", morning: 60, evening: 180, sunday: 345 },
+      { week: "2027-W07", morning: 15, evening: 0, sunday: 60 },
+    ];
+    const render = (w: typeof weeks) => renderRecap({ week: { ...makeRichWeek(), protectedTime: { title: "AI in family time", note: "All week: 40 prompts", weeks: w } } });
+    const down = await render(weeks);
+    const up = await render([...weeks].reverse());
+    const absent = await renderRecap();
+    try {
+      const card = down.el.querySelector(".recap-protected-time");
+      expect(card?.textContent).toContain("1 h 15 min");
+      expect(card?.textContent).toContain("8 h 30 min less than last week");
+      expect(card?.textContent).toContain("Mornings 15 min · Evenings 0 min · Sunday 1 h");
+      expect(card?.textContent).toContain("All week: 40 prompts");
+      expect(card?.querySelectorAll(".recap-protected-bar")).toHaveLength(2);
+      expect(up.el.querySelector(".recap-protected-change")?.textContent).toBe("8 h 30 min more than last week");
+      expect(absent.el.querySelector(".recap-protected-time")).toBeNull();
+    } finally {
+      down.unmount();
+      up.unmount();
+      absent.unmount();
+    }
+  });
+
   it("renders yearly goals compass when present and omits it cleanly when absent", async () => {
     const withGoals = await renderRecap({ yearGoals: YEAR_GOALS });
     try {

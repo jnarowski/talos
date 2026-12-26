@@ -3,6 +3,7 @@ import {
   resolveWorkHours,
   type WeekData,
   type WeekFeed,
+  type WeekProtectedWeek,
   type WeekGoalEffort,
   type WeekGoalEffortWeek,
   type WeekGoalHealth,
@@ -197,6 +198,16 @@ export function buildRidgeGeometry(days: WeekRecapDay[]): RidgeGeometry {
     linePath,
     areaPath,
   };
+}
+
+export const protectedMinutes = (w: WeekProtectedWeek) => w.morning + w.evening + w.sunday;
+
+/** 45 -> "45 min", 120 -> "2 h", 585 -> "9 h 45 min". */
+export function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
 /** Strictly returns feeds whose placement is "recap" or "both" (schema default "both"), excluding "plan". */

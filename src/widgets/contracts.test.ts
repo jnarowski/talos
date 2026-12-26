@@ -193,6 +193,8 @@ describe("data contracts", () => {
 
     const invalidCases: Array<[string, unknown]> = [
       ["missing plan.capacity", { ...weekFixture, plan: planWithoutCapacity }],
+      ["negative protectedTime minutes", { ...weekFixture, protectedTime: { title: "T", weeks: [{ week: "2026-W47", morning: -1, evening: 0, sunday: 0 }] } }],
+      ["empty protectedTime.weeks", { ...weekFixture, protectedTime: { title: "T", weeks: [] } }],
       ["null plan.capacity", { ...weekFixture, plan: { ...weekFixture.plan, capacity: null } }],
       [
         "incomplete bySource counters (missing meeting)",

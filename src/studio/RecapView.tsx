@@ -18,15 +18,17 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { YearGoal } from "../widgets/quarterlyFocus";
-import type { WeekCoach, WeekData, WeekGoalEffort, WeekPersonalNoteItem } from "../widgets/week";
+import type { WeekCoach, WeekData, WeekGoalEffort, WeekPersonalNoteItem, WeekProtectedTime } from "../widgets/week";
 import {
   buildQuarterWeeks,
   buildRidgeGeometry,
   filterRecapFeeds,
   formatHealth,
+  formatMinutes,
   formatShortDate,
   formatSourceLabel,
   formatWeekday,
+  protectedMinutes,
   sanitizeYearGoals,
 } from "./recapUtils";
 
@@ -365,6 +367,52 @@ function CoachTrendIndicator({ trend }: { trend: WeekCoach["trend"] }) {
     >
       <Icon className="size-3.5 shrink-0" />
     </span>
+  );
+}
+
+/** Lower is better, so only a drop gets the accent colour. */
+function ProtectedTimeCard({ data }: { data: WeekProtectedTime }) {
+  const weeks = data.weeks.slice(-12);
+  const current = weeks[weeks.length - 1];
+  const total = protectedMinutes(current);
+  const previous = weeks.length > 1 ? protectedMinutes(weeks[weeks.length - 2]) : null;
+  const change = previous === null ? null : total - previous;
+  const max = Math.max(1, ...weeks.map(protectedMinutes));
+
+  return (
+    <article className="recap-protected-time mt-6 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-5">
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <div>
+          <h3 className="m-0 font-serif text-[18px] leading-snug font-normal text-[#f3f1eb]">{data.title}</h3>
+          <div className="mt-2 font-serif text-[32px] leading-none text-[#f3f1eb] tabular-nums">{formatMinutes(total)}</div>
+          {change !== null && (
+            <div className={cn("recap-protected-change mt-2 text-[12.5px] tabular-nums", change < 0 ? "text-[#c9a45c]" : "text-[#eeece6]/60")}>
+              {change === 0 ? "Same as last week" : `${formatMinutes(Math.abs(change))} ${change < 0 ? "less" : "more"} than last week`}
+            </div>
+          )}
+        </div>
+        <div className="flex h-16 items-end gap-1.5">
+          {weeks.map((w) => {
+            const minutes = protectedMinutes(w);
+            const label = `${w.week}: ${formatMinutes(minutes)}`;
+            return (
+              <div
+                key={w.week}
+                role="img"
+                aria-label={label}
+                title={label}
+                className={cn("recap-protected-bar w-3.5 rounded-t-[2px]", w === current ? "bg-[#c9a45c]" : "bg-white/[0.16]")}
+                style={{ height: `${Math.max(3, (minutes / max) * 100)}%` }}
+              />
+            );
+          })}
+        </div>
+      </div>
+      <div className="mt-4 border-0 border-t border-solid border-white/[0.065] pt-3 text-[12px] text-[#eeece6]/55 tabular-nums">
+        Mornings {formatMinutes(current.morning)} · Evenings {formatMinutes(current.evening)} · Sunday {formatMinutes(current.sunday)}
+        {data.note && <div className="mt-1">{data.note}</div>}
+      </div>
+    </article>
   );
 }
 
@@ -999,6 +1047,8 @@ export default function RecapView({
             <p className="m-0 mt-1.5 text-[13.5px] text-[#eeece6]/54">
               Exact hits over chances against each coach rubric. Trends appear only when backed by comparable weeks on the same rubric.
             </p>
+
+            {week.protectedTime && <ProtectedTimeCard data={week.protectedTime} />}
 
             {coaches.length > 0 ? (
               <div

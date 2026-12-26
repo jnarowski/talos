@@ -565,6 +565,19 @@
       ]
     }
   ],
+  "protectedTime": {
+    "title": "Screens in family time",
+    "note": "All week: 96 prompts, 4 sessions a day, 38 words a prompt",
+    "weeks": [
+      { "week": "2027-W01", "morning": 45, "evening": 120, "sunday": 180 },
+      { "week": "2027-W02", "morning": 60, "evening": 90, "sunday": 150 },
+      { "week": "2027-W03", "morning": 30, "evening": 105, "sunday": 120 },
+      { "week": "2027-W04", "morning": 45, "evening": 60, "sunday": 90 },
+      { "week": "2027-W05", "morning": 30, "evening": 60, "sunday": 45 },
+      { "week": "2027-W06", "morning": 15, "evening": 45, "sunday": 60 },
+      { "week": "2027-W07", "morning": 15, "evening": 30, "sunday": 30 }
+    ]
+  },
   "feeds": [
     {
       "id": "team-craft-notes",
