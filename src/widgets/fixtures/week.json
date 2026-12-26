@@ -219,6 +219,14 @@
       ]
     }
   ],
+  "protectedTime": {
+    "title": "Screens in family time",
+    "weeks": [
+      { "week": "2026-W45", "morning": 30, "evening": 60, "sunday": 45 },
+      { "week": "2026-W46", "morning": 15, "evening": 45, "sunday": 60 },
+      { "week": "2026-W47", "morning": 15, "evening": 30, "sunday": 30 }
+    ]
+  },
   "feeds": [
     {
       "id": "weekend-events",
