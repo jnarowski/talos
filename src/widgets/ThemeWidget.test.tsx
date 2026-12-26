@@ -13,14 +13,17 @@ import { themeWidget } from "./ThemeWidget";
 const moment = { ...feedFixture.goals[0].activity[0], theme: true, text: "Kept the no-project Sunday." };
 let files: Record<string, unknown> = {};
 
+const invokeMock = vi.fn(async (cmd: string, args?: { name?: string }) =>
+  cmd === "read_config_file" && args?.name ? (args.name in files ? { content: JSON.stringify(files[args.name]), mtime: 1 } : null) : undefined,
+);
+
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(async (cmd: string, args: { name: string }) =>
-    cmd === "read_config_file" ? (args.name in files ? { content: JSON.stringify(files[args.name]), mtime: 1 } : null) : undefined,
-  ),
+  invoke: (cmd: string, args?: { name?: string }) => invokeMock(cmd, args),
 }));
 vi.mock("../sdk/visibility", () => ({ useCanvasVisible: () => true }));
 
 beforeEach(() => {
+  invokeMock.mockClear();
   files = {
     "quarterly-focus.json": { ...focusFixture, theme: { ...focusFixture.theme, summary: "Staying when every instinct says escape.\n\nReps, not revelations." } },
     "feed.json": { ...feedFixture, themeMoments: [moment] },
@@ -119,5 +122,15 @@ describe("ThemeWidget", () => {
     files["week.json"] = { ...weekFixture, plan: { ...weekFixture.plan, practice: 42 } };
     const elMalformed = await renderTheme();
     expect(elMalformed.querySelector(".theme-practice")).toBeNull();
+  });
+
+  it("exposes a subtle Weekly Studio trigger button that opens the studio window", async () => {
+    const el = await renderTheme();
+    const trigger = el.querySelector<HTMLButtonElement>(".theme-open-studio");
+    expect(trigger).not.toBeNull();
+    expect(trigger?.textContent).toContain("Weekly Studio");
+
+    await act(async () => void trigger!.click());
+    expect(invokeMock).toHaveBeenCalledWith("open_weekly_studio", undefined);
   });
 });

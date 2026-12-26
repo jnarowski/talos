@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/App.css";
 import { FocusLogContext } from "../src/sdk/focusLog";
+import WeeklyStudioApp from "../src/studio/WeeklyStudioApp";
 import { NOTE_COLORS } from "../src/widgets/NoteWidget";
 import { registry } from "../src/widgets/registry";
 import type { Attention, Config } from "../src/widgets/types";
@@ -111,14 +112,35 @@ function http(url: string): unknown {
   return {};
 }
 
-mockWindows("canvas-demo");
+const q = new URLSearchParams(location.search);
+
+const initialWeek = q.get("personal") === "0" ? (() => { const { personal: _p, ...rest } = week; return rest; })() : week;
+const demoFiles: Record<string, { content: string; mtime: number }> = {
+  "feed.json": { content: JSON.stringify(feed), mtime: 1 },
+  "quarterly-focus.json": { content: JSON.stringify(focus), mtime: 1 },
+  "meeting-prep.json": { content: JSON.stringify(prep), mtime: 1 },
+  "week.json": { content: JSON.stringify(initialWeek), mtime: 1 },
+};
+
+mockWindows(q.get("window") === "weekly-studio" ? "weekly-studio" : "canvas-demo");
 mockIPC(
   (cmd, args) => {
-    const a = args as Record<string, any>;
+    const a = (args ?? {}) as Record<string, any>;
     if (cmd === "read_config_file") {
-      const files: Record<string, unknown> = { "feed.json": feed, "quarterly-focus.json": focus, "meeting-prep.json": prep, "week.json": week };
-      const c = files[a.name];
-      return c ? { content: JSON.stringify(c), mtime: 1 } : null;
+      const f = demoFiles[a.name];
+      return f ? { ...f } : null;
+    }
+    if (cmd === "write_config_file") {
+      const current = demoFiles[a.name];
+      if (typeof a.expectedMtime === "number" && current && current.mtime !== a.expectedMtime) {
+        throw new Error("conflict");
+      }
+      const nextMtime = (current?.mtime ?? 0) + 1;
+      demoFiles[a.name] = { content: String(a.content ?? ""), mtime: nextMtime };
+      return nextMtime;
+    }
+    if (cmd === "open_weekly_studio" || cmd === "close_weekly_studio" || cmd === "open_external") {
+      return null;
     }
     if (cmd === "http_request") return { status: 200, body: JSON.stringify(http(a.request.url)) };
     if (cmd === "calendar_events") return EVENTS.filter((e) => e.start >= a.start && e.start < a.end);
@@ -133,15 +155,18 @@ mockIPC(
   { shouldMockEvents: true },
 );
 
+// ?window=weekly-studio(&personal=0) renders the full-screen Friday Recap Studio.
 // ?w=feed&width=380&height=420&title=Pulse&config={...}&click=.selector&clickText=Text&notitle=1&bg=%23hex&wall=NN
 // ?scene=desktop lays out several widgets like a real desktop instead; center=1 centers the stage in the window.
-const q = new URLSearchParams(location.search);
 // Page backdrop behind the frosted widgets: a CSS color (bg=%23101218), or wall=NN for one of the Quote widget's
 // landscapes as a desktop wallpaper. Default: the app's own background.
 const wall = q.get("wall");
-document.body.style.background = wall
-  ? `center / cover no-repeat url(${new URL(`../src/assets/landscapes/${wall.padStart(2, "0")}.jpg`, import.meta.url).href})`
-  : (q.get("bg") ?? "rgb(22 25 36)");
+document.body.style.background =
+  q.get("window") === "weekly-studio"
+    ? "#111110"
+    : wall
+      ? `center / cover no-repeat url(${new URL(`../src/assets/landscapes/${wall.padStart(2, "0")}.jpg`, import.meta.url).href})`
+      : (q.get("bg") ?? "rgb(22 25 36)");
 document.body.style.minHeight = "100vh";
 
 type Placed = { type: string; x?: number; y?: number; w?: number; h?: number; title?: string; config?: Config };
@@ -254,7 +279,11 @@ function Harness() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <FocusLogContext.Provider value={{ sessions: FOCUS, add: () => {} }}>
-    <Harness />
-  </FocusLogContext.Provider>,
+  q.get("window") === "weekly-studio" ? (
+    <WeeklyStudioApp />
+  ) : (
+    <FocusLogContext.Provider value={{ sessions: FOCUS, add: () => {} }}>
+      <Harness />
+    </FocusLogContext.Provider>
+  ),
 );

@@ -6,7 +6,7 @@
     "label": "Feb 15 – 19, 2027",
     "week": "2027-W07"
   },
-  "updatedAt": "2027-02-18T08:30:00-07:00",
+  "updatedAt": "2027-02-19T15:30:00-07:00",
   "workHours": {
     "start": 9,
     "end": 15,
@@ -31,6 +31,14 @@
         "projectId": "ranking-v2",
         "done": false,
         "url": "https://linear.app/acme/project/ranking-v2-def456"
+      },
+      {
+        "id": "p-running",
+        "title": "Complete three morning runs and lock in half-marathon training plan",
+        "goalId": "get-stronger",
+        "projectId": null,
+        "done": false,
+        "url": null
       }
     ],
     "practice": "Finish one concrete milestone before opening Slack.",
@@ -55,34 +63,75 @@
       "focusHours": 8,
       "openHours": 11.5,
       "load": "balanced",
-      "note": null
+      "note": "Two mornings held open for search cutover and ranking schema work."
     }
   },
   "recap": {
     "headline": "Seven of ten large tenants are now on the new search index",
-    "lede": "p95 latency dropped from 410 ms to 240 ms after Priya's backfill fix; Ranking v2 still needs the new events column.",
+    "lede": "p95 latency dropped from 410 ms to 240 ms after Priya's backfill fix landed Wednesday; Ranking v2 still waits on the new events column before the dashboard can ship.",
     "days": [
-      { "date": "2027-02-15", "weekday": "Mon", "summary": "Confirmed weekly priorities and scoped the tenant backfill." },
-      { "date": "2027-02-16", "weekday": "Tue", "summary": "Cut over four tenants and verified latency metrics." },
-      { "date": "2027-02-17", "weekday": "Wed", "summary": "Reviewed backfill fix with Priya; p95 dropped to 240 ms." },
-      { "date": "2027-02-18", "weekday": "Thu", "summary": "Drafted the events-column proposal for Ranking v2." },
-      { "date": "2027-02-19", "weekday": "Fri", "summary": "Published weekly update and cleared eng planning follow-ups." }
+      {
+        "date": "2027-02-15",
+        "weekday": "Mon",
+        "summary": "Confirmed weekly priorities and scoped the tenant backfill order.",
+        "highlights": ["Protected morning maker block"],
+        "focusHours": 2.5,
+        "meetingHours": 2
+      },
+      {
+        "date": "2027-02-16",
+        "weekday": "Tue",
+        "summary": "Cut over four large tenants and verified index latency telemetry.",
+        "highlights": ["Zero-downtime tenant cutover"],
+        "focusHours": 3,
+        "meetingHours": 1.5
+      },
+      {
+        "date": "2027-02-17",
+        "weekday": "Wed",
+        "summary": "Reviewed Priya's backfill fix; live p95 dropped from 410 ms to 240 ms.",
+        "highlights": ["p95 halved on live traffic"],
+        "focusHours": 3.5,
+        "meetingHours": 1
+      },
+      {
+        "date": "2027-02-18",
+        "weekday": "Thu",
+        "summary": "Drafted the events-column migration proposal after dashboard slipped.",
+        "highlights": ["Aligned with Jordan on schema owner"],
+        "focusHours": 1,
+        "meetingHours": 3.5
+      },
+      {
+        "date": "2027-02-19",
+        "weekday": "Fri",
+        "summary": "Published weekly update and cleared engineering planning follow-ups.",
+        "highlights": ["Weekly update shipped before noon"],
+        "focusHours": 2,
+        "meetingHours": 2
+      }
     ],
-    "high": "Watching search p95 drop by nearly half on live tenants.",
-    "low": "Events table schema slipped the ranking dashboard by a week.",
+    "high": "Watching live search p95 drop from 410 ms to 240 ms across seven large tenants.",
+    "low": "Thursday afternoon drifted into reactive schema threads after the events-column slip.",
     "moved": [
       {
         "title": "Indexing pipeline",
         "goalId": "make-search-fast",
         "detail": "7 of 10 large tenants migrated; p95 down to 240 ms.",
         "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+      },
+      {
+        "title": "Weekly written update",
+        "goalId": "lead-a-project-end-to-end",
+        "detail": "Published 7th consecutive Friday update with clear owners and dates.",
+        "url": "https://docs.example.com/search-weekly-w07"
       }
     ],
     "stuck": [
       {
         "title": "Ranking v2 dashboard",
         "goalId": "make-search-fast",
-        "detail": "Blocked on the new events column migration.",
+        "detail": "Blocked on the new events table column migration.",
         "url": "https://linear.app/acme/project/ranking-v2-def456"
       }
     ],
@@ -97,19 +146,474 @@
       "health": "onTrack",
       "weeks": [
         {
-          "week": "2027-02-15",
-          "total": 4,
-          "bySource": { "todoist": 1, "obsidian": 0, "linear": 2, "meeting": 1 },
+          "week": "2027-01-04",
+          "total": 2,
+          "bySource": { "todoist": 1, "obsidian": 1, "linear": 0, "meeting": 0 },
           "actions": [
+            {
+              "date": "2027-01-06",
+              "source": "obsidian",
+              "title": "Drafted Search rewrite RFC milestone breakdown",
+              "url": "obsidian://open?vault=Notes&file=Search%20rewrite%20RFC"
+            },
+            {
+              "date": "2027-01-08",
+              "source": "todoist",
+              "title": "Benchmark baseline p95 latency for top 10 tenants",
+              "url": "todoist://task?id=a101"
+            }
+          ]
+        },
+        {
+          "week": "2027-01-11",
+          "total": 3,
+          "bySource": { "todoist": 1, "obsidian": 0, "linear": 1, "meeting": 1 },
+          "actions": [
+            {
+              "date": "2027-01-13",
+              "source": "linear",
+              "title": "Stood up dual-write indexing worker in staging",
+              "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+            },
+            {
+              "date": "2027-01-15",
+              "source": "meeting",
+              "title": "Search architecture review with Priya and Sam",
+              "url": null
+            }
+          ]
+        },
+        {
+          "week": "2027-01-18",
+          "total": 2,
+          "bySource": { "todoist": 0, "obsidian": 1, "linear": 1, "meeting": 0 },
+          "actions": [
+            {
+              "date": "2027-01-20",
+              "source": "linear",
+              "title": "Migrated first staging shadow tenant",
+              "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+            }
+          ]
+        },
+        {
+          "week": "2027-01-25",
+          "total": 4,
+          "bySource": { "todoist": 1, "obsidian": 1, "linear": 1, "meeting": 1 },
+          "actions": [
+            {
+              "date": "2027-01-27",
+              "source": "linear",
+              "title": "Shipped Ranking v2 experiment flag behind feature toggle",
+              "url": "https://linear.app/acme/project/ranking-v2-def456"
+            },
+            {
+              "date": "2027-01-29",
+              "source": "obsidian",
+              "title": "Documented tenant rollback checklist",
+              "url": "obsidian://open?vault=Notes&file=Tenant%20Rollback"
+            }
+          ]
+        },
+        {
+          "week": "2027-02-01",
+          "total": 3,
+          "bySource": { "todoist": 1, "obsidian": 0, "linear": 2, "meeting": 0 },
+          "actions": [
+            {
+              "date": "2027-02-04",
+              "source": "linear",
+              "title": "Cut over first three enterprise tenants to new index",
+              "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+            }
+          ]
+        },
+        {
+          "week": "2027-02-08",
+          "total": 3,
+          "bySource": { "todoist": 1, "obsidian": 1, "linear": 1, "meeting": 0 },
+          "actions": [
+            {
+              "date": "2027-02-10",
+              "source": "obsidian",
+              "title": "Captured empty-tenant backfill edge case notes",
+              "url": "obsidian://open?vault=Notes&file=Backfill%20Notes"
+            },
+            {
+              "date": "2027-02-12",
+              "source": "linear",
+              "title": "Flagged missing events column blocking Ranking dashboard",
+              "url": "https://linear.app/acme/project/ranking-v2-def456"
+            }
+          ]
+        },
+        {
+          "week": "2027-02-15",
+          "total": 5,
+          "bySource": { "todoist": 1, "obsidian": 1, "linear": 2, "meeting": 1 },
+          "actions": [
+            {
+              "date": "2027-02-16",
+              "source": "linear",
+              "title": "Migrated four additional large tenants (7 of 10 live)",
+              "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+            },
             {
               "date": "2027-02-17",
               "source": "linear",
-              "title": "Migrated seven of ten large tenants to the new index",
+              "title": "Reviewed Priya's backfill fix; p95 dropped 410 ms -> 240 ms",
               "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+            },
+            {
+              "date": "2027-02-17",
+              "source": "obsidian",
+              "title": "Logged tenant latency before/after comparison",
+              "url": "obsidian://open?vault=Notes&file=Search%20Latency%20W07"
+            },
+            {
+              "date": "2027-02-18",
+              "source": "todoist",
+              "title": "Draft the events-column ticket for Ranking v2",
+              "url": "todoist://task?id=t2"
+            },
+            {
+              "date": "2027-02-18",
+              "source": "meeting",
+              "title": "Search sync: aligned with Jordan on events schema owner",
+              "url": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lead-a-project-end-to-end",
+      "title": "Lead a project end to end",
+      "milestones": { "done": 1, "total": 2 },
+      "health": "atRisk",
+      "weeks": [
+        {
+          "week": "2027-01-11",
+          "total": 2,
+          "bySource": { "todoist": 0, "obsidian": 1, "linear": 0, "meeting": 1 },
+          "actions": [
+            {
+              "date": "2027-01-14",
+              "source": "obsidian",
+              "title": "Drafted Ranking v2 cross-team scope proposal",
+              "url": "obsidian://open?vault=Notes&file=Ranking%20v2%20Proposal"
+            }
+          ]
+        },
+        {
+          "week": "2027-01-25",
+          "total": 3,
+          "bySource": { "todoist": 1, "obsidian": 1, "linear": 0, "meeting": 1 },
+          "actions": [
+            {
+              "date": "2027-01-29",
+              "source": "meeting",
+              "title": "Search + Data sign-off on Ranking v2 scope & owners",
+              "url": null
+            }
+          ]
+        },
+        {
+          "week": "2027-02-01",
+          "total": 1,
+          "bySource": { "todoist": 1, "obsidian": 0, "linear": 0, "meeting": 0 },
+          "actions": [
+            {
+              "date": "2027-02-05",
+              "source": "todoist",
+              "title": "Sent Friday written project update (W05)",
+              "url": null
+            }
+          ]
+        },
+        {
+          "week": "2027-02-08",
+          "total": 2,
+          "bySource": { "todoist": 1, "obsidian": 0, "linear": 0, "meeting": 1 },
+          "actions": [
+            {
+              "date": "2027-02-12",
+              "source": "todoist",
+              "title": "Sent Friday written project update (W06)",
+              "url": null
+            }
+          ]
+        },
+        {
+          "week": "2027-02-15",
+          "total": 3,
+          "bySource": { "todoist": 1, "obsidian": 1, "linear": 0, "meeting": 1 },
+          "actions": [
+            {
+              "date": "2027-02-18",
+              "source": "meeting",
+              "title": "1:1 with Priya: aligned on final 3 tenant cutover dates",
+              "url": null
+            },
+            {
+              "date": "2027-02-19",
+              "source": "obsidian",
+              "title": "Wrote W07 project update highlighting schema risk",
+              "url": "obsidian://open?vault=Notes&file=Weekly%20Update%20W07"
+            },
+            {
+              "date": "2027-02-19",
+              "source": "todoist",
+              "title": "Send weekly update to #search-team",
+              "url": "todoist://task?id=t4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "get-stronger",
+      "title": "Get stronger",
+      "milestones": { "done": 2, "total": 4 },
+      "health": "moving",
+      "weeks": [
+        {
+          "week": "2027-01-04",
+          "total": 3,
+          "bySource": { "todoist": 3, "obsidian": 0, "linear": 0, "meeting": 0 },
+          "actions": [
+            { "date": "2027-01-08", "source": "todoist", "title": "Completed 3 morning runs (W01)", "url": null }
+          ]
+        },
+        {
+          "week": "2027-01-18",
+          "total": 3,
+          "bySource": { "todoist": 3, "obsidian": 0, "linear": 0, "meeting": 0 },
+          "actions": [
+            { "date": "2027-01-22", "source": "todoist", "title": "Completed 3 morning runs (W03)", "url": null }
+          ]
+        },
+        {
+          "week": "2027-02-01",
+          "total": 2,
+          "bySource": { "todoist": 2, "obsidian": 0, "linear": 0, "meeting": 0 },
+          "actions": [
+            { "date": "2027-02-05", "source": "todoist", "title": "Two 5k runs before work", "url": null }
+          ]
+        },
+        {
+          "week": "2027-02-08",
+          "total": 3,
+          "bySource": { "todoist": 3, "obsidian": 0, "linear": 0, "meeting": 0 },
+          "actions": [
+            { "date": "2027-02-12", "source": "todoist", "title": "Completed 3 morning runs (W06)", "url": null }
+          ]
+        },
+        {
+          "week": "2027-02-15",
+          "total": 3,
+          "bySource": { "todoist": 2, "obsidian": 1, "linear": 0, "meeting": 0 },
+          "actions": [
+            {
+              "date": "2027-02-16",
+              "source": "todoist",
+              "title": "Run, 5k easy before standup",
+              "url": "todoist://task?id=t5"
+            },
+            {
+              "date": "2027-02-18",
+              "source": "todoist",
+              "title": "Registered for the October riverside half marathon",
+              "url": "todoist://task?id=t3"
+            },
+            {
+              "date": "2027-02-19",
+              "source": "obsidian",
+              "title": "Sketched 12-week mileage ramp in training log",
+              "url": "obsidian://open?vault=Notes&file=Half%20Marathon%20Plan"
             }
           ]
         }
       ]
     }
-  ]
+  ],
+  "coaches": [
+    {
+      "slug": "deep-work-shield",
+      "label": "Deep Work Shield",
+      "hits": 4,
+      "chances": 5,
+      "rubricVersion": "1.2",
+      "trend": "up",
+      "best": "Held uninterrupted 90-minute maker blocks Monday through Wednesday before opening chat.",
+      "miss": "Opened Slack at 9:10 AM on Thursday after seeing the schema alert.",
+      "moments": [
+        {
+          "date": "2027-02-15",
+          "measure": "Morning block before Slack",
+          "hit": true,
+          "whatHappened": "Scoped the four-tenant cutover checklist before standup."
+        },
+        {
+          "date": "2027-02-16",
+          "measure": "Morning block before Slack",
+          "hit": true,
+          "whatHappened": "Executed tenant cutovers cleanly with zero interruptions."
+        },
+        {
+          "date": "2027-02-17",
+          "measure": "Morning block before Slack",
+          "hit": true,
+          "whatHappened": "Reviewed Priya's backfill PR deeply and caught an empty-tenant case."
+        },
+        {
+          "date": "2027-02-18",
+          "measure": "Morning block before Slack",
+          "hit": false,
+          "whatHappened": "Jumped into #search-team at 9:10 AM before writing the schema proposal."
+        }
+      ]
+    },
+    {
+      "slug": "clear-written-updates",
+      "label": "Clear Written Updates",
+      "hits": 2,
+      "chances": 3,
+      "rubricVersion": "1.0",
+      "trend": "flat",
+      "best": "Friday update named the exact events-column owner and revised date in two sentences.",
+      "miss": "Tuesday cutover note buried the rollback trigger halfway down the thread.",
+      "moments": [
+        {
+          "date": "2027-02-16",
+          "measure": "Lead with outcome & risk",
+          "hit": false,
+          "whatHappened": "Posted a long chronological log instead of leading with status."
+        },
+        {
+          "date": "2027-02-18",
+          "measure": "Name single owner",
+          "hit": true,
+          "whatHappened": "Asked Jordan directly to confirm ownership of the events column."
+        },
+        {
+          "date": "2027-02-19",
+          "measure": "Lead with outcome & risk",
+          "hit": true,
+          "whatHappened": "Shipped a crisp 5-line Friday update before noon."
+        }
+      ]
+    },
+    {
+      "slug": "evening-boundary",
+      "label": "Evening Boundary",
+      "hits": 3,
+      "chances": 5,
+      "rubricVersion": "2.0",
+      "trend": null,
+      "best": "Closed the laptop at 5:10 PM on Monday, Wednesday, and Friday with a clean shutdown note.",
+      "miss": "Re-opened latency dashboards after dinner on Tuesday evening.",
+      "moments": [
+        {
+          "date": "2027-02-16",
+          "measure": "Laptop closed by 5:30 PM",
+          "hit": false,
+          "whatHappened": "Checked tenant reindex graphs at 8:20 PM even though alerts were green."
+        },
+        {
+          "date": "2027-02-17",
+          "measure": "Laptop closed by 5:30 PM",
+          "hit": true,
+          "whatHappened": "Wrote a two-line handoff and walked away at 5:15 PM."
+        }
+      ]
+    }
+  ],
+  "feeds": [
+    {
+      "id": "team-craft-notes",
+      "title": "Team & Craft Notes",
+      "placement": "recap",
+      "items": [
+        {
+          "title": "Sam's nightly load-test harness proposal",
+          "subtitle": "Ready to review next Tuesday · #search-eng",
+          "date": "2027-02-18",
+          "url": "https://docs.example.com/load-test-harness"
+        },
+        {
+          "title": "Query planner flamegraph before/after backfill",
+          "subtitle": "Shared by Priya · 41% less GC pause time",
+          "date": "2027-02-17",
+          "url": "https://docs.example.com/planner-flamegraph"
+        }
+      ]
+    },
+    {
+      "id": "weekend-events",
+      "title": "Local Weekend Events",
+      "placement": "both",
+      "items": [
+        {
+          "title": "Saturday Farmers Market",
+          "subtitle": "9:00 AM · Civic Plaza",
+          "date": "2027-02-20",
+          "url": "https://example.com/events/farmers-market"
+        },
+        {
+          "title": "Riverside 5k Community Run",
+          "subtitle": "8:00 AM · Cedar Trailhead",
+          "date": "2027-02-20",
+          "url": "https://example.com/events/riverside-5k"
+        },
+        {
+          "title": "Indie Bookshop Architecture Talk",
+          "subtitle": "2:00 PM · Elm Street Books",
+          "date": "2027-02-21",
+          "url": null
+        }
+      ]
+    },
+    {
+      "id": "monday-triage",
+      "title": "Monday Triage Queue",
+      "placement": "plan",
+      "items": [
+        {
+          "title": "Review two pending PRs from data team",
+          "subtitle": "Plan-only feed item",
+          "date": "2027-02-22",
+          "url": null
+        }
+      ]
+    }
+  ],
+  "personal": {
+    "energy": "Steady overall — sharpest during Tuesday and Wednesday morning blocks",
+    "shifts": [
+      {
+        "date": "2027-02-17",
+        "text": "Felt a noticeable drop in background tension once seven tenants ran smoothly on the new index.",
+        "url": null
+      },
+      {
+        "date": "2027-02-18",
+        "text": "Morning 5k reset my focus even on the heaviest meeting day of the week.",
+        "url": null
+      }
+    ],
+    "themeMoments": [
+      {
+        "date": "2027-02-16",
+        "text": "One Thing Well: said no to refactoring optional telemetry so the tenant cutover stayed boring.",
+        "url": null
+      },
+      {
+        "date": "2027-02-19",
+        "text": "Could name the week's proudest outcome immediately without opening my calendar.",
+        "url": null
+      }
+    ],
+    "planningNote": "Keep Friday afternoon light so this recap finishes cleanly before 4:00 PM."
+  }
 }
