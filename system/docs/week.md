@@ -31,6 +31,7 @@ All sections are optional so producers can write a Friday recap, a Monday draft 
 - **`goals`** (or `effortByWeek`): per-goal `{ id, title, milestones: { done, total } | null, health, weeks: [{ week, total, bySource: { todoist, obsidian, linear, meeting }, actions: [{ date, source, title, url? }] }] }`.
 - **`coaches`** (optional): rubric scores `{ slug, label, hits, chances, rubricVersion, trend?, best?, miss?, moments?: [{ date, measure, hit, whatHappened }] }`. Omit if you don't run coaching rubrics.
 - **`feeds`** (optional): pluggable extension cards `{ id, title, placement?: "recap" | "plan" | "both", items: [{ title, subtitle?, date?, url? }] }` — e.g., a weekly local events digest, reading queue, or family calendar summary.
+- **`protectedTime`** (optional): minutes an activity took out of protected time, `{ title, note?, weeks: [{ week: "YYYY-Www", morning, evening, sunday }] }`. Weeks are oldest first and the last one is this week. The recap charts the last 12; lower is better.
 - **`personal`** (optional, local-only): `{ energy?, shifts[], themeMoments[], planningNote? }` for private journal/reflection context. Omit in generic setups.
 
 See `src/widgets/fixtures/week.json` for a complete synthetic example and `system/skills/weekly-studio/SKILL.md` for the generic producer skill template.

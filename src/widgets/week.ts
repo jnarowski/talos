@@ -165,6 +165,21 @@ export type WeekFeed = {
   items: WeekFeedItem[];
 };
 
+/** Minutes an activity took out of protected time in one week. */
+export type WeekProtectedWeek = {
+  week: string;
+  morning: number;
+  evening: number;
+  sunday: number;
+};
+
+/** Weeks are oldest first and the last one is this week. Lower is better. */
+export type WeekProtectedTime = {
+  title: string;
+  note?: string;
+  weeks: WeekProtectedWeek[];
+};
+
 export type WeekPersonalNoteItem = string | { date?: string; text: string; url?: string | null };
 
 export type WeekPersonal = {
@@ -186,6 +201,7 @@ export type WeekData = {
   goals?: WeekGoalEffort[];
   effortByWeek?: WeekGoalEffort[];
   feeds?: WeekFeed[];
+  protectedTime?: WeekProtectedTime;
   personal?: WeekPersonal | null;
 };
 
@@ -208,6 +224,7 @@ const TOP_KEYS = new Set([
   "goals",
   "effortByWeek",
   "feeds",
+  "protectedTime",
   "personal",
 ]);
 
@@ -252,6 +269,8 @@ const GOAL_WEEK_KEYS = new Set(["week", "total", "bySource", "actions"]);
 const GOAL_KEYS = new Set(["id", "title", "milestones", "health", "weeks"]);
 const FEED_ITEM_KEYS = new Set(["title", "subtitle", "date", "url"]);
 const FEED_KEYS = new Set(["id", "title", "placement", "items"]);
+const PROTECTED_TIME_KEYS = new Set(["title", "note", "weeks"]);
+const PROTECTED_WEEK_KEYS = new Set(["week", "morning", "evening", "sunday"]);
 const PERSONAL_ITEM_KEYS = new Set(["date", "text", "url"]);
 const PERSONAL_KEYS = new Set(["energy", "shifts", "themeMoments", "planningNote"]);
 
@@ -394,6 +413,22 @@ function validFeed(v: unknown): boolean {
   });
 }
 
+function validProtectedTime(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, PROTECTED_TIME_KEYS) || !isNonEmptyStr(v.title)) return false;
+  if (v.note !== undefined && !isNonEmptyStr(v.note)) return false;
+  if (!Array.isArray(v.weeks) || v.weeks.length === 0) return false;
+  return v.weeks.every(
+    (w) =>
+      isObj(w) &&
+      hasOnlyKeys(w, PROTECTED_WEEK_KEYS) &&
+      typeof w.week === "string" &&
+      ISO_WEEK_RE.test(w.week) &&
+      isNonNegInt(w.morning) &&
+      isNonNegInt(w.evening) &&
+      isNonNegInt(w.sunday),
+  );
+}
+
 function validPersonalNoteItem(v: unknown): boolean {
   if (isNonEmptyStr(v)) return true;
   if (!isObj(v) || !hasOnlyKeys(v, PERSONAL_ITEM_KEYS)) return false;
@@ -456,6 +491,7 @@ export function parseWeek(text: string | null | undefined): WeekData | null {
   if (data.goals !== undefined && (!Array.isArray(data.goals) || !data.goals.every(validGoalEffort))) return null;
   if (data.effortByWeek !== undefined && (!Array.isArray(data.effortByWeek) || !data.effortByWeek.every(validGoalEffort))) return null;
   if (data.feeds !== undefined && (!Array.isArray(data.feeds) || !data.feeds.every(validFeed))) return null;
+  if (data.protectedTime !== undefined && !validProtectedTime(data.protectedTime)) return null;
   if (data.personal !== undefined && data.personal !== null && !validPersonal(data.personal)) return null;
   return data as WeekData;
 }
