@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "period": {
+    "start": "2027-02-15",
+    "end": "2027-02-19",
+    "label": "Feb 15 – 19, 2027",
+    "week": "2027-W07"
+  },
+  "updatedAt": "2027-02-18T08:30:00-07:00",
+  "workHours": {
+    "start": 9,
+    "end": 15,
+    "includeWeekend": false
+  },
+  "plan": {
+    "status": "confirmed",
+    "confirmedAt": "2027-02-15T08:45:00-07:00",
+    "priorities": [
+      {
+        "id": "p-indexing",
+        "title": "Cut over final three large tenants to the new search index",
+        "goalId": "make-search-fast",
+        "projectId": "indexing-pipeline",
+        "done": false,
+        "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+      },
+      {
+        "id": "p-ranking",
+        "title": "Unblock the events-column schema for Ranking v2",
+        "goalId": "make-search-fast",
+        "projectId": "ranking-v2",
+        "done": false,
+        "url": "https://linear.app/acme/project/ranking-v2-def456"
+      }
+    ],
+    "practice": "Finish one concrete milestone before opening Slack.",
+    "letGo": "Deferring the optional telemetry cleanup until after Mar 15.",
+    "focusBlocks": [
+      {
+        "id": "fb-thu-1",
+        "title": "Deep work: ranking dashboard",
+        "date": "2027-02-18",
+        "start": "11:00",
+        "end": "12:30",
+        "goalId": "make-search-fast",
+        "priorityId": "p-ranking",
+        "calendarId": "work",
+        "calendarEventId": null,
+        "notes": null
+      }
+    ],
+    "capacity": {
+      "workHours": 30,
+      "meetingHours": 10.5,
+      "focusHours": 8,
+      "openHours": 11.5,
+      "load": "balanced",
+      "note": null
+    }
+  },
+  "recap": {
+    "headline": "Seven of ten large tenants are now on the new search index",
+    "lede": "p95 latency dropped from 410 ms to 240 ms after Priya's backfill fix; Ranking v2 still needs the new events column.",
+    "days": [
+      { "date": "2027-02-15", "weekday": "Mon", "summary": "Confirmed weekly priorities and scoped the tenant backfill." },
+      { "date": "2027-02-16", "weekday": "Tue", "summary": "Cut over four tenants and verified latency metrics." },
+      { "date": "2027-02-17", "weekday": "Wed", "summary": "Reviewed backfill fix with Priya; p95 dropped to 240 ms." },
+      { "date": "2027-02-18", "weekday": "Thu", "summary": "Drafted the events-column proposal for Ranking v2." },
+      { "date": "2027-02-19", "weekday": "Fri", "summary": "Published weekly update and cleared eng planning follow-ups." }
+    ],
+    "high": "Watching search p95 drop by nearly half on live tenants.",
+    "low": "Events table schema slipped the ranking dashboard by a week.",
+    "moved": [
+      {
+        "title": "Indexing pipeline",
+        "goalId": "make-search-fast",
+        "detail": "7 of 10 large tenants migrated; p95 down to 240 ms.",
+        "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+      }
+    ],
+    "stuck": [
+      {
+        "title": "Ranking v2 dashboard",
+        "goalId": "make-search-fast",
+        "detail": "Blocked on the new events column migration.",
+        "url": "https://linear.app/acme/project/ranking-v2-def456"
+      }
+    ],
+    "practice": "Protected three morning blocks before opening Slack.",
+    "letGo": "Left optional telemetry cleanup for next sprint."
+  },
+  "goals": [
+    {
+      "id": "make-search-fast",
+      "title": "Make search fast",
+      "milestones": { "done": 2, "total": 3 },
+      "health": "onTrack",
+      "weeks": [
+        {
+          "week": "2027-02-15",
+          "total": 4,
+          "bySource": { "todoist": 1, "obsidian": 0, "linear": 2, "meeting": 1 },
+          "actions": [
+            {
+              "date": "2027-02-17",
+              "source": "linear",
+              "title": "Migrated seven of ten large tenants to the new index",
+              "url": "https://linear.app/acme/project/indexing-pipeline-abc123"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

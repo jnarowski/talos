@@ -1,0 +1,357 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "talos/week.schema.json",
+  "title": "week.json",
+  "description": "~/.config/talos/week.json. Producer: weekly recap/planning skills (template in system/skills/weekly-studio/). Consumers: Talos Weekly Studio (src/studio/WeeklyStudioApp.tsx) and Theme widget (weekly practice footer). Optional sections (coaches, feeds, personal) can be omitted for generic setups.",
+  "type": "object",
+  "required": ["version", "period", "updatedAt"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "period": { "$ref": "#/$defs/period" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "workHours": { "$ref": "#/$defs/workHours" },
+    "plan": { "oneOf": [{ "$ref": "#/$defs/plan" }, { "type": "null" }] },
+    "recap": { "oneOf": [{ "$ref": "#/$defs/recap" }, { "type": "null" }] },
+    "coaches": {
+      "type": "array",
+      "description": "Optional habit/leadership/craft coaching rubrics scored for the week.",
+      "items": { "$ref": "#/$defs/coach" }
+    },
+    "goals": {
+      "type": "array",
+      "description": "Per-goal effort trace by week across the quarter, with action-level provenance.",
+      "items": { "$ref": "#/$defs/goalEffort" }
+    },
+    "effortByWeek": {
+      "type": "array",
+      "description": "Optional alias for per-goal weekly effort traces when producers emit effortByWeek directly.",
+      "items": { "$ref": "#/$defs/goalEffort" }
+    },
+    "feeds": {
+      "type": "array",
+      "description": "Optional pluggable extension feeds (e.g., local weekend events, reading digest, team notes).",
+      "items": { "$ref": "#/$defs/feed" }
+    },
+    "personal": {
+      "oneOf": [{ "$ref": "#/$defs/personal" }, { "type": "null" }],
+      "description": "Optional local-only journal/reflection context; omit in generic setups."
+    }
+  },
+  "if": {
+    "required": ["workHours"],
+    "properties": {
+      "workHours": {
+        "type": "object",
+        "required": ["includeWeekend"],
+        "properties": {
+          "includeWeekend": { "const": true }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "recap": {
+        "oneOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "properties": {
+              "days": {
+                "oneOf": [
+                  { "minItems": 5, "maxItems": 5 },
+                  { "minItems": 7, "maxItems": 7 }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "recap": {
+        "oneOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "properties": {
+              "days": { "minItems": 5, "maxItems": 5 }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "time": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+    "url": {
+      "type": ["string", "null"],
+      "pattern": "^(https?|obsidian|todoist|x-fantastical3)://"
+    },
+    "counts": {
+      "type": "object",
+      "required": ["done", "total"],
+      "additionalProperties": false,
+      "properties": {
+        "done": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "period": {
+      "type": "object",
+      "required": ["start", "end"],
+      "additionalProperties": false,
+      "properties": {
+        "start": { "$ref": "#/$defs/date", "description": "Monday of the week (YYYY-MM-DD)." },
+        "end": { "$ref": "#/$defs/date", "description": "Friday (or Sunday when includeWeekend is true) of the week (YYYY-MM-DD)." },
+        "label": { "type": "string", "minLength": 1, "description": "Human-readable range, e.g. 'Nov 16 – 20, 2026'." },
+        "week": { "type": "string", "pattern": "^\\d{4}-W\\d{2}$", "description": "ISO week identifier, e.g. '2026-W47'." }
+      }
+    },
+    "workHours": {
+      "type": "object",
+      "required": ["start", "end"],
+      "additionalProperties": false,
+      "description": "Configurable local work window; defaults to 9..15 with includeWeekend: false.",
+      "properties": {
+        "start": { "type": "integer", "minimum": 0, "maximum": 23, "default": 9 },
+        "end": { "type": "integer", "minimum": 1, "maximum": 24, "default": 15 },
+        "includeWeekend": { "type": "boolean", "default": false }
+      }
+    },
+    "priority": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "goalId": { "type": ["string", "null"] },
+        "projectId": { "type": ["string", "null"] },
+        "note": { "type": ["string", "null"] },
+        "done": { "type": "boolean" },
+        "url": { "$ref": "#/$defs/url" }
+      }
+    },
+    "focusBlock": {
+      "type": "object",
+      "required": ["id", "title", "date", "start", "end"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "date": { "$ref": "#/$defs/date" },
+        "start": { "$ref": "#/$defs/time" },
+        "end": { "$ref": "#/$defs/time" },
+        "goalId": { "type": ["string", "null"] },
+        "priorityId": { "type": ["string", "null"] },
+        "calendarId": { "type": ["string", "null"] },
+        "calendarEventId": { "type": ["string", "null"] },
+        "notes": { "type": ["string", "null"] }
+      }
+    },
+    "capacity": {
+      "type": "object",
+      "required": ["workHours", "meetingHours", "focusHours"],
+      "additionalProperties": false,
+      "properties": {
+        "workHours": { "type": "number", "minimum": 0 },
+        "meetingHours": { "type": "number", "minimum": 0 },
+        "focusHours": { "type": "number", "minimum": 0 },
+        "openHours": { "type": "number", "minimum": 0 },
+        "load": { "enum": ["light", "balanced", "heavy", "overloaded", null] },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "required": ["status", "priorities", "focusBlocks", "capacity"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["draft", "confirmed"] },
+        "confirmedAt": { "type": ["string", "null"], "format": "date-time" },
+        "priorities": { "type": "array", "items": { "$ref": "#/$defs/priority" } },
+        "practice": { "type": ["string", "null"], "description": "Single weekly practice intention; whispered in ThemeWidget." },
+        "letGo": { "type": ["string", "null"], "description": "Explicitly deprioritized item or habit for the week." },
+        "focusBlocks": { "type": "array", "items": { "$ref": "#/$defs/focusBlock" } },
+        "capacity": { "$ref": "#/$defs/capacity" }
+      }
+    },
+    "recapDay": {
+      "type": "object",
+      "required": ["date", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "date": { "$ref": "#/$defs/date" },
+        "weekday": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string", "minLength": 1 },
+        "highlights": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "meetingHours": { "type": "number", "minimum": 0 },
+        "focusHours": { "type": "number", "minimum": 0 }
+      }
+    },
+    "recapItem": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "goalId": { "type": ["string", "null"] },
+        "detail": { "type": ["string", "null"] },
+        "url": { "$ref": "#/$defs/url" }
+      }
+    },
+    "recap": {
+      "type": "object",
+      "required": ["headline", "lede", "days", "moved", "stuck"],
+      "additionalProperties": false,
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "lede": { "type": ["string", "null"] },
+        "days": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 7,
+          "description": "5 weekday summaries (Mon–Fri), or 5 or 7 when workHours.includeWeekend is true.",
+          "items": { "$ref": "#/$defs/recapDay" }
+        },
+        "high": { "type": ["string", "null"] },
+        "low": { "type": ["string", "null"] },
+        "moved": { "type": "array", "items": { "$ref": "#/$defs/recapItem" } },
+        "stuck": { "type": "array", "items": { "$ref": "#/$defs/recapItem" } },
+        "practice": { "type": ["string", "null"] },
+        "letGo": { "type": ["string", "null"] }
+      }
+    },
+    "coachMoment": {
+      "type": "object",
+      "required": ["date", "measure", "hit", "whatHappened"],
+      "additionalProperties": false,
+      "properties": {
+        "date": { "$ref": "#/$defs/date" },
+        "measure": { "type": "string", "minLength": 1 },
+        "hit": { "type": "boolean" },
+        "whatHappened": { "type": "string", "minLength": 1 }
+      }
+    },
+    "coach": {
+      "type": "object",
+      "required": ["slug", "label", "hits", "chances", "rubricVersion"],
+      "additionalProperties": false,
+      "properties": {
+        "slug": { "$ref": "#/$defs/id" },
+        "label": { "type": "string", "minLength": 1 },
+        "hits": { "type": "integer", "minimum": 0 },
+        "chances": { "type": "integer", "minimum": 0 },
+        "rubricVersion": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "integer", "minimum": 1 }
+          ]
+        },
+        "trend": { "enum": ["up", "down", "flat", null] },
+        "best": { "type": ["string", "null"] },
+        "miss": { "type": ["string", "null"] },
+        "moments": { "type": "array", "items": { "$ref": "#/$defs/coachMoment" } }
+      }
+    },
+    "effortAction": {
+      "type": "object",
+      "required": ["date", "source", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "date": { "$ref": "#/$defs/date" },
+        "source": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "url": { "$ref": "#/$defs/url" }
+      }
+    },
+    "goalWeek": {
+      "type": "object",
+      "required": ["week", "total", "bySource", "actions"],
+      "additionalProperties": false,
+      "properties": {
+        "week": { "$ref": "#/$defs/date", "description": "Monday of that week (YYYY-MM-DD)." },
+        "total": { "type": "integer", "minimum": 0 },
+        "bySource": {
+          "type": "object",
+          "required": ["todoist", "obsidian", "linear", "meeting"],
+          "additionalProperties": { "type": "integer", "minimum": 0 },
+          "properties": {
+            "todoist": { "type": "integer", "minimum": 0 },
+            "obsidian": { "type": "integer", "minimum": 0 },
+            "linear": { "type": "integer", "minimum": 0 },
+            "meeting": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/effortAction" } }
+      }
+    },
+    "goalEffort": {
+      "type": "object",
+      "required": ["id", "title", "milestones", "health", "weeks"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "milestones": { "oneOf": [{ "$ref": "#/$defs/counts" }, { "type": "null" }] },
+        "health": {
+          "enum": ["onTrack", "atRisk", "offTrack", "moving", "slow", "stalled", "quiet", "paused", "none", null]
+        },
+        "weeks": { "type": "array", "items": { "$ref": "#/$defs/goalWeek" } }
+      }
+    },
+    "feedItem": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "subtitle": { "type": ["string", "null"] },
+        "date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "url": { "$ref": "#/$defs/url" }
+      }
+    },
+    "feed": {
+      "type": "object",
+      "required": ["id", "title", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1 },
+        "placement": { "enum": ["recap", "plan", "both"], "default": "both" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/feedItem" } }
+      }
+    },
+    "personalNoteItem": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "required": ["text"],
+          "additionalProperties": false,
+          "properties": {
+            "date": { "$ref": "#/$defs/date" },
+            "text": { "type": "string", "minLength": 1 },
+            "url": { "$ref": "#/$defs/url" }
+          }
+        }
+      ]
+    },
+    "personal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "energy": { "type": ["string", "number", "null"] },
+        "shifts": { "type": "array", "items": { "$ref": "#/$defs/personalNoteItem" } },
+        "themeMoments": { "type": "array", "items": { "$ref": "#/$defs/personalNoteItem" } },
+        "planningNote": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

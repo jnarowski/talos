@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Data files local Claude skills write for widgets, in ~/.config/talos/. Rust allows only these names. */
-export type ConfigFileName = "meeting-prep.json" | "quarterly-focus.json" | "pulse.json" | "feed.json";
+export type ConfigFileName = "meeting-prep.json" | "quarterly-focus.json" | "pulse.json" | "feed.json" | "week.json";
 
 export type TextFile = { content: string; mtime: number };
 

@@ -245,6 +245,37 @@ pub fn cursor_location() -> CGPoint {
     }
 }
 
+/// Convert an AppKit (bottom-left origin) rectangle to top-left global points using the primary screen's height.
+fn cocoa_rect_to_top_left(main_height: f64, origin_x: f64, origin_y: f64, width: f64, height: f64) -> CGRect {
+    CGRect {
+        origin: CGPoint { x: origin_x, y: main_height - (origin_y + height) },
+        size: CGSize { width, height },
+    }
+}
+
+/// Visible work area (excluding menu bar and Dock) of the display under the cursor, falling back to the primary display.
+/// Coordinates are top-left global points matching Tauri's `LogicalPosition`. Must be called on the main thread.
+pub fn active_work_area() -> Option<CGRect> {
+    let mtm = MainThreadMarker::new()?;
+    let screens = NSScreen::screens(mtm);
+    let first = screens.iter().next()?;
+    let main_height = first.frame().size.height;
+    let cursor = cursor_location();
+    let chosen = screens
+        .iter()
+        .find(|s| {
+            let f = s.frame();
+            let r = cocoa_rect_to_top_left(main_height, f.origin.x, f.origin.y, f.size.width, f.size.height);
+            cursor.x >= r.origin.x
+                && cursor.x < r.origin.x + r.size.width
+                && cursor.y >= r.origin.y
+                && cursor.y < r.origin.y + r.size.height
+        })
+        .unwrap_or(first);
+    let vf = chosen.visibleFrame();
+    Some(cocoa_rect_to_top_left(main_height, vf.origin.x, vf.origin.y, vf.size.width, vf.size.height))
+}
+
 fn ns_window<'a>(ptr: *mut c_void) -> &'a NSWindow {
     unsafe { &*(ptr as *const NSWindow) }
 }
@@ -422,5 +453,16 @@ mod tests {
         println!("{got:#?}");
         assert!(!got.is_empty());
         assert!(got.values().all(|s| s.all.contains(&s.current)));
+    }
+
+    #[test]
+    fn converts_cocoa_visible_frame_to_top_left_points() {
+        // Primary 1440x900 display with 25pt menu bar at top and 70pt Dock at bottom.
+        let r = cocoa_rect_to_top_left(900.0, 0.0, 70.0, 1440.0, 805.0);
+        assert_eq!((r.origin.x, r.origin.y, r.size.width, r.size.height), (0.0, 25.0, 1440.0, 805.0));
+
+        // Secondary 1920x1080 display positioned directly above primary (AppKit y = 900..1980, 25pt menu bar).
+        let above = cocoa_rect_to_top_left(900.0, 0.0, 900.0, 1920.0, 1055.0);
+        assert_eq!((above.origin.x, above.origin.y, above.size.width, above.size.height), (0.0, -1055.0, 1920.0, 1055.0));
     }
 }

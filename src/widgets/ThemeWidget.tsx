@@ -7,6 +7,7 @@ import { readConfigFile } from "./configFiles";
 import { type FeedActivity, parseFeed, shortDate } from "./feed";
 import { parseFocus, type QuarterlyFocus } from "./quarterlyFocus";
 import type { WidgetModule, WidgetProps } from "./types";
+import { parseWeek, weeklyPractice } from "./week";
 
 // The year's theme from quarterly-focus.json: its title, the theme note's opening paragraphs, optional yearly goals,
 // and a link to the note. Below it, the year's theme moments from feed.json (pulse evidence marked `theme: true`),
@@ -23,9 +24,13 @@ const loadFocus = async (): Promise<QuarterlyFocus | null> => {
 /** This year's theme moments, newest first. Empty when feed.json is missing or malformed. */
 const loadMoments = async (): Promise<FeedActivity[]> => parseFeed((await readConfigFile("feed.json"))?.content)?.themeMoments ?? [];
 
+/** Quiet single-line weekly practice from week.json (plan.practice, then recap.practice). */
+const loadPractice = async (): Promise<string | null> => weeklyPractice(parseWeek((await readConfigFile("week.json"))?.content));
+
 function ThemeWidget(_: WidgetProps) {
   const { data: focus, error, loading } = useSource<QuarterlyFocus | null>(loadFocus, { intervalSec: 300, key: "quarterly-focus" });
   const { data: moments } = useSource<FeedActivity[]>(loadMoments, { intervalSec: 300, key: "theme-moments", reportFreshness: false });
+  const { data: practice } = useSource<string | null>(loadPractice, { intervalSec: 300, key: "weekly-practice", reportFreshness: false });
   const [openError, setOpenError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [goalsExpanded, setGoalsExpanded] = useState(false);
@@ -122,7 +127,16 @@ function ThemeWidget(_: WidgetProps) {
           </div>
         )}
       </div>
-      <button className={cn(plainButton, "theme-open shrink-0 pt-3 text-[12px] text-muted-foreground hover:text-primary")} onClick={open}>
+      {practice && (
+        <div
+          className="theme-practice mt-2.5 flex shrink-0 items-baseline gap-2 border-t border-border/60 pt-2 text-[11.5px]"
+          title={practice}
+        >
+          <span className="shrink-0 text-muted-foreground">This week's practice</span>
+          <span className="min-w-0 truncate text-foreground/85">{practice}</span>
+        </div>
+      )}
+      <button className={cn(plainButton, "theme-open shrink-0 pt-2.5 text-[12px] text-muted-foreground hover:text-primary")} onClick={open}>
         Open the theme note ↗
       </button>
       {openError && <div className="mt-1.5 text-xs text-warning">⚠︎ {openError}</div>}

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FreshnessContext } from "../sdk/useSource";
 import feedFixture from "./fixtures/feed.json";
 import focusFixture from "./fixtures/quarterly-focus.json";
+import weekFixture from "./fixtures/week.json";
 import { themeWidget } from "./ThemeWidget";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,5 +79,45 @@ describe("ThemeWidget", () => {
     delete files["quarterly-focus.json"];
     const el = await renderTheme();
     expect(el.querySelector(".theme-empty")?.textContent).toContain("No theme yet");
+  });
+
+  it("shows a quiet 1-line weekly practice footer from week.plan.practice without reporting freshness", async () => {
+    files["week.json"] = weekFixture;
+    const report = vi.fn();
+    const el = await renderTheme(report);
+
+    const footer = el.querySelector(".theme-practice");
+    expect(footer).not.toBeNull();
+    expect(footer?.textContent).toContain("This week's practice");
+    expect(footer?.textContent).toContain(weekFixture.plan.practice);
+    // Only quarterly-focus reports freshness (initial null + resolved timestamp); secondary sources stay silent.
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(report.mock.calls.every(([f]) => f.error === null)).toBe(true);
+  });
+
+  it("falls back to week.recap.practice when week.plan.practice is absent and hides when neither exists", async () => {
+    files["week.json"] = {
+      ...weekFixture,
+      plan: { ...weekFixture.plan, practice: null },
+      recap: { ...weekFixture.recap, practice: "End every day with a two-minute shutdown note." },
+    };
+    const elRecap = await renderTheme();
+    expect(elRecap.querySelector(".theme-practice")?.textContent).toContain("End every day with a two-minute shutdown note.");
+
+    files["week.json"] = {
+      ...weekFixture,
+      plan: { ...weekFixture.plan, practice: "" },
+      recap: { ...weekFixture.recap, practice: null },
+    };
+    const elEmpty = await renderTheme();
+    expect(elEmpty.querySelector(".theme-practice")).toBeNull();
+
+    delete files["week.json"];
+    const elMissing = await renderTheme();
+    expect(elMissing.querySelector(".theme-practice")).toBeNull();
+
+    files["week.json"] = { ...weekFixture, plan: { ...weekFixture.plan, practice: 42 } };
+    const elMalformed = await renderTheme();
+    expect(elMalformed.querySelector(".theme-practice")).toBeNull();
   });
 });

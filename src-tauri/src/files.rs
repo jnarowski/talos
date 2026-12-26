@@ -45,7 +45,7 @@ pub fn read_text_file(path: String) -> Result<TextFile, String> {
 
 /// Data files local Claude skills write for widgets, in `~/.config/talos/`. Fixed names, so
 /// `.json` stays out of `ALLOWED_EXT` and widgets can't reach any other JSON on disk.
-const CONFIG_FILES: &[&str] = &["meeting-prep.json", "quarterly-focus.json", "pulse.json", "feed.json"];
+const CONFIG_FILES: &[&str] = &["meeting-prep.json", "quarterly-focus.json", "pulse.json", "feed.json", "week.json"];
 
 fn config_file_path(dir: &Path, name: &str) -> Result<PathBuf, String> {
     if !CONFIG_FILES.contains(&name) {
@@ -369,10 +369,13 @@ mod tests {
     fn config_files_are_limited_to_known_names() {
         let dir = Path::new("/tmp/talos");
         assert!(config_file_path(dir, "meeting-prep.json").is_ok());
+        assert!(config_file_path(dir, "quarterly-focus.json").is_ok());
         assert!(config_file_path(dir, "pulse.json").is_ok());
         assert!(config_file_path(dir, "feed.json").is_ok());
+        assert!(config_file_path(dir, "week.json").is_ok());
         assert!(config_file_path(dir, "other.json").is_err());
         assert!(config_file_path(dir, "../meeting-prep.json").is_err());
+        assert!(config_file_path(dir, "../week.json").is_err());
         assert!(config_file_path(dir, "/etc/meeting-prep.json").is_err());
     }
 

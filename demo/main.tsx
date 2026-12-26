@@ -11,6 +11,7 @@ import type { Attention, Config } from "../src/widgets/types";
 import feed from "./fixtures/feed.json";
 import focus from "./fixtures/quarterly-focus.json";
 import prep from "./fixtures/meeting-prep.json";
+import week from "./fixtures/week.json";
 
 const at = (h: number, m = 0, day = 18) => new Date(2027, 1, day, h, m).getTime();
 const ev = (id: string, title: string, s: number, e: number, color: string, extra: object = {}) => ({
@@ -115,7 +116,7 @@ mockIPC(
   (cmd, args) => {
     const a = args as Record<string, any>;
     if (cmd === "read_config_file") {
-      const files: Record<string, unknown> = { "feed.json": feed, "quarterly-focus.json": focus, "meeting-prep.json": prep };
+      const files: Record<string, unknown> = { "feed.json": feed, "quarterly-focus.json": focus, "meeting-prep.json": prep, "week.json": week };
       const c = files[a.name];
       return c ? { content: JSON.stringify(c), mtime: 1 } : null;
     }
