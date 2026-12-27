@@ -216,10 +216,11 @@ html, body, #root {
 .todoist-day { font-size: 12px; color: var(--muted-foreground); margin-bottom: 6px; }
 .todoist-group.overdue .todoist-day { color: var(--warning); }
 .todoist-day .todoist-day { margin: 0; }
-.todoist-task { --prio: 238, 236, 230; display: flex; align-items: flex-start; gap: 12px; padding: 7px 0; line-height: 1.35; }
-.todoist-task.p1 { --prio: 236, 134, 120; }
-.todoist-task.p2 { --prio: 220, 182, 126; }
-.todoist-task.p3 { --prio: 138, 167, 207; }
+.todoist-task, .todoist-prio { --prio: 238, 236, 230; }
+.todoist-task { display: flex; align-items: flex-start; gap: 12px; padding: 7px 0; line-height: 1.35; }
+.todoist-task.p1, .todoist-prio.p1 { --prio: 236, 134, 120; }
+.todoist-task.p2, .todoist-prio.p2 { --prio: 220, 182, 126; }
+.todoist-task.p3, .todoist-prio.p3 { --prio: 138, 167, 207; }
 /* One text line tall so the box centers on the first line of the task. */
 .todoist-check { display: flex; align-items: center; height: 1.35em; flex: none; }
 .todoist-check input {

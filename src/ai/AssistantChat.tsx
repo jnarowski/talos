@@ -190,10 +190,14 @@ function Chat({
     if (working || blocked) return;
     const text = quickPrompt.text.trim();
     if (!text) return;
-    lastQuickPromptIdRef.current = quickPrompt.id;
-    onQuickPromptConsumedRef.current?.();
-    setError(null);
-    void sendMessage({ text });
+    // Next tick: StrictMode's trial unmount stops the chat, and would take a message sent now with it.
+    const timer = setTimeout(() => {
+      lastQuickPromptIdRef.current = quickPrompt.id;
+      onQuickPromptConsumedRef.current?.();
+      setError(null);
+      void sendMessage({ text });
+    });
+    return () => clearTimeout(timer);
   }, [quickPrompt, working, blocked, sendMessage]);
 
   // Closing the chat only stops reading; Claude carries on, and its reply brings a notification.

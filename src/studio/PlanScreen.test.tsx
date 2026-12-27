@@ -1,0 +1,445 @@
+// @vitest-environment happy-dom
+import { StrictMode, act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import weekFixture from "../widgets/fixtures/week.json";
+import type { SyncCommand, Task } from "../widgets/todoist";
+import type { WeekData } from "../widgets/week";
+import PlanScreen from "./PlanScreen";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// Saturday, so the week to plan starts Monday the 28th.
+const MON = "2026-12-28";
+const WED = "2026-12-30";
+let tasks: Task[];
+let closed: Task[] = [];
+let sent: SyncCommand[];
+let turns: { message: string; lines: string[] }[];
+let claudeFound: boolean;
+let claudeBusy: boolean;
+let calendarFails: boolean;
+let calendarHangs: boolean;
+let calendarsRead: unknown;
+let reply: unknown;
+let closeFails: boolean;
+
+const task = (id: string, content: string, extra: Partial<Task> = {}): Task => ({ id, content, priority: 1, due: null, labels: [], project_id: "work", ...extra });
+
+vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(), listen: vi.fn(async () => () => {}) }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (cmd: string, args: any) => {
+    if (cmd === "calendar_events") {
+      calendarsRead = args.calendars;
+      if (calendarFails) throw new Error("no access");
+      if (calendarHangs) return new Promise(() => {});
+      return [{ id: "m", title: "Standup", start: new Date(`${MON}T09:00`).getTime(), end: new Date(`${MON}T10:00`).getTime(), allDay: false, calendar: "Work", color: "", optional: false }];
+    }
+    if (cmd === "get_state") return { rev: 1, json: JSON.stringify({ widgets: { x: { type: "agenda", config: { calendars: ["mine"] } } } }) };
+    if (cmd === "assistant_threads") return { threads: turns.length ? [{ id: `plan-${MON}`, title: "Plan", status: claudeBusy ? "working" : "replied" }] : [], folder: "/notes", folder_exists: true, claude_found: claudeFound };
+    if (cmd === "assistant_send") {
+      const text = `Done.\n\n\`\`\`talos-plan-patch\n${JSON.stringify(reply)}\n\`\`\``;
+      return turns.push({ message: args.message, lines: [JSON.stringify({ type: "assistant", message: { id: `r${turns.length}`, content: [{ type: "text", text }] } })] });
+    }
+    if (cmd === "assistant_read") {
+      const t = turns[args.turn - 1];
+      if (t && claudeBusy) return { message: t.message, lines: [], offset: 0, status: "working", error: null };
+      return t ? { message: t.message, lines: t.lines.slice(args.offset ?? 0), offset: t.lines.length, status: "replied", error: null } : null;
+    }
+    if (cmd !== "http_request") return undefined;
+    const { url, method, body } = args.request as { url: string; method: string; body?: string };
+    const answer = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
+    if (url.endsWith("/sync")) {
+      const commands = JSON.parse(new URLSearchParams(body).get("commands")!) as SyncCommand[];
+      sent.push(...commands);
+      for (const { type, args: a } of commands) {
+        tasks = type === "item_delete" || type === "item_close" ? tasks.filter((t) => t.id !== a.id) : tasks.map((t) => (t.id === a.id ? { ...t, ...a } : t));
+      }
+      return answer({ sync_status: Object.fromEntries(commands.map((c) => [c.uuid, "ok"])) });
+    }
+    if (url.endsWith("/close")) {
+      if (closeFails) return { status: 500, body: "nope" };
+      closed = tasks.filter((t) => url.includes(`/tasks/${t.id}/`));
+      tasks = tasks.filter((t) => !closed.includes(t));
+      return { status: 204, body: "" };
+    }
+    if (url.endsWith("/reopen")) {
+      tasks = [...tasks, ...closed];
+      return { status: 204, body: "" };
+    }
+    if (url.includes("/labels")) return answer({ results: [{ name: "quick", color: "green" }] });
+    if (url.includes("/comments") && method === "POST") return answer({ id: "new", content: JSON.parse(body!).content, posted_at: "2026-12-26T10:00:00Z" });
+    if (url.includes("/comments")) return answer({ results: [{ id: "c1", content: "Ask Tom first", posted_at: "2026-12-20T10:00:00Z" }] });
+    if (url.includes("/projects")) return answer({ results: [{ id: "work", name: "Work" }, { id: "in", name: "Inbox", inbox_project: true }] });
+    if (url.includes("/sections")) return answer({ results: [] });
+    return answer({ results: tasks });
+  },
+}));
+
+let el: HTMLElement;
+let unmount: () => void;
+const wait = (ms = 40) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+/** In StrictMode, like the app: it mounts everything twice in development. */
+async function render() {
+  el = document.createElement("div");
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  await act(async () => root.render(<StrictMode><PlanScreen week={{ ...weekFixture, goals: [] } as unknown as WeekData} personalHidden active /></StrictMode>));
+  await wait();
+  unmount = () => {
+    act(() => root.unmount());
+    el.remove();
+  };
+}
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector<T>(s)!;
+const click = (s: string) => act(async () => $(s).click());
+const button = (text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
+async function type(s: string, text: string) {
+  const input = $<HTMLInputElement>(s);
+  const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+}
+async function drop(id: string, target: string) {
+  const event = new Event("drop", { bubbles: true, cancelable: true });
+  Object.assign(event, { dataTransfer: { getData: () => id } });
+  await act(async () => void $(target).dispatchEvent(event));
+}
+const row = (id: string) => `[data-task="${id}"]`;
+const where = (id: string) => $(`${row(id)} .plan-where`)?.textContent;
+const tasksOn = (view: string) => $(`[data-view="${view}"] .tabular-nums`)?.textContent ?? "0";
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-26T10:00"));
+  localStorage.clear();
+  tasks = [task("a", "Review the brief", { due: { date: "2026-12-22" }, note_count: 1 }), task("b", "Call Sam", { due: { date: "2026-12-31" } })];
+  sent = [];
+  turns = [];
+  claudeFound = false;
+  claudeBusy = false;
+  calendarFails = false;
+  calendarHangs = false;
+  closeFails = false;
+  reply = {};
+});
+afterEach(() => {
+  unmount();
+  vi.useRealTimers();
+});
+
+describe("PlanScreen", () => {
+  it("adds, moves, removes and undoes, and always shows where a task is", async () => {
+    await render();
+    expect(where("a")).toBeUndefined();
+    await click(`${row("a")} [aria-label="Add Review the brief to Mon"]`);
+    expect(where("a")).toBe("Mon 10:00");
+    expect(tasksOn(MON)).toBe("1");
+    expect($(".plan-notice").textContent).toContain("“Review the brief” is on Mon at 10:00.");
+
+    await drop("a", `[data-view="${WED}"]`);
+    expect(where("a")).toBe("Wed 9:00");
+    expect([tasksOn(MON), tasksOn(WED)]).toEqual(["0", "1"]);
+    expect($('[data-card="a"]')).toBeNull();
+
+    await click(`${row("a")} [aria-label="Remove Review the brief from the plan"]`);
+    expect(where("a")).toBeUndefined();
+    expect($(".plan-notice").textContent).toContain("still in Todoist");
+    await act(async () => button("Undo").click());
+    expect(where("a")).toBe("Wed 9:00");
+
+    await drop("a", '[aria-label="Tasks"]');
+    expect(where("a")).toBeUndefined();
+    expect(sent).toEqual([]);
+  });
+
+  it("shows what Todoist knows on each task, and Claude's reasoning apart from it", async () => {
+    claudeFound = true;
+    reply = { summary: "Drafted.", tasks: [{ id: "a", day: MON, why: "Sam is waiting" }] };
+    tasks = [task("a", "Review the brief", { due: { date: "2026-12-22" }, deadline: { date: "2026-12-31" }, labels: ["quick"], note_count: 1 })];
+    await render();
+    await wait(150);
+    for (const place of [row("a"), '[data-card="a"]']) {
+      const text = $(place).textContent;
+      for (const part of ["Dec 22", "⚑ Thu, Dec 31", "# Work", "quick", "Sam is waiting"]) expect(text).toContain(part);
+      expect($(`${place} .todoist-tag`).style.color).not.toBe("");
+      expect($(`${place} .todoist-meta`).textContent).not.toContain("Sam is waiting");
+    }
+  });
+
+  it("shows a missed day as late, ready to be planned again", async () => {
+    vi.setSystemTime(new Date(`${WED}T10:00`));
+    tasks = [task("a", "Review the brief", { due: { date: MON }, labels: ["this-week"] })];
+    await render();
+    expect(where("a")).toBeUndefined();
+    expect($(`${row("a")} .task-due`).className).toContain("ec8678");
+    await click(`${row("a")} [aria-label="Add Review the brief to Wed"]`);
+    expect(where("a")).toBe("Wed 10:00");
+  });
+
+  it("completes a task in Todoist, and reopens it with Undo", async () => {
+    await render();
+    await click(`${row("a")} input[type=checkbox]`);
+    await wait();
+    expect($(row("a"))).toBeNull();
+    expect(tasks.map((t) => t.id)).toEqual(["b"]);
+    await act(async () => button("Undo").click());
+    await wait();
+    expect($(row("a"))).not.toBeNull();
+    closeFails = true;
+    await click(`${row("a")} input[type=checkbox]`);
+    await wait();
+    expect($(row("a"))).not.toBeNull();
+    expect($(".plan-notice").textContent).toContain("Couldn’t complete");
+  });
+
+  it("counts the same calendars as the Agenda, and shows the free time left", async () => {
+    await render();
+    expect(calendarsRead).toEqual(["mine"]);
+    expect($(".plan-screen").textContent).toContain("30m planned, 28.5h free");
+  });
+
+  it("says it's waiting when the calendar doesn't answer", async () => {
+    calendarHangs = true;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2026-12-26T10:00"));
+    el = document.createElement("div");
+    const root = createRoot(el);
+    unmount = () => act(() => root.unmount());
+    await act(async () => root.render(<PlanScreen week={null} personalHidden active />));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_100)));
+    expect($(".plan-notice").textContent).toContain("Waiting for your calendar");
+  });
+
+  it("types a new task onto the open day", async () => {
+    await render();
+    await click(`[data-view="${WED}"]`);
+    await type('[aria-label="New task"]', "Book flights");
+    expect($(`[data-day="${WED}"] [data-card]`).textContent).toContain("Book flights");
+  });
+
+  it("takes a typed estimate, and saves it with the plan", async () => {
+    await render();
+    await click(`${row("a")} [aria-label="Add Review the brief to Mon"]`);
+    await click(`${row("a")} [aria-label="Time for Review the brief"]`);
+    await type(`${row("a")} input:not([type=checkbox])`, "soon");
+    expect($(`${row("a")} input:not([type=checkbox])`).getAttribute("aria-invalid")).toBe("true");
+    await type(`${row("a")} input:not([type=checkbox])`, "1h 15m");
+    expect($('[data-card="a"]').textContent).toContain("1.25h");
+    await click(".plan-save");
+    await wait();
+    expect(sent[0].args).toEqual({ id: "a", due: { date: `${MON}T10:00:00` }, labels: ["this-week"], duration: { amount: 75, unit: "minute" } });
+    expect($(".plan-notice").textContent).toContain("Saved 1 task to Todoist.");
+    expect(where("a")).toBe("Mon 10:00");
+    expect($<HTMLButtonElement>(".plan-save").disabled).toBe(true);
+  });
+
+  it("says what was saved, and offers Undo, while Claude is still working", async () => {
+    claudeFound = true;
+    claudeBusy = true;
+    turns = [{ message: "Draft my week.", lines: [] }];
+    await render();
+    expect($(".plan-notice").textContent).toContain("Claude is drafting your week.");
+    await click(`${row("a")} [aria-label="Add Review the brief to Mon"]`);
+    expect($(".plan-notice").textContent).toContain("is on Mon at 10:00.");
+    expect($(".plan-notice").textContent).toContain("Claude is working…");
+    expect(button("Undo")).toBeDefined();
+    await click(".plan-save");
+    await wait();
+    expect($(".plan-notice").textContent).toContain("Saved 1 task to Todoist.");
+  });
+
+  it("shows a task's details, saves a note right away, and Esc goes back", async () => {
+    await render();
+    await click(`${row("a")} button`);
+    expect($(".plan-detail").textContent).toContain("Ask Tom first");
+    await type('[aria-label="Add a note"]', "Tom said yes");
+    await wait();
+    expect($(".plan-detail").textContent).toContain("Tom said yes");
+    await act(async () => button("Wed").click());
+    expect($(`[data-day="${WED}"] [data-card="a"]`)).not.toBeNull();
+    await act(async () => void (document.activeElement as HTMLElement | null)?.blur());
+    await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
+    expect($(".plan-detail")).toBeNull();
+  });
+
+  it("drafts an empty week once, and clears the draft in one click", async () => {
+    claudeFound = true;
+    reply = { summary: "Drafted.", tasks: [{ id: "a", day: WED, minutes: 45, why: "Overdue" }] };
+    await render();
+    await wait(150);
+    expect(turns.map((t) => t.message)).toEqual(["Draft my week."]);
+    expect(where("a")).toBe("Wed 9:00");
+    expect($(row("a")).textContent).toContain("~45m");
+    await act(async () => button("See why").click());
+    expect($(".plan-chat").className).not.toContain("hidden");
+    expect($(".plan-chat").textContent).toContain("Plan updated.");
+    unmount();
+    await render();
+    await wait(150);
+    expect(turns).toHaveLength(1);
+    expect(where("a")).toBe("Wed 9:00");
+    await act(async () => button("Clear draft").click());
+    await wait();
+    expect(where("a")).toBeUndefined();
+    expect(turns).toHaveLength(1);
+  });
+
+  it("drafts again when the window closed before the request went out", async () => {
+    claudeFound = true;
+    localStorage.setItem("talos-week-plan", JSON.stringify({ week: MON, draft: { draftedWeek: MON }, seen: [] }));
+    await render();
+    await wait(150);
+    expect(turns.map((t) => t.message)).toEqual(["Draft my week."]);
+  });
+
+  it("doesn't draft over a saved plan, or without the calendar", async () => {
+    claudeFound = true;
+    calendarFails = true;
+    await render();
+    expect($(".plan-notice").textContent).toContain("calendar didn’t load");
+    expect($("[data-day]").textContent).toContain("Meetings didn’t load.");
+    unmount();
+    calendarFails = false;
+    tasks = [task("a", "Review the brief", { due: { date: MON }, labels: ["this-week"] })];
+    await render();
+    await wait(100);
+    expect(turns).toEqual([]);
+  });
+
+  describe("tidying up", () => {
+    const suggestion = () => task("s", "Send Tom the budget", { labels: ["suggested"], description: "He asked twice.\n\nFrom Sync" });
+    const key = (k: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+    beforeEach(() => {
+      tasks = [task("a", "Review the brief", { due: { date: "2026-12-22" } }), task("i", "Buy a rack", { project_id: "in" }), task("j", "That thing", { project_id: "in" }), suggestion()];
+    });
+
+    it("doesn't come first without suggestions or inbox tasks, but is there whenever you want it", async () => {
+      tasks = [task("a", "Review the brief", { due: { date: "2026-10-01" } })];
+      await render();
+      expect($(".tidy-view")).toBeNull();
+      expect($("[aria-label=Week]")).not.toBeNull();
+      await click('[data-source="tidy"]');
+      expect($(".tidy-view").textContent).toContain("Review the brief");
+      unmount();
+      tasks = [];
+      await render();
+      expect($(".tidy-view")).toBeNull();
+      await click('[data-source="tidy"]');
+      expect($(".tidy-view").textContent).toContain("Everything is tidy.");
+    });
+
+    it("comes first, and stays skipped for the week but in reach", async () => {
+      await render();
+      expect($(".tidy-count").textContent).toBe("3 to go");
+      expect($("[aria-label=Week]")).toBeNull();
+      await click(".tidy-skip");
+      expect($("[aria-label=Week]")).not.toBeNull();
+      unmount();
+      await render();
+      expect($(".tidy-view")).toBeNull();
+      await click('[data-source="tidy"]');
+      expect($(".tidy-view")).not.toBeNull();
+      expect(sent).toEqual([]);
+    });
+
+    it("doesn't come first once the week is planned", async () => {
+      tasks.push(task("p", "Planned", { due: { date: MON }, labels: ["this-week"] }));
+      await render();
+      expect($(".tidy-view")).toBeNull();
+      expect($('[data-source="tidy"]')).not.toBeNull();
+    });
+
+    it("has Claude sort once, drafts the week only after you leave, and saves what you accepted", async () => {
+      claudeFound = true;
+      reply = { summary: "Sorted.", tidy: [{ id: "i", place: "work", priority: 2, minutes: 30, why: "For the garage" }, { id: "s", place: "work" }] };
+      await render();
+      await wait(150);
+      expect(turns.map((t) => t.message)).toEqual(["Tidy up my tasks."]);
+      expect($(row("i")).textContent).toContain("For the garage");
+      expect($<HTMLButtonElement>(".plan-save").disabled).toBe(true);
+      await act(async () => [...$(row("i")).querySelectorAll("button")].find((b) => b.textContent === "Accept")!.click());
+      expect($(".tidy-count").textContent).toBe("2 to go, 1 done");
+      expect($('[data-decided="i"]').textContent).toContain("Work");
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => [c.type, c.args])).toEqual([
+        ["item_move", { id: "i", project_id: "work" }],
+        ["item_update", { id: "i", priority: 3, duration: { amount: 30, unit: "minute" } }],
+      ]);
+      await wait(150);
+      expect(turns).toHaveLength(1);
+      reply = {};
+      await click(".tidy-skip");
+      await wait(150);
+      expect(turns.map((t) => t.message)).toEqual(["Tidy up my tasks.", "Draft my week."]);
+    });
+
+    it("sorts while the calendar hangs, and says so when Claude sorted nothing", async () => {
+      claudeFound = true;
+      calendarHangs = true;
+      reply = { tidy: [{ id: "i", place: "work", why: "For the garage" }] };
+      await render();
+      await wait(150);
+      expect($(row("i")).textContent).toContain("For the garage");
+      expect($(".plan-notice").textContent).toContain("Claude sorted 1 task.");
+      reply = { tidy: [] };
+      await act(async () => button("Sort the rest").click());
+      await wait(150);
+      expect($(".plan-notice").textContent).toContain("Claude answered without sorting anything.");
+    });
+
+    it("shows every change Accept makes, and doesn't push deleting when Claude is unsure", async () => {
+      claudeFound = true;
+      tasks.push(task("late", "Order the adapter", { project_id: "in", due: { date: "2026-12-24" } }));
+      reply = { tidy: [{ id: "late", when: "any" }, { id: "i", duplicateOf: "a", ask: "Is it the same one?" }, { id: "j", duplicateOf: "a" }] };
+      await render();
+      await wait(150);
+      expect($(`${row("late")} [aria-label="Date for Order the adapter"]`).textContent).toBe("Any day this week");
+      const buttons = (id: string) => [...$(row(id)).querySelectorAll("button")].map((b) => b.textContent).filter((s) => /^(Keep|Delete)/.test(s ?? ""));
+      // The main button is the last one.
+      expect(buttons("i")).toEqual(["Delete as duplicate", "Keep in Inbox"]);
+      expect(buttons("j")).toEqual(["Keep in Inbox", "Delete as duplicate"]);
+    });
+
+    it("works from the keyboard, and asks before deleting", async () => {
+      await render();
+      await key("ArrowDown");
+      await key("Enter");
+      expect($(".plan-notice").textContent).toContain("Accepted “Send Tom the budget”.");
+      await key("Backspace");
+      expect($('[data-decided="i"]').textContent).toContain("Delete");
+      await key("e");
+      await type('[aria-label="Title"]', "Email Sam about Tuesday");
+      expect($(`${row("j")} .tidy-title`).textContent).toBe("Email Sam about Tuesday");
+      await click(".plan-save");
+      expect(sent).toEqual([]);
+      expect($(".tidy-confirm").textContent).toContain("Buy a rack");
+      await act(async () => button("Keep it").click());
+      expect($(row("i"))).not.toBeNull();
+      await click(`${row("i")} [aria-label="More for Buy a rack"]`);
+      await act(async () => button("Delete").click());
+      await click(".plan-save");
+      await act(async () => button("Delete and save").click());
+      await wait();
+      expect(sent.filter((c) => c.type === "item_delete").map((c) => c.args.id)).toEqual(["i"]);
+    });
+
+    it("changes a value from its menu, and Esc closes only the menu", async () => {
+      await render();
+      const studio = vi.fn();
+      window.addEventListener("keydown", studio);
+      await click(`${row("i")} [aria-label="Priority for Buy a rack"]`);
+      await act(async () => void $("[role=listbox]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      window.removeEventListener("keydown", studio);
+      expect($("[role=listbox]")).toBeNull();
+      expect(studio).not.toHaveBeenCalled();
+      await click(`${row("i")} [aria-label="Project for Buy a rack"]`);
+      await type('[aria-label="Find a project or section"]', "wor");
+      expect($(`${row("i")} [aria-label="Project for Buy a rack"]`).textContent).toBe("Work");
+    });
+  });
+});

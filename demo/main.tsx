@@ -46,15 +46,16 @@ let demoEvents = [...EVENTS];
 let nextDemoEventSeq = 1;
 
 const DEMO_PROJECTS = [
-  { id: "proj-inbox", name: "Inbox", is_inbox_project: true },
-  { id: "proj-qf", name: "Quarterly Focus", is_inbox_project: false },
-  { id: "proj-agent", name: "Agent", is_inbox_project: false },
+  { id: "proj-inbox", name: "Inbox", inbox_project: true },
+  { id: "proj-qf", name: "Quarterly Focus" },
+  { id: "proj-search", name: "Search" },
+  { id: "proj-home", name: "Home" },
+  { id: "proj-agent", name: "Agent" },
 ];
 const DEMO_SECTIONS = [
   { id: "sec-search", project_id: "proj-qf", name: "Make search fast" },
   { id: "sec-lead", project_id: "proj-qf", name: "Lead a project end to end" },
   { id: "sec-stronger", project_id: "proj-qf", name: "Get stronger" },
-  { id: "sec-agent-ready", project_id: "proj-agent", name: "Ready" },
   { id: "sec-agent-review", project_id: "proj-agent", name: "Review" },
 ];
 
@@ -68,8 +69,14 @@ type DemoTask = {
   checked: boolean;
   project_id?: string;
   section_id?: string | null;
+  parent_id?: string | null;
+  deadline?: { date: string } | null;
+  duration?: { amount: number; unit: "minute" } | null;
+  note_count?: number;
+  added_at?: string;
 };
 
+const minutes = (amount: number) => ({ amount, unit: "minute" as const });
 const task = (id: string, content: string, due: string | null, extra: Partial<DemoTask> = {}): DemoTask => ({
   id, content, priority: 1, due: due ? { date: due } : null, labels: [], description: "", checked: false, ...extra,
 });
@@ -84,16 +91,30 @@ const OVERDUE_EXTRA: DemoTask[] = [
   task("o2", "Audit stale search fallback flags", "2027-02-16", { priority: 3, project_id: "proj-qf", section_id: "sec-search" }),
 ];
 const INBOX_TASKS: DemoTask[] = [
-  task("i1", "Write post-cutover tenant runbook note", null, { priority: 2, project_id: "proj-inbox" }),
-  task("i2", "Confirm dentist follow-up appointment", null, { priority: 1, project_id: "proj-inbox" }),
+  task("i1", "Write post-cutover tenant runbook note", null, { priority: 2, project_id: "proj-inbox", added_at: "2027-02-17T15:00:00Z" }),
+  task("i2", "Confirm dentist follow-up appointment", null, { priority: 1, project_id: "proj-inbox", added_at: "2027-02-15T15:00:00Z" }),
+  task("i3", "Follow up on the thing from Tuesday", null, { project_id: "proj-inbox", added_at: "2027-02-09T15:00:00Z" }),
 ];
 const GOAL_EXTRA: DemoTask[] = [
   task("g1", "Cut over tenants #8–#10 to new search index", "2027-02-19", { priority: 4, project_id: "proj-qf", section_id: "sec-search" }),
 ];
 const BACKLOG_TASKS: DemoTask[] = [
-  task("b1", "Evaluate query cache warming strategy", null, { priority: 2 }),
-  task("b2", "Clean up legacy telemetry alert dashboards", null, { priority: 1 }),
+  task("b1", "Evaluate query cache warming strategy", null, {
+    priority: 2, project_id: "proj-search", deadline: { date: "2027-02-26" }, labels: ["deep work"],
+    description: "Compare warming on deploy with warming on first miss.\n\nStart from the [latency notes](https://example.com/notes).",
+  }),
+  task("b1-1", "List the ten slowest queries", null, { project_id: "proj-search", parent_id: "b1", duration: minutes(30) }),
+  task("b2", "Clean up legacy telemetry alert dashboards", null, { project_id: "proj-search", labels: ["quick"] }),
+  task("b3", "Write the project brief for Ranking v2", "2027-02-24", { priority: 3, project_id: "proj-qf", section_id: "sec-lead", duration: minutes(90) }),
+  task("b4", "Ask Jordan for a mid-project check-in", null, { project_id: "proj-qf", section_id: "sec-lead", labels: ["quick"], duration: minutes(15) }),
+  task("b5", "Renew the passport", null, { project_id: "proj-home", deadline: { date: "2027-02-25" } }),
+  task("b7", "Return the hiking boots", "2027-01-11", { project_id: "proj-home", added_at: "2027-01-04T15:00:00Z" }),
+  task("b6", "Fix the kitchen light", null, { project_id: "proj-home", labels: ["quick"] }),
 ];
+const demoComments: Record<string, { id: string; content: string; posted_at: string }[]> = {
+  b3: [{ id: "c1", content: "Keep it to one page. Priya wants it before the demo.", posted_at: "2027-02-16T17:00:00Z" }],
+  o2: [{ id: "c2", content: "Sam said two of the flags are still in use.", posted_at: "2027-02-15T17:00:00Z" }],
+};
 const SUGGESTED: DemoTask[] = [
   task("s1", "Ask Sam to scope the nightly load test", null, {
     labels: ["suggested"],
@@ -126,7 +147,7 @@ const AGENT_PROPOSALS: DemoTask[] = [
 ];
 const demoTasks = new Map<string, DemoTask>(
   [...TASKS, ...OVERDUE_EXTRA, ...INBOX_TASKS, ...GOAL_EXTRA, ...BACKLOG_TASKS, ...SUGGESTED, ...AGENT_PROPOSALS].map(
-    (t) => [t.id, { ...t, labels: [...t.labels], due: t.due ? { ...t.due } : null }],
+    (t) => [t.id, { ...t, labels: [...t.labels], due: t.due ? { ...t.due } : null, note_count: demoComments[t.id]?.length ?? 0 }],
   ),
 );
 let nextDemoTaskSeq = 1;
@@ -189,11 +210,22 @@ function http(url: string, method = "GET", body?: string): unknown {
   if (url.includes("habitherd.com/api/health/monthly")) return { data: ACTIVITY };
   if (url.includes("api.linear.app")) return { data: { projects: { nodes: LINEAR } } };
   if (url.includes("healthchecks.io")) return { checks: CHECKS };
-  if (url.includes("/labels")) return { results: [{ name: "suggested", color: "grey" }] };
+  if (url.includes("/labels")) return { results: [{ name: "suggested", color: "grey" }, { name: "deep work", color: "grape" }, { name: "quick", color: "green" }] };
   if (url.includes("todoist")) {
     const decoded = decodeURIComponent(url);
     const activeTasks = () => [...demoTasks.values()].filter((t) => !t.checked);
-    const dueDayOf = (t: DemoTask) => (t.due?.date ? t.due.date.slice(0, 10) : null);
+    if (url.includes("/comments")) {
+      if (method === "POST") {
+        const { task_id, content } = JSON.parse(body ?? "{}") as { task_id: string; content: string };
+        const comment = { id: `c-${Date.now()}`, content, posted_at: new Date().toISOString() };
+        (demoComments[task_id] ??= []).push(comment);
+        const t = demoTasks.get(task_id);
+        if (t) t.note_count = demoComments[task_id].length;
+        return comment;
+      }
+      return { results: demoComments[decoded.split("task_id=")[1]] ?? [] };
+    }
+    if (decoded.includes("!assigned to: others")) return { results: activeTasks() };
     if (url.includes("/projects")) return { results: DEMO_PROJECTS };
     if (url.includes("/sections")) return { results: DEMO_SECTIONS };
     if (url.includes("/sync") && method === "POST") {
@@ -206,11 +238,20 @@ function http(url: string, method = "GET", body?: string): unknown {
       const sync_status: Record<string, string> = {};
       for (const cmd of commands) {
         if (!cmd.uuid) continue;
+        if (cmd.type === "item_add") {
+          const { content, due, ...rest } = cmd.args as { content: string; due?: { date: string } } & Partial<DemoTask>;
+          const id = `created-${nextDemoTaskSeq++}`;
+          demoTasks.set(id, task(id, content, due?.date ?? null, { project_id: "proj-inbox", ...rest }));
+        }
         const t = cmd.args?.id ? demoTasks.get(String(cmd.args.id)) : undefined;
         if (t) {
           if (cmd.type === "item_update") {
+            if ("content" in cmd.args!) t.content = cmd.args!.content;
+            if ("priority" in cmd.args!) t.priority = cmd.args!.priority;
             if ("due" in cmd.args!) t.due = cmd.args!.due ? { ...cmd.args!.due } : null;
             if (Array.isArray(cmd.args!.labels)) t.labels = [...cmd.args!.labels];
+            if ("duration" in cmd.args!) t.duration = cmd.args!.duration;
+            if ("deadline" in cmd.args!) t.deadline = cmd.args!.deadline;
           } else if (cmd.type === "item_move") {
             if (cmd.args!.section_id) {
               const sec = DEMO_SECTIONS.find((s) => s.id === cmd.args!.section_id);
@@ -220,6 +261,8 @@ function http(url: string, method = "GET", body?: string): unknown {
               t.project_id = String(cmd.args!.project_id);
               t.section_id = null;
             }
+          } else if (cmd.type === "item_delete") {
+            demoTasks.delete(t.id);
           } else if (cmd.type === "item_close") {
             t.checked = true;
           }
@@ -227,6 +270,11 @@ function http(url: string, method = "GET", body?: string): unknown {
         sync_status[cmd.uuid] = "ok";
       }
       return { sync_status };
+    }
+    if (url.includes("/reopen") && method === "POST") {
+      const t = demoTasks.get(/\/tasks\/([^/]+)\/reopen/.exec(decoded)?.[1] ?? "");
+      if (t) t.checked = false;
+      return {};
     }
     if (url.includes("/close") && method === "POST") {
       const match = /\/tasks\/([^/]+)\/close/.exec(decoded);
@@ -262,59 +310,8 @@ function http(url: string, method = "GET", body?: string): unknown {
       const ids = (decoded.split("ids=")[1] ?? "").split("&")[0].split(",");
       return { results: activeTasks().filter((t) => ids.includes(t.id)) };
     }
-    const rangeMatch = /due after:\s*(\d{4}-\d{2}-\d{2})\s*&\s*due before:\s*(\d{4}-\d{2}-\d{2})/.exec(decoded);
-    if (rangeMatch) {
-      const [, after, before] = rangeMatch;
-      return {
-        results: activeTasks().filter((t) => {
-          const d = dueDayOf(t);
-          return d !== null && d > after && d < before && !t.labels.includes("suggested") && t.project_id !== "proj-agent";
-        }),
-      };
-    }
-    if (decoded.includes("no date & !#Inbox")) {
-      return {
-        results: activeTasks().filter(
-          (t) =>
-            !dueDayOf(t) &&
-            t.project_id !== "proj-inbox" &&
-            t.project_id !== "proj-qf" &&
-            t.project_id !== "proj-agent" &&
-            !t.labels.includes("suggested"),
-        ),
-      };
-    }
-    if (decoded.includes("#Agent") && decoded.includes("/Review") && decoded.includes("@proposal")) {
-      return {
-        results: activeTasks().filter(
-          (t) =>
-            t.project_id === "proj-agent" &&
-            t.section_id === "sec-agent-review" &&
-            t.labels.includes("proposal") &&
-            !t.labels.includes("suggested"),
-        ),
-      };
-    }
     if (decoded.includes("@suggested") && !decoded.includes("!@suggested")) {
       return { results: activeTasks().filter((t) => t.labels.includes("suggested")) };
-    }
-    if (decoded.includes("overdue & !@suggested")) {
-      return {
-        results: activeTasks().filter((t) => {
-          const d = dueDayOf(t);
-          return d !== null && d < "2027-02-18" && !t.labels.includes("suggested") && t.project_id !== "proj-agent";
-        }),
-      };
-    }
-    if (decoded.includes("#Inbox")) {
-      return {
-        results: activeTasks().filter((t) => t.project_id === "proj-inbox" && !t.labels.includes("suggested")),
-      };
-    }
-    if (decoded.includes("#Quarterly Focus")) {
-      return {
-        results: activeTasks().filter((t) => t.project_id === "proj-qf" && !t.labels.includes("suggested")),
-      };
     }
     return { results: TASKS };
   }
@@ -388,29 +385,44 @@ mockIPC(
     if (cmd === "assistant_send") {
       const thread = String(a.thread ?? "");
       const turns = demoPlanTurns.get(thread) ?? [];
+      const [mon, tue, wed, thu, fri] = [22, 23, 24, 25, 26].map((d) => `2027-02-${d}`);
+      const tidy = String(a.message ?? "").startsWith("Tidy");
+      const patch = tidy
+        ? {
+            summary: "Sorted your suggestions and inbox.",
+            tidy: [
+              { id: "s1", place: "sec-search", priority: 2, minutes: 15, labels: ["quick"], why: "Load tests are the last step before the cutover" },
+              { id: "s2", place: "sec-search", priority: 3, minutes: 30, duplicateOf: "t2" },
+              { id: "i1", place: "sec-search", priority: 2, minutes: 45, labels: ["deep work"], why: "Useful once the last tenants move" },
+              { id: "i2", place: "proj-home", priority: 4, minutes: 10, labels: ["quick"], why: "A phone call" },
+              { id: "i3", ask: "What should this one say?" },
+              { id: "b7", minutes: 30, when: "none", why: "Most shops take returns for 30 days, so this may be too late." },
+            ],
+          }
+        : String(a.message ?? "").startsWith("Draft")
+        ? {
+            summary: "Drafted Feb 22 – 26 around your meetings, with room to spare.",
+            tasks: [
+              { id: "o2", day: mon, minutes: 45, why: "Quick win before the cutover" },
+              { id: "t4", day: mon, minutes: 30 },
+              { id: "t2", day: tue, minutes: 60, why: "Unblocks the dashboard" },
+              { id: "b3", day: tue, why: "Priya wants it before Wednesday’s demo" },
+              { id: "b1", day: thu, minutes: 120, goal: "make-search-fast", why: "Longest free stretch" },
+              { id: "g1", day: wed, minutes: 90, why: "Three tenants left" },
+              { id: "b5", day: wed, minutes: 30, why: "Short, and the form takes a week" },
+              { id: "b4", day: "any", why: "One message, whenever there’s a gap" },
+              { id: "t3", minutes: 15, why: "Prices go up next month, so it can wait a week" },
+              { id: "b2", minutes: 45, goal: "make-search-fast", why: "Nice to have, nothing depends on it" },
+              { id: "i1", minutes: 45, goal: "make-search-fast", why: "Useful after the cutover" },
+              { id: "t1", day: fri, minutes: 30, why: "Priya is waiting" },
+            ],
+          }
+        : { summary: "Moved the fallback flags to Friday.", tasks: [{ id: "o2", day: fri }] };
       const replyText = [
-        "I staged a protected 90-minute morning focus block on Wednesday before your architecture sync and scheduled the overdue fallback-flag audit for Tuesday.",
+        tidy ? "One suggestion repeats a task you have, and one title is too vague to file." : "The search work comes first, with the brief done before Wednesday’s demo. Wednesday is the tightest day.",
         "",
         "```talos-plan-patch",
-        JSON.stringify(
-          {
-            summary: "Added Wed 9:00–10:00 focus block and scheduled overdue fallback audit for Tue",
-            addFocusBlocks: [
-              {
-                id: "fb-wed-ai",
-                title: "Deep work: tenant #8–#10 rollout",
-                date: "2027-02-17",
-                start: "09:00",
-                end: "10:00",
-                goalId: "make-search-fast",
-                priorityId: "p-indexing",
-              },
-            ],
-            scheduleTasks: [{ taskId: "o2", day: "2027-02-16" }],
-          },
-          null,
-          2,
-        ),
+        JSON.stringify(patch, null, 2),
         "```",
       ].join("\n");
       turns.push({

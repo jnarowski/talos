@@ -1,30 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Calendar, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { subscribe } from "../sdk/events";
 import { readConfigFile } from "../widgets/configFiles";
 import { parseFocus, type YearGoal } from "../widgets/quarterlyFocus";
-import { isoDay } from "../widgets/todoist";
-import { parseWeek, resolveWorkHours, type WeekData } from "../widgets/week";
-import { useStudioOperations } from "./useStudioOperations";
-import PlannerView from "./PlannerView";
+import { parseWeek, type WeekData } from "../widgets/week";
+import PlanScreen from "./PlanScreen";
 import RecapView from "./RecapView";
-import {
-  type CreatedBlockRef,
-  type ReplyPatchOutcome,
-  type StagedPlanState,
-  createInitialStagedState,
-  reconcileCreatedBlocks,
-  resolveWeekSwitcher,
-  outstandingCalendarEntries,
-} from "./plannerUtils";
-import {
-  makeInitialDirectionDraft,
-  sanitizeYearGoals,
-  type DirectionDraftState,
-} from "./recapUtils";
+import { sanitizeYearGoals } from "./recapUtils";
 
 const ghostButton =
   "cursor-pointer appearance-none border-0 bg-transparent text-[#eeece6]/55 [font-family:inherit] hover:bg-white/[0.06] hover:text-[#f3f1eb]";
@@ -35,7 +21,7 @@ type LoadState =
   | { kind: "loading" }
   | { kind: "empty" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; week: WeekData; mtime?: number };
+  | { kind: "ready"; week: WeekData };
 
 type FocusContext = {
   yearGoals: YearGoal[];
@@ -51,50 +37,36 @@ function readInitialTab(): "recap" | "plan" {
   }
 }
 
-function readInitialWeekOffset(): 0 | 1 | null {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const raw = params.get("week");
-    if (raw === "next" || raw === "1") return 1;
-    if (raw === "this" || raw === "last" || raw === "0") return 0;
-    return null;
-  } catch {
-    return null;
-  }
-}
+/** "Tidy Up Todoist" in the menu bar opens the window with this. */
+const opensTidy = () => new URLSearchParams(window.location.search).get("view") === "tidy";
 
 export type WeeklyStudioAppProps = {
   initialTab?: "recap" | "plan";
-  initialWeekOffset?: 0 | 1;
 };
 
 export default function WeeklyStudioApp({
   initialTab,
-  initialWeekOffset,
 }: WeeklyStudioAppProps = {}) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [focusContext, setFocusContext] = useState<FocusContext>({ yearGoals: [], yearLabel: null });
-  const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? readInitialTab());
-  const explicitInitialWeekOffset = useMemo<0 | 1 | null>(
-    () => initialWeekOffset ?? readInitialWeekOffset(),
-    [initialWeekOffset],
+  const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? (opensTidy() ? "plan" : readInitialTab()));
+  // Once opened, Plan stays mounted so Claude's reply and your changes survive a look at Recap.
+  const [planOpened, setPlanOpened] = useState(tab === "plan");
+  const [tidyRequests, setTidyRequests] = useState(() => (opensTidy() ? 1 : 0));
+  // The same menu item, when the window is already open.
+  useEffect(
+    () =>
+      subscribe("weekly-studio-tidy", () => {
+        setTab("plan");
+        setPlanOpened(true);
+        setTidyRequests((n) => n + 1);
+      }),
+    [],
   );
-  const [plannerWeekOffset, setPlannerWeekOffset] = useState<0 | 1>(() => explicitInitialWeekOffset ?? 0);
-  const weekOffsetInitializedForPeriodRef = useRef<string | null>(null);
-  const [plannerIncludeWeekend, setPlannerIncludeWeekend] = useState<boolean>(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [personalHidden, setPersonalHidden] = useState(false);
-  const [directionDraft, setDirectionDraft] = useState<DirectionDraftState | null>(null);
-  const [stagedPlan, setStagedPlan] = useState<StagedPlanState | null>(null);
-  const [createdCalendarLedger, setCreatedCalendarLedger] = useState<CreatedBlockRef[]>([]);
-  const processedReplyIdsRef = useRef<Set<string>>(new Set());
-  const seededThreadsRef = useRef<Set<string>>(new Set());
-  const [replyPatchOutcomes, setReplyPatchOutcomes] = useState<Record<string, ReplyPatchOutcome>>({});
 
-  const operations = useStudioOperations();
-  const { begin, finish } = operations;
-  const load = useCallback(async (ledger: CreatedBlockRef[] = []) => {
-    if (!begin("reload")) return;
+  const load = useCallback(async () => {
     setState({ kind: "loading" });
     try {
       const [weekFile, focusFile] = await Promise.all([
@@ -120,44 +92,22 @@ export default function WeeklyStudioApp({
       }
 
       if (!weekFile) {
-        setDirectionDraft(null);
         setState({ kind: "empty" });
         return;
       }
       const parsed = parseWeek(weekFile.content);
       if (!parsed) {
-        setDirectionDraft(null);
         setState({
           kind: "error",
           message: "week.json could not be parsed (expected version 1 with period and updatedAt).",
         });
         return;
       }
-      setDirectionDraft(makeInitialDirectionDraft(parsed));
-      setPlannerIncludeWeekend(resolveWorkHours(parsed.workHours).includeWeekend);
-      if (explicitInitialWeekOffset === null && weekOffsetInitializedForPeriodRef.current !== parsed.period.start) {
-        weekOffsetInitializedForPeriodRef.current = parsed.period.start;
-        setPlannerWeekOffset(resolveWeekSwitcher(parsed.period.start, isoDay(new Date())).defaultOffset);
-      }
-      const initial = createInitialStagedState(parsed);
-      setCreatedCalendarLedger(outstandingCalendarEntries(ledger, initial.focusBlocks));
-      setStagedPlan((prev) => ({
-        ...initial,
-        focusBlocks: reconcileCreatedBlocks(initial.focusBlocks, ledger),
-        suggestionReceipts: prev?.suggestionReceipts ?? {},
-        // A failed follow-up date write belongs to the already-created task.
-        stagedDueDates: Object.fromEntries(
-          Object.entries(prev?.stagedDueDates ?? {}).filter(([id]) => prev?.suggestionReceipts[id]),
-        ),
-      }));
-      setState({ kind: "ready", week: parsed, mtime: weekFile.mtime });
+      setState({ kind: "ready", week: parsed });
     } catch (err) {
-      setDirectionDraft(null);
       setState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
-    } finally {
-      finish();
     }
-  }, [begin, finish, explicitInitialWeekOffset]);
+  }, []);
 
   const closeStudio = useCallback(() => {
     void invoke("close_weekly_studio").catch(() => {});
@@ -194,34 +144,14 @@ export default function WeeklyStudioApp({
   }, [closeStudio]);
 
   const week = state.kind === "ready" ? state.week : null;
-  const weekMtime = state.kind === "ready" ? state.mtime : undefined;
-
-  /** Plan Lock & Sync confirmation: syncs focusBlocks and workHours.includeWeekend to confirmed week.json. */
-  const handlePlanSaved = useCallback((nextWeek: WeekData, nextMtime: number) => {
-    setDirectionDraft(makeInitialDirectionDraft(nextWeek));
-    setPlannerIncludeWeekend(resolveWorkHours(nextWeek.workHours).includeWeekend);
-    setStagedPlan((prev) =>
-      prev
-        ? { ...prev, focusBlocks: (nextWeek.plan?.focusBlocks ?? []).map((b) => ({ ...b })) }
-        : createInitialStagedState(nextWeek),
-    );
-    setState({ kind: "ready", week: nextWeek, mtime: nextMtime });
-  }, []);
-
-  const handleReplyPatchOutcome = useCallback((replyId: string, outcome: ReplyPatchOutcome) => {
-    setReplyPatchOutcomes((prev) => ({ ...prev, [replyId]: outcome }));
-  }, []);
-
-  const handleResetThreadTracking = useCallback((tid: string) => {
-    seededThreadsRef.current.delete(tid);
-    processedReplyIdsRef.current.clear();
-    setReplyPatchOutcomes({});
-  }, []);
 
   return (
     <Tabs
       value={tab}
-      onValueChange={(v) => setTab(v as "recap" | "plan")}
+      onValueChange={(v) => {
+        setTab(v as "recap" | "plan");
+        if (v === "plan") setPlanOpened(true);
+      }}
       className="flex h-screen w-screen flex-col gap-0 bg-[#111110] text-[#eeece6] select-text"
     >
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-0 border-b border-solid border-white/[0.065] bg-[#111110] px-6">
@@ -230,28 +160,15 @@ export default function WeeklyStudioApp({
           <h1 className="m-0 truncate font-serif text-[17px] font-normal tracking-tight text-[#f4f2ec]">
             Weekly Studio
           </h1>
-          {week && (
+          {week && tab === "recap" && (
             <span className="hidden truncate text-[13px] text-[#eeece6]/48 tabular-nums sm:inline">
               {week.period.label ?? `${week.period.start} – ${week.period.end}`}
-            </span>
-          )}
-          {week?.plan?.status && (
-            <span className="hidden items-center gap-1.5 rounded-full border border-solid border-white/[0.08] bg-[#171614] px-2.5 py-0.5 text-[11px] text-[#eeece6]/62 md:inline-flex">
-              <span
-                className={
-                  week.plan.status === "confirmed"
-                    ? "size-1.5 rounded-full bg-[#c9a45c]"
-                    : "size-1.5 rounded-full bg-[#eeece6]/35"
-                }
-                aria-hidden="true"
-              />
-              {week.plan.status}
             </span>
           )}
         </div>
 
         <div className="flex shrink-0 items-center gap-3">
-          {week && (
+          {state.kind !== "loading" && (
             <TabsList className="h-8 rounded-lg border border-solid border-white/[0.065] bg-[#151412] p-[2px]">
               <TabsTrigger value="recap" className={studioTabTrigger}>
                 Recap
@@ -267,9 +184,9 @@ export default function WeeklyStudioApp({
               variant="ghost"
               size="icon-sm"
               className={ghostButton}
-              disabled={operations.active !== null}
-              onClick={() => void load(createdCalendarLedger)}
-              title="Reload week.json"
+              disabled={state.kind === "loading"}
+              onClick={() => void load()}
+              title="Reload"
               aria-label="Reload"
             >
               <RefreshCw className="size-3.5" />
@@ -294,66 +211,51 @@ export default function WeeklyStudioApp({
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#111110]">
         {state.kind === "loading" && (
-          <div className="p-8 text-sm text-[#eeece6]/52">Loading week.json…</div>
+          <div className="p-8 text-sm text-[#eeece6]/52">Loading…</div>
         )}
 
-        {state.kind === "error" && (
-          <div className="p-8">
-            <div className="mx-auto max-w-xl rounded-xl border border-solid border-[#e5674e]/40 bg-[#e5674e]/10 p-5">
-              <div className="text-sm font-medium text-[#e5674e]">Unable to load week.json</div>
-              <p className="mt-1.5 text-sm text-[#eeece6]/70">{state.message}</p>
-            </div>
-          </div>
-        )}
-
-        {state.kind === "empty" && (
-          <div className="p-8">
-            <div className="studio-empty mx-auto max-w-xl rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-6">
-              <div className="font-serif text-lg font-normal text-[#f4f2ec]">No weekly data yet</div>
-              <p className="mt-2 text-sm leading-relaxed text-[#eeece6]/60">
-                Generate <code>~/.config/talos/week.json</code> with a weekly producer skill (see{" "}
-                <code>system/docs/week.md</code>) and validate it with{" "}
-                <code>node scripts/validate-data.mjs week</code>.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {week && (
+        {state.kind !== "loading" && (
           <>
             <TabsContent value="recap" className="mt-0 min-h-0 flex-1 overflow-hidden">
-              <RecapView
-                week={week}
-                yearGoals={focusContext.yearGoals}
-                yearLabel={focusContext.yearLabel}
-                personalHidden={personalHidden}
-                onPersonalHiddenChange={setPersonalHidden}
-              />
+              {state.kind === "error" && (
+                <div className="p-8">
+                  <div className="mx-auto max-w-xl rounded-xl border border-solid border-[#e5674e]/40 bg-[#e5674e]/10 p-5">
+                    <div className="text-sm font-medium text-[#e5674e]">Unable to load week.json</div>
+                    <p className="mt-1.5 text-sm text-[#eeece6]/70">{state.message}</p>
+                  </div>
+                </div>
+              )}
+
+              {state.kind === "empty" && (
+                <div className="p-8">
+                  <div className="studio-empty mx-auto max-w-xl rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-6">
+                    <div className="font-serif text-lg font-normal text-[#f4f2ec]">No weekly data yet</div>
+                    <p className="mt-2 text-sm leading-relaxed text-[#eeece6]/60">
+                      Generate <code>~/.config/talos/week.json</code> with a weekly producer skill (see{" "}
+                      <code>system/docs/week.md</code>) and validate it with{" "}
+                      <code>node scripts/validate-data.mjs week</code>.
+                    </p>
+                  </div>
+                </div>
+              )}
+              {week && (
+                <RecapView
+                  week={week}
+                  yearGoals={focusContext.yearGoals}
+                  yearLabel={focusContext.yearLabel}
+                  personalHidden={personalHidden}
+                  onPersonalHiddenChange={setPersonalHidden}
+                />
+              )}
             </TabsContent>
 
-            <TabsContent value="plan" className="mt-0 min-h-0 flex-1 overflow-hidden">
-              <PlannerView
-                operations={operations}
-                week={week}
-                weekMtime={weekMtime}
-                directionDraft={directionDraft}
-                personalHidden={personalHidden}
-                weekOffset={plannerWeekOffset}
-                onWeekOffsetChange={setPlannerWeekOffset}
-                includeWeekend={plannerIncludeWeekend}
-                onIncludeWeekendChange={setPlannerIncludeWeekend}
-                staged={stagedPlan ?? undefined}
-                onStagedChange={setStagedPlan}
-                createdCalendarLedger={createdCalendarLedger}
-                onCreatedCalendarLedgerChange={setCreatedCalendarLedger}
-                processedReplyIds={processedReplyIdsRef.current}
-                seededThreads={seededThreadsRef.current}
-                replyPatchOutcomes={replyPatchOutcomes}
-                onReplyPatchOutcome={handleReplyPatchOutcome}
-                onResetThreadTracking={handleResetThreadTracking}
-                onOpenRecap={() => setTab("recap")}
-                onWeekSaved={handlePlanSaved}
-              />
+            {/* The plan lives in Todoist, so it works without a week file. */}
+            <TabsContent
+              value="plan"
+              forceMount={planOpened || undefined}
+              className="mt-0 min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
+            >
+              <PlanScreen week={week} personalHidden={personalHidden} active={tab === "plan"} tidyRequests={tidyRequests} />
             </TabsContent>
           </>
         )}
