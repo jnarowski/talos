@@ -1,0 +1,487 @@
+import { invoke } from "@tauri-apps/api/core";
+import { Ellipsis, Sparkles } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { fromTask } from "../widgets/pendingTasks";
+import { taskUrl } from "../widgets/todoist";
+import { TaskCheck, shownLabels } from "./TaskItem";
+import { Estimate, barButton, linkButton, plainButton, textField } from "./planUi";
+import { type TidyGroup, accept, clearDate, filledIn, inboxId, isSorted, places, resolve, setEdit, someday, undoTidy } from "./tidy";
+import {
+  type Outcome,
+  type PlanContext,
+  type PlanDraft,
+  type PlanTask,
+  isRecurring,
+  moveToNextWeek,
+  plainTitle,
+  planAnyDay,
+  savedPlace,
+  setMinutes,
+  shortDay,
+} from "./weekPlan";
+
+type Option = { key: string; name: string; on?: boolean; idea?: boolean; danger?: boolean; pick: () => void };
+
+const chip = "inline-flex max-w-full items-center gap-1.5 rounded-md border border-solid border-transparent bg-white/[0.06] px-2 py-0.5 text-[12px] leading-[18px] text-[#c9c6be] hover:bg-white/[0.12]";
+/** Claude's value, until you accept it. */
+const ideaChip = "border-dashed! border-[#c9a45c]/50! bg-[#c9a45c]/10! text-[#e8d3a4]!";
+const emptyChip = "border-white/10! bg-transparent! text-[#807e77]! hover:bg-white/[0.06]!";
+const PRIORITY = ["", "#8f8d86", "#6b9be8", "#e09a3e", "#e5674e"];
+
+/** A button with a list under it. `find` adds a search field, `keepOpen` lets you pick several. */
+function Menu({ label, className, options, find, keepOpen, alignRight, children }: { label: string; className?: string; options: Option[]; find?: string; keepOpen?: boolean; alignRight?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const text = query.trim().toLowerCase();
+  const startsWith = (o: Option) => Number(o.name.toLowerCase().startsWith(text));
+  const matches = options.filter((o) => o.name.toLowerCase().includes(text));
+  const shown = text ? matches.sort((a, b) => startsWith(b) - startsWith(a)) : matches;
+  useEffect(() => {
+    if (!open) return;
+    if (!find) list.current?.focus();
+    list.current?.scrollIntoView?.({ block: "nearest" });
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open, find]);
+  useEffect(() => {
+    if (open) list.current?.querySelector("[data-at=true]")?.scrollIntoView?.({ block: "nearest" });
+  }, [open, at]);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  const pick = (o: Option) => {
+    if (!keepOpen) close();
+    o.pick();
+  };
+  return (
+    <div
+      ref={box}
+      className="relative inline-flex max-w-full"
+      onKeyDown={(e) => {
+        if (!open) return;
+        // These keys also mean something to the list and the Studio.
+        e.stopPropagation();
+        if (e.key === "Escape") close();
+        else if (e.key === "ArrowDown") setAt(Math.min(at + 1, shown.length - 1));
+        else if (e.key === "ArrowUp") setAt(Math.max(at - 1, 0));
+        else if (e.key === "Enter" && shown[at]) pick(shown[at]);
+        else if (e.key === "Tab") return setOpen(false);
+        else return;
+        e.preventDefault();
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title={label}
+        className={cn(plainButton, className)}
+        onClick={() => {
+          setQuery("");
+          setAt(Math.max(0, options.findIndex((o) => o.on)));
+          setOpen((o) => !o);
+        }}
+      >
+        {children}
+      </button>
+      {open && (
+        <div ref={list} role="listbox" aria-label={label} tabIndex={-1} className={cn("tidy-menu absolute top-full z-20 mt-1.5 w-72 rounded-lg border border-solid border-white/10 bg-[#22211d] p-1.5 shadow-xl outline-none", alignRight ? "right-0" : "left-0")}>
+          {find && (
+            <input
+              autoFocus
+              aria-label={find}
+              placeholder={find}
+              className={cn(textField, "mb-1 w-full")}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setAt(0);
+              }}
+            />
+          )}
+          <div className="max-h-60 overflow-y-auto">
+            {shown.map((o, i) => (
+              <button
+                key={o.key}
+                type="button"
+                role="option"
+                aria-selected={o.on ?? false}
+                data-at={i === at}
+                tabIndex={-1}
+                className={cn(plainButton, "flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] text-[#c9c6be]", i === at && "bg-white/[0.08]", o.on && "text-[#e8d3a4]", o.danger && "text-[#ec8678]")}
+                onMouseEnter={() => setAt(i)}
+                onClick={() => pick(o)}
+              >
+                {o.idea && <Sparkles aria-label="Claude’s suggestion" className="size-3 shrink-0 text-[#c9a45c]" />}
+                <span className="truncate">{o.name}</span>
+                {o.on && <span className="ml-auto text-[#c9a45c]">✓</span>}
+              </button>
+            ))}
+            {!shown.length && <p className="m-0 px-2.5 py-1.5 text-[#807e77]">Nothing matches.</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Props = {
+  groups: TidyGroup[];
+  /** Tasks with unsaved changes, for the list of what you decided. */
+  changed: PlanTask[];
+  ctx: PlanContext;
+  draft: PlanDraft;
+  monday: string;
+  today: string;
+  /** Your Todoist labels. */
+  labels: string[];
+  active: boolean;
+  /** Change the draft. With `say`, tell what happened and offer Undo. */
+  onChange: (next: PlanDraft, say?: string) => void;
+  /** You answered what Claude needed to know about a task. */
+  onAnswered: (id: string) => void;
+  onLeave: () => void;
+};
+
+export function TidyView({ groups, changed, ctx, draft, monday, today, labels, active, onChange, onAnswered, onLeave }: Props) {
+  const { data } = ctx;
+  const [selected, setSelected] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const rows = groups.flatMap((g) => g.tasks.map((task) => ({ task, group: g.id })));
+
+  const decide = (t: PlanTask, next: PlanDraft, say: string) => {
+    // On to the next one, so you can go down the list with the keyboard.
+    if (selected === t.id) {
+      const i = rows.findIndex((r) => r.task.id === t.id);
+      setSelected((rows[i + 1] ?? rows[i - 1])?.task.id ?? null);
+    }
+    setEditing(null);
+    onChange(next, say);
+  };
+  const act = {
+    accept: (t: PlanTask) => decide(t, accept(draft, data, t, monday), `Accepted “${t.title}”.`),
+    done: (t: PlanTask) => decide(t, resolve(draft, t.id, "done"), `“${t.title}” will be completed when you save.`),
+    someday: (t: PlanTask) => decide(t, someday(draft, data, t, monday, labels), `“${t.title}” moved to Someday.`),
+    // A suggestion is dismissed, never deleted, so your agents learn from it.
+    remove: (t: PlanTask) =>
+      decide(t, resolve(draft, t.id, t.suggested ? "dismissed" : "deleted"), t.suggested ? `Dismissed “${t.title}”.` : `“${t.title}” will be deleted when you save.`),
+  };
+  const saveTitle = (t: PlanTask, group: TidyGroup["id"], title: string) => {
+    setEditing(null);
+    if (!title.trim() || title.trim() === t.task!.content) return;
+    const next = setEdit(draft, t.id, { title: title.trim() });
+    if (!draft.ideas[t.id]?.ask) return onChange(next);
+    if (group === "attention") return decide(t, accept(next, data, t, monday), `Renamed to “${plainTitle(title.trim())}”.`);
+    // Now that it's clear, Claude can sort it.
+    const { [t.id]: _idea, ...ideas } = next.ideas;
+    onAnswered(t.id);
+    onChange({ ...next, ideas });
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || target?.closest("input, textarea, [contenteditable=true], [role=listbox]")) return;
+    const i = rows.findIndex((r) => r.task.id === selected);
+    const t = rows[i]?.task;
+    if (e.key === "ArrowDown") setSelected(rows[Math.min(i + 1, rows.length - 1)]?.task.id ?? null);
+    else if (e.key === "ArrowUp") setSelected(rows[Math.max(i - 1, 0)]?.task.id ?? null);
+    else if (!t) return;
+    // Enter on a button presses that button.
+    else if (e.key === "Enter" && !target?.closest("button")) act.accept(t);
+    else if (e.key.toLowerCase() === "e") setEditing(t.id);
+    else if (e.key === "Backspace" || e.key === "Delete") act.remove(t);
+    else return;
+    e.preventDefault();
+  };
+  const onKeyRef = useRef(onKey);
+  onKeyRef.current = onKey;
+  useEffect(() => {
+    if (!active) return;
+    const listen = (e: KeyboardEvent) => onKeyRef.current(e);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, [active]);
+
+  const outcomes: Record<Outcome, string> = { done: "Complete", dismissed: "Dismiss", deleted: "Delete" };
+  const decided = [
+    ...data.tasks.filter((t) => t.id in draft.outcomes).map((t) => ({ id: t.id, title: plainTitle(t.content), what: outcomes[draft.outcomes[t.id]] })),
+    ...changed.filter((t) => t.id in draft.tidied).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.dueDay && !t.place.day ? (t.place.picked ? ", any day" : ", no date") : "") })),
+  ];
+
+  return (
+    <div className="tidy-view mx-auto max-w-[1000px]">
+      {!rows.length && (
+        <div className="py-10 text-center">
+          <p className="m-0 mb-4 text-[15px] text-[#c9c6be]">Everything is tidy.</p>
+          <Button size="sm" variant="secondary" className={barButton} onClick={onLeave}>
+            Plan the week
+          </Button>
+        </div>
+      )}
+      {groups.map((g) => {
+        const sorted = g.id === "inbox" || g.id === "project" ? g.tasks.filter((t) => isSorted(t, draft, data)) : [];
+        return (
+          <section key={g.id} aria-label={g.title} className="mb-8">
+            <div className="mb-2 flex h-7 items-center justify-between">
+              <h3 className="m-0 text-[13px] font-semibold text-[#f4f2ec]">
+                {g.title} <span className="ml-1 font-normal text-[#807e77] tabular-nums">{g.tasks.length}</span>
+              </h3>
+              {sorted.length > 1 && (
+                <button
+                  type="button"
+                  className={cn(linkButton, "tidy-all")}
+                  onClick={() => onChange(sorted.reduce((d, t) => accept(d, data, t, monday), draft), `Accepted ${sorted.length} tasks.`)}
+                >
+                  Accept all sorted ({sorted.length})
+                </button>
+              )}
+            </div>
+            {g.tasks.map((t) => (
+              <Row
+                key={t.id}
+                task={t}
+                group={g.id}
+                {...{ ctx, draft, monday, today, labels, act, onChange }}
+                selected={selected === t.id}
+                editing={editing === t.id}
+                onSelect={() => setSelected(t.id)}
+                onEdit={(on) => setEditing(on ? t.id : null)}
+                onTitle={(title) => saveTitle(t, g.id, title)}
+              />
+            ))}
+          </section>
+        );
+      })}
+      {decided.length > 0 && (
+        <section aria-label="Not saved yet" className="mb-8">
+          <h3 className="m-0 mb-2 text-[13px] font-semibold text-[#f4f2ec]">
+            Not saved yet <span className="ml-1 font-normal text-[#807e77] tabular-nums">{decided.length}</span>
+          </h3>
+          {decided.map((d) => (
+            <div key={d.id} data-decided={d.id} className="flex items-center gap-4 py-1 text-[#a09e97]">
+              <span className="min-w-0 flex-1 truncate">{d.title}</span>
+              <span className={cn("max-w-[40%] shrink-0 truncate", d.what === "Delete" && "text-[#ec8678]")}>{d.what}</span>
+              <button type="button" aria-label={`Undo ${d.title}`} className={linkButton} onClick={() => onChange(undoTidy(draft, d.id))}>
+                Undo
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+      {rows.length > 0 && (
+        <p className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[#807e77]">
+          <span>Dashed values are Claude’s suggestions. Click any value to change it.</span>
+          <span>↑ ↓ move</span>
+          <span>↵ accept</span>
+          <span>E edit title</span>
+          <span>⌫ delete</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+type Actions = Record<"accept" | "done" | "someday" | "remove", (t: PlanTask) => void>;
+
+function Row({ task: t, group, ctx, draft, monday, today, labels, act, selected, editing, onChange, onSelect, onEdit, onTitle }: Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange"> & { task: PlanTask; group: TidyGroup["id"]; act: Actions; selected: boolean; editing: boolean; onSelect: () => void; onEdit: (on: boolean) => void; onTitle: (title: string) => void }) {
+  const { data } = ctx;
+  const raw = t.task!;
+  const idea = draft.ideas[t.id];
+  const edit = draft.edits[t.id];
+  const fill = filledIn(t, draft, data);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
+
+  // Where it goes
+  const inbox = inboxId(data);
+  const all = places(data);
+  const unfiled = !edit?.projectId && (t.suggested || raw.project_id === inbox);
+  const chosen = fill.projectId ? { projectId: fill.projectId, sectionId: fill.sectionId ?? null } : unfiled ? null : { projectId: raw.project_id, sectionId: raw.section_id ?? null };
+  const same = (a: { projectId?: string; sectionId?: string | null } | null | undefined, b: { projectId?: string; sectionId?: string | null }) => a?.projectId === b.projectId && (a?.sectionId ?? null) === (b.sectionId ?? null);
+  const placeName = (p: typeof chosen) => (p ? (p.projectId === inbox ? "Inbox" : all.find((x) => same(p, x))?.name) : undefined);
+  const isIdea = (p: { projectId: string; sectionId: string | null }) => idea?.projectId !== undefined && same(idea, p);
+  const placeOptions: Option[] = [
+    ...all
+      .map((p) => ({ key: p.sectionId ?? p.projectId, name: p.name, on: same(chosen, p), idea: isIdea(p), pick: () => onChange(setEdit(draft, t.id, { projectId: p.projectId, sectionId: p.sectionId })) }))
+      .sort((a, b) => Number(b.idea) - Number(a.idea)),
+    ...(inbox ? [{ key: inbox, name: group === "inbox" ? "Keep in Inbox" : "Inbox", on: chosen?.projectId === inbox, pick: () => onChange(setEdit(draft, t.id, { projectId: inbox, sectionId: null })) }] : []),
+  ];
+
+  const priority = fill.priority ?? raw.priority;
+  const mine = fill.labels ?? shownLabels(t);
+  const minutes = fill.minutes ?? t.minutes;
+
+  // A late task's date
+  const late = fill.when !== undefined || t.id in draft.places || (t.dueDay !== null && t.dueDay < today && !isRecurring(t));
+  const saved = data.tasks.find((x) => x.id === t.id);
+  const when = fill.when ?? (!(t.id in draft.places) || !saved || (t.place.day === t.dueDay && t.place.day !== null) ? "keep" : t.place.day ? "next" : t.place.picked ? "any" : "none");
+  const whenNames = { keep: "Keep date", none: "No date", any: "Any day this week", next: "Next week" };
+  const setWhen = (w: keyof typeof whenNames) =>
+    onChange(w === "none" ? clearDate(draft, t.id) : w === "any" ? planAnyDay(draft, t.id) : w === "next" ? moveToNextWeek(draft, t.id, monday) : { ...draft, places: { ...draft.places, [t.id]: savedPlace(saved!) } });
+
+  const from = t.suggested ? fromTask(raw) : null;
+  const daysAgo = (iso: string) => Math.max(0, Math.round((new Date(`${today}T12:00`).getTime() - new Date(iso.length > 10 ? iso : `${iso}T12:00`).getTime()) / 86_400_000));
+  const added = raw.added_at ? daysAgo(raw.added_at) : null;
+  const meta: ReactNode[] = [
+    from && `From ${from.meeting}`,
+    from?.due && `due ${from.due}`,
+    !from && added !== null && (added === 0 ? "Added today" : `Added ${added} ${added === 1 ? "day" : "days"} ago`),
+    t.dueDay && (
+      <span className={cn(t.dueDay < today && "text-[#ec8678]")}>
+        due {shortDay(t.dueDay)}
+        {t.dueDay < today && `, ${daysAgo(t.dueDay)} ${daysAgo(t.dueDay) === 1 ? "day" : "days"} late`}
+      </span>
+    ),
+    t.deadline && `deadline ${shortDay(t.deadline)}`,
+    fill.title && `was “${t.title}”`,
+  ].filter(Boolean);
+  const notes = [idea?.duplicate && `Looks like “${idea.duplicate}”, which you already have.`, idea?.ask, idea?.why].filter(Boolean).join(" ");
+
+  const touched = Object.keys(fill).length > 0 || edit !== undefined || t.id in draft.places;
+  const acceptName = t.suggested || touched ? "Accept" : raw.project_id === inbox ? "Keep in Inbox" : "Keep";
+  const removeName = t.suggested ? "Dismiss" : "Delete";
+  const advice: [string, () => void] | null = idea?.duplicate
+    ? [`${removeName} as duplicate`, () => act.remove(t)]
+    : idea?.remove === "done"
+      ? ["Already done", () => act.done(t)]
+      : idea?.remove === "someday"
+        ? ["Move to Someday", () => act.someday(t)]
+        : idea?.remove
+          ? [removeName, () => act.remove(t)]
+          : idea?.ask
+            ? ["Edit title", () => onEdit(true)]
+            : null;
+  // When it isn't sure it's a repeat, keeping the task comes first.
+  const unsure = Boolean(idea?.duplicate && idea.ask);
+  const button = (name: string, onClick: () => void, main: boolean) => (
+    <button key={name} type="button" className={cn(plainButton, "rounded-md px-2.5 py-1 whitespace-nowrap", main ? "bg-[#3a3020] font-semibold text-[#f8edd6] hover:bg-[#4a3d28]" : "font-medium text-[#a09e97] hover:bg-white/[0.06] hover:text-[#f4f2ec]")} onClick={onClick}>
+      {name}
+    </button>
+  );
+
+  return (
+    <div ref={ref} data-task={t.id} data-selected={selected} onMouseDown={onSelect} className={cn("tidy-row -mx-3 flex items-start gap-3 rounded-lg px-3 py-3", selected && "bg-white/[0.04]")}>
+      <TaskCheck task={t} waits onComplete={() => act.done(t)} />
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <TitleField title={fill.title ?? raw.content} onSave={onTitle} onCancel={() => onEdit(false)} />
+        ) : (
+          <button type="button" title="Edit title" className={cn(plainButton, "tidy-title block w-full wrap-anywhere", fill.title && "text-[#e8d3a4]")} onClick={() => onEdit(true)}>
+            {fill.title ?? t.title}
+          </button>
+        )}
+        {meta.length > 0 && (
+          <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-[#a09e97]">
+            {meta.map((m, i) => (
+              <span key={i} className="wrap-anywhere">{m}</span>
+            ))}
+          </div>
+        )}
+        {(from?.context ?? (!from && raw.description)) && <p className="m-0 mt-0.5 line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(from?.context ?? raw.description ?? "")}</p>}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <Menu label={`Project for ${t.title}`} find="Find a project or section" options={placeOptions} className={cn(chip, fill.projectId ? ideaChip : !chosen && emptyChip)}>
+            <span className="truncate">{placeName(chosen) ?? "Choose a project"}</span>
+          </Menu>
+          <Menu
+            label={`Priority for ${t.title}`}
+            className={cn(chip, fill.priority ? ideaChip : priority === 1 && emptyChip)}
+            options={[4, 3, 2, 1].map((p) => ({ key: String(p), name: `P${5 - p}`, on: p === priority, idea: idea?.priority === p, pick: () => onChange(setEdit(draft, t.id, { priority: p })) }))}
+          >
+            <span className="size-1.5 rounded-full" style={{ background: PRIORITY[priority] }} />P{5 - priority}
+          </Menu>
+          <Estimate
+            title={t.title}
+            minutes={minutes}
+            guessed={fill.minutes !== undefined}
+            className={cn(chip, "px-2", fill.minutes !== undefined ? ideaChip : minutes === null && emptyChip)}
+            onChange={(m) => onChange(setMinutes(draft, ctx, t.id, m))}
+          />
+          <Menu
+            label={`Labels for ${t.title}`}
+            find="Find a label"
+            keepOpen
+            className={cn(chip, fill.labels ? ideaChip : !mine.length && emptyChip)}
+            options={labels.map((l) => ({ key: l, name: l, on: mine.includes(l), idea: idea?.labels?.includes(l), pick: () => onChange(setEdit(draft, t.id, { labels: mine.includes(l) ? mine.filter((x) => x !== l) : [...mine, l] })) }))}
+          >
+            <span className="truncate">{mine.join(", ") || "+ label"}</span>
+          </Menu>
+          {late && (
+            <Menu
+              label={`Date for ${t.title}`}
+              className={cn(chip, fill.when ? ideaChip : when === "keep" && emptyChip)}
+              options={(Object.keys(whenNames) as (keyof typeof whenNames)[]).map((w) => ({ key: w, name: whenNames[w], on: w === when, idea: idea?.when === w, pick: () => setWhen(w) }))}
+            >
+              {whenNames[when]}
+            </Menu>
+          )}
+        </div>
+        {notes && (
+          <p className="tidy-why m-0 mt-2 flex items-start gap-1.5 text-[12px] text-[#a09e97] italic">
+            <Sparkles aria-label="Claude" className="mt-[3px] size-3 shrink-0 text-[#c9a45c]" />
+            <span className="min-w-0 wrap-anywhere">{notes}</span>
+          </p>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {/* The main one comes last, as in the bar above, so it's in the same place on every row. */}
+        {!advice && t.suggested && button("Dismiss", () => act.remove(t), false)}
+        {advice && unsure && button(advice[0], advice[1], false)}
+        {button(acceptName, () => act.accept(t), !advice || unsure)}
+        {advice && !unsure && button(advice[0], advice[1], true)}
+        <Menu
+          label={`More for ${t.title}`}
+          alignRight
+          className="inline-flex size-7 items-center justify-center rounded text-[#a09e97] hover:bg-white/10 [&_svg]:size-3.5"
+          options={[
+            { key: "edit", name: "Edit title", pick: () => onEdit(true) },
+            { key: "done", name: "Already done", pick: () => act.done(t) },
+            { key: "someday", name: "Move to Someday", pick: () => act.someday(t) },
+            { key: "open", name: "Open in Todoist", pick: () => void invoke("open_external", { url: taskUrl(t.id) }).catch((e) => console.error("open_external:", e)) },
+            { key: "remove", name: removeName, danger: true, pick: () => act.remove(t) },
+          ]}
+        >
+          <Ellipsis />
+        </Menu>
+      </div>
+    </div>
+  );
+}
+
+function TitleField({ title, onSave, onCancel }: { title: string; onSave: (title: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState(title);
+  // Esc removes the field, which can also blur it.
+  const over = useRef(false);
+  const finish = (save: boolean) => {
+    if (over.current) return;
+    over.current = true;
+    if (save) onSave(text);
+    else onCancel();
+  };
+  return (
+    <input
+      autoFocus
+      aria-label="Title"
+      className={cn(textField, "-my-1 w-full")}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+        e.stopPropagation();
+        finish(e.key === "Enter");
+      }}
+    />
+  );
+}

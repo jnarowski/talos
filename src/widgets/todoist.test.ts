@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { type Task, dayPhrase, deadlineInfo, groupTasks, labelColors, movedDue, nextDays, viewFilter, withEmptyDays } from "./todoist";
+import { type Task, dayLabel, dayPhrase, deadlineInfo, groupTasks, labelColors, movedDue, nextDays, viewFilter, withEmptyDays } from "./todoist";
 
 const task = (id: string, date: string | null, priority = 1): Task => ({
   id,
   content: id,
   priority,
   due: date ? { date } : null,
+});
+
+describe("dayLabel", () => {
+  it("adds the year only when the day is far off", () => {
+    const now = new Date(2026, 11, 26);
+    expect(dayLabel("2027-01-04", now)).not.toContain("2027");
+    expect(dayLabel("2027-11-08", now)).toContain("2027");
+  });
 });
 
 describe("groupTasks", () => {

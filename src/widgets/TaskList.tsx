@@ -420,7 +420,7 @@ function TaskMeta({ task: t, colors, now }: { task: Task; colors: Record<string,
 }
 
 /** Each label's name after a tag icon, both in its Todoist color, as in Todoist. */
-function Labels({ labels, colors }: { labels: string[]; colors: Record<string, string> }) {
+export function Labels({ labels, colors }: { labels: string[]; colors: Record<string, string> }) {
   return labels.map((l) => (
     <span key={l} className="todoist-tag" style={colors[l] ? { color: colors[l] } : undefined}>
       <svg className="todoist-tag-icon" viewBox="0 0 16 16" aria-hidden="true">

@@ -17,6 +17,10 @@ export type CalEvent = {
   url?: string | null;
   /** You're an optional attendee, or RSVP'd Maybe. */
   optional: boolean;
+  /** You said no. */
+  declined?: boolean;
+  /** Shown as free, so it doesn't take up time. */
+  free?: boolean;
   /** Google's recurringEventId (or id for a one-off); unchanged when an occurrence is moved. */
   seriesId?: string | null;
 };
@@ -51,6 +55,14 @@ export const createCalendarEvent = (params: {
     calendarId: params.calendarId ?? null,
     notes: params.notes ?? null,
   });
+
+/** The calendars your Agenda widgets show, so the plan counts the same meetings. Null means all of them. */
+export async function agendaCalendars(): Promise<string[] | null> {
+  const stored = await invoke<{ json: string | null } | undefined>("get_state");
+  const { widgets = {} } = JSON.parse(stored?.json ?? "{}") as { widgets?: Record<string, { type: string; config?: { calendars?: string[] } }> };
+  const picked = Object.values(widgets).filter((w) => w.type === "agenda").map((w) => w.config?.calendars ?? []);
+  return picked.length && picked.every((ids) => ids.length) ? [...new Set(picked.flat())] : null;
+}
 
 export const deleteCalendarEvent = (eventId: string) => invoke<void>("calendar_delete_event", { eventId });
 

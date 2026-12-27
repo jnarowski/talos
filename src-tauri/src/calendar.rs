@@ -8,7 +8,7 @@ use objc2::rc::Retained;
 use objc2::runtime::Bool;
 use objc2_app_kit::{NSColor, NSColorSpace};
 use objc2_event_kit::{
-    EKAuthorizationStatus, EKCalendar, EKEntityType, EKEvent, EKEventStatus, EKEventStore, EKParticipantRole,
+    EKAuthorizationStatus, EKCalendar, EKEntityType, EKEvent, EKEventAvailability, EKEventStatus, EKEventStore, EKParticipantRole,
     EKParticipantStatus, EKSpan,
 };
 use objc2_foundation::{NSArray, NSDate, NSError, NSString};
@@ -31,6 +31,10 @@ pub struct CalEvent {
     url: Option<String>,
     /// You're an optional attendee, or RSVP'd Maybe.
     optional: bool,
+    /// You said no.
+    declined: bool,
+    /// Shown as free, so it doesn't take up time.
+    free: bool,
     /// The series (or one-off) id as Google Calendar names it; see `series_id`.
     series_id: Option<String>,
 }
@@ -124,6 +128,12 @@ unsafe fn is_optional(ev: &EKEvent) -> bool {
     me.is_some_and(|p| p.participantRole() == EKParticipantRole::Optional || p.participantStatus() == EKParticipantStatus::Tentative)
 }
 
+/// Whether you declined the invitation.
+unsafe fn is_declined(ev: &EKEvent) -> bool {
+    let Some(attendees) = (unsafe { ev.attendees() }) else { return false };
+    attendees.iter().any(|p| unsafe { p.isCurrentUser() && p.participantStatus() == EKParticipantStatus::Declined })
+}
+
 /// Google's `recurringEventId` (or `id` for a one-off) from EventKit's external identifier, which
 /// looks like `<id>@google.com` or `<id>@google.com/RID=<n>` for an occurrence. Stays put when one
 /// occurrence is moved, so meeting prep can find a rescheduled event.
@@ -192,6 +202,8 @@ fn list(start_ms: f64, end_ms: f64, calendars: Option<Vec<String>>) -> Result<Ve
                 notes: ev.notes().map(|s| s.to_string()).filter(|s| !s.trim().is_empty()),
                 url: ev.URL().and_then(|u| u.absoluteString()).map(|s| s.to_string()),
                 optional: is_optional(&ev),
+                declined: is_declined(&ev),
+                free: ev.availability() == EKEventAvailability::Free,
                 series_id: ev.calendarItemExternalIdentifier().map(|s| series_id(&s.to_string())),
             });
         }

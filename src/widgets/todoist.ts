@@ -20,12 +20,19 @@ export type Task = {
   checked?: boolean;
   project_id?: string;
   section_id?: string | null;
+  parent_id?: string | null;
+  duration?: { amount: number; unit: "minute" | "day" } | null;
+  /** How many comments it has. */
+  note_count?: number;
+  added_at?: string;
 };
+
+export type TodoistComment = { id: string; content: string; posted_at: string };
 
 export type TodoistProject = {
   id: string;
   name: string;
-  is_inbox_project?: boolean;
+  inbox_project?: boolean;
 };
 
 export type TodoistSection = {
@@ -48,9 +55,16 @@ export function viewFilter(view: string, custom: string): string {
 
 export async function fetchTasks(filter: string): Promise<Task[]> {
   const url = `${API}/tasks/filter?limit=200&query=${encodeURIComponent(filter)}`;
-  // No proxy cache: after closing a task, the next refresh must not return the stale list.
-  const res = await httpJson<{ results: Task[] }>(url, { headers: AUTH, cacheSec: 0 });
-  return res.results;
+  const tasks: Task[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = cursor ? `${url}&cursor=${encodeURIComponent(cursor)}` : url;
+    // No proxy cache: after closing a task, the next refresh must not return the stale list.
+    const res = await httpJson<{ results: Task[]; next_cursor?: string | null }>(page, { headers: AUTH, cacheSec: 0 });
+    tasks.push(...res.results);
+    cursor = res.next_cursor;
+  } while (cursor);
+  return tasks;
 }
 
 /** Todoist's named colors (labels, projects). */
@@ -203,6 +217,61 @@ export async function moveTask(id: string, target: { project_id?: string; sectio
   if (status !== "ok") throw new Error(`Move task failed: ${JSON.stringify(status)}`);
 }
 
+/** A write for Todoist's Sync API. Todoist ignores a `uuid` it has already run, so retrying one is safe. */
+export type SyncCommand = { type: string; uuid: string; temp_id?: string; args: Record<string, unknown> };
+
+const SYNC_BATCH = 50;
+
+/** Run `commands` in order. Returns what failed, by command uuid, and the real ids of anything created, by temp id. */
+export async function syncCommands(
+  commands: SyncCommand[],
+): Promise<{ failed: Map<string, string>; ids: Record<string, string> }> {
+  const failed = new Map<string, string>();
+  const ids: Record<string, string> = {};
+  for (let i = 0; i < commands.length; i += SYNC_BATCH) {
+    const batch = commands.slice(i, i + SYNC_BATCH);
+    try {
+      const res = await httpJson<{ sync_status: Record<string, unknown>; temp_id_mapping?: Record<string, string> }>(
+        `${API}/sync`,
+        {
+          method: "POST",
+          headers: { ...AUTH, "Content-Type": "application/x-www-form-urlencoded" },
+          body: `commands=${encodeURIComponent(JSON.stringify(batch))}`,
+          cacheSec: 0,
+        },
+      );
+      Object.assign(ids, res.temp_id_mapping);
+      // Sync answers 200 even when a command fails; the per-command status says.
+      for (const { uuid } of batch) {
+        const status = res.sync_status[uuid];
+        if (status === "ok") continue;
+        const error = (status as { error?: unknown } | undefined)?.error;
+        failed.set(uuid, typeof error === "string" ? error : JSON.stringify(status ?? "no answer"));
+      }
+    } catch (e) {
+      for (const { uuid } of batch) failed.set(uuid, e instanceof Error ? e.message : String(e));
+    }
+  }
+  return { failed, ids };
+}
+
+/** A task's comments, oldest first. */
+export async function fetchComments(taskId: string): Promise<TodoistComment[]> {
+  const res = await httpJson<{ results: TodoistComment[] }>(
+    `${API}/comments?limit=200&task_id=${encodeURIComponent(taskId)}`,
+    { headers: AUTH, cacheSec: 0 },
+  );
+  return [...(res.results ?? [])].sort((a, b) => a.posted_at.localeCompare(b.posted_at));
+}
+
+export const addComment = (taskId: string, content: string) =>
+  httpJson<TodoistComment>(`${API}/comments`, {
+    method: "POST",
+    headers: { ...AUTH, "Content-Type": "application/json" },
+    body: JSON.stringify({ task_id: taskId, content }),
+    cacheSec: 0,
+  });
+
 /** Replace a task's labels and complete it, in one Sync call. */
 export async function resolveTask(id: string, labels: string[]): Promise<void> {
   const commands = [
@@ -245,11 +314,13 @@ export function dayPhrase(day: string, now: Date): string {
   return label === "Today" || label === "Tomorrow" ? label.toLowerCase() : day;
 }
 
-/** "Today", "Tomorrow", else e.g. "Fri, Nov 6", for a YYYY-MM-DD day. */
+/** "Today", "Tomorrow", else e.g. "Fri, Nov 6", for a YYYY-MM-DD day. With the year when it's over half a year away. */
 export function dayLabel(day: string, now: Date): string {
   if (day === isoDay(now)) return "Today";
   if (day === isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))) return "Tomorrow";
-  return new Date(`${day}T00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  const date = new Date(`${day}T00:00`);
+  const far = Math.abs(date.getTime() - now.getTime()) > 183 * 86_400_000;
+  return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(far && { year: "numeric" }) });
 }
 
 /** Deadline display: label plus whether it's passed ("late") or is today ("soon"). */

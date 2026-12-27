@@ -101,7 +101,8 @@ const WEEKLY_STUDIO_LABEL: &str = "weekly-studio";
 
 /// Open (or focus) the full-screen-capable Weekly Studio window on the active display.
 /// Async so `WebviewWindowBuilder::build()` (which dispatches to the main thread) cannot deadlock.
-pub(crate) async fn show_weekly_studio(app: AppHandle) -> Result<(), String> {
+/// `tidy` goes straight to Plan's Tidy up list.
+pub(crate) async fn show_weekly_studio(app: AppHandle, tidy: bool) -> Result<(), String> {
     let bounds = {
         let (tx, rx) = std::sync::mpsc::channel();
         let _ = app.run_on_main_thread(move || {
@@ -119,6 +120,9 @@ pub(crate) async fn show_weekly_studio(app: AppHandle) -> Result<(), String> {
         }
         let _ = w.unminimize();
         w.show().map_err(|e| e.to_string())?;
+        if tidy {
+            let _ = app.emit_to(WEEKLY_STUDIO_LABEL, "weekly-studio-tidy", ());
+        }
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || {
             macos::activate_app();
@@ -132,14 +136,16 @@ pub(crate) async fn show_weekly_studio(app: AppHandle) -> Result<(), String> {
     let mut builder = WebviewWindowBuilder::new(
         &app,
         WEEKLY_STUDIO_LABEL,
-        WebviewUrl::App("index.html?window=weekly-studio".into()),
+        WebviewUrl::App(if tidy { "index.html?window=weekly-studio&view=tidy" } else { "index.html?window=weekly-studio" }.into()),
     )
     .title("Weekly Studio")
     .decorations(true)
     .resizable(true)
     .transparent(false)
     .shadow(true)
-    .visible(false);
+    .visible(false)
+    // Tauri's own file-drop handler swallows HTML drag and drop, which the Plan screen needs.
+    .disable_drag_drop_handler();
 
     if let Some(b) = bounds {
         builder = builder
@@ -163,7 +169,7 @@ pub(crate) async fn show_weekly_studio(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 async fn open_weekly_studio(app: AppHandle) -> Result<(), String> {
-    show_weekly_studio(app).await
+    show_weekly_studio(app, false).await
 }
 
 /// Close the Weekly Studio window (exiting native fullscreen first if active) and return focus to the prior app.
