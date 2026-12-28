@@ -1,6 +1,5 @@
 import { dayLabel, isoDay } from "../widgets/todoist";
 import type { WeekData } from "../widgets/week";
-import { weekChange } from "../widgets/weekChange";
 import guide from "./planning-guide.md?raw";
 import { addDaysIso } from "./recapUtils";
 import { applyIdeas, tidyContext } from "./tidy";
@@ -51,8 +50,8 @@ function taskLine(t: PlanTask, monday: string): string {
   return lines.join("\n");
 }
 
-/** What you chose to try in last week's recap. */
-export const changeToTry = (week: WeekData | null, monday: string) => (week && addDaysIso(week.period.start, 7) === monday ? weekChange(week) : "");
+/** What last week's recap said to practice. */
+export const changeToTry = (week: WeekData | null, monday: string) => (week && addDaysIso(week.period.start, 7) === monday ? (week.recap?.practice ?? "").trim() : "");
 
 export function planContext(
   ctx: PlanContext,

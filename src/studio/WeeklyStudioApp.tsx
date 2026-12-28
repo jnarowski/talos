@@ -216,7 +216,6 @@ export default function WeeklyStudioApp({
                   week={week}
                   personalHidden={personalHidden}
                   onPersonalHiddenChange={setPersonalHidden}
-                  onPlan={() => showTab("plan")}
                 />
               )}
             </TabsContent>

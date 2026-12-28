@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { WeekData } from "../widgets/week";
-import { saveWeekChange, weekChange } from "../widgets/weekChange";
 import { plainButton } from "./planUi";
 import RecapCoaches from "./RecapCoaches";
-import { RecapDone, RecapNext } from "./RecapTasks";
+import { RecapDone } from "./RecapTasks";
 import { type GoalRow, addDaysIso, dayOf, goalRows, goalsHeadline, journalNotes, quarterWeeks } from "./recapUtils";
 
 export const textLink = cn(
@@ -23,10 +22,9 @@ type Props = {
   week: WeekData;
   personalHidden: boolean;
   onPersonalHiddenChange: (hidden: boolean) => void;
-  onPlan: () => void;
 };
 
-export default function RecapView({ week, personalHidden, onPersonalHiddenChange, onPlan }: Props) {
+export default function RecapView({ week, personalHidden, onPersonalHiddenChange }: Props) {
   const { recap } = week;
   const weeks = quarterWeeks(week.period.start);
   const goals = goalRows(week, weeks);
@@ -54,13 +52,6 @@ export default function RecapView({ week, personalHidden, onPersonalHiddenChange
         <Patterns week={week} personalHidden={personalHidden} />
 
         <Journal notes={journalNotes(week)} hidden={personalHidden} onHiddenChange={onPersonalHiddenChange} />
-
-        <section className="recap-next">
-          <h2 className={heading}>Before you plan next week</h2>
-          <RecapNext week={week} onPlan={onPlan}>
-            <Change key={week.period.start} week={week} />
-          </RecapNext>
-        </section>
       </article>
     </div>
   );
@@ -190,25 +181,5 @@ function Patterns({ week, personalHidden }: { week: WeekData; personalHidden: bo
         ))}
       </ul>
     </section>
-  );
-}
-
-function Change({ week }: { week: WeekData }) {
-  const [text, setText] = useState(() => weekChange(week));
-  return (
-    <label className="mt-7 block font-semibold">
-      One change to try
-      <textarea
-        rows={2}
-        value={text}
-        placeholder="Leave it empty to skip"
-        className="recap-change mt-2.5 box-border block field-sizing-content min-h-[76px] w-full resize-none rounded-[10px] border border-solid border-white/[0.09] bg-[#1b1916] px-4 py-3.5 text-[16px] leading-normal font-normal text-[#efece6] [font-family:inherit] placeholder:text-[#8f897f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d6aa5b]"
-        onChange={(e) => {
-          setText(e.target.value);
-          saveWeekChange(week, e.target.value);
-        }}
-      />
-      <span className={cn("mt-2 block font-normal", faint)}>Shows at the top of Plan and under your theme.</span>
-    </label>
   );
 }

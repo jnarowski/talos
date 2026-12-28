@@ -5,28 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import demoWeek from "../../demo/fixtures/week.json";
 import type { Task } from "../widgets/todoist";
 import { type WeekData, parseWeek } from "../widgets/week";
-import { practiceNow } from "../widgets/weekChange";
 import RecapView from "./RecapView";
 import { changeToTry } from "./planClaude";
-import { onStoreEdited, readStore } from "./planStore";
 import { doneOutsideGoals, goalRows, goalsHeadline, measureStats, quarterWeeks } from "./recapUtils";
-import { hasPlanChanges } from "./weekPlan";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const NEXT = "2027-02-22";
 const task = (id: string, extra: Partial<Task> = {}): Task => ({ id, content: `Task ${id}`, priority: 1, due: { date: "2027-02-17" }, labels: [], project_id: "p", ...extra });
-let active: Task[] = [];
 let completed: Task[] | Error = [];
-let failTasks = false;
 vi.mock("../widgets/todoist", async (original) => ({
   ...(await original<typeof import("../widgets/todoist")>()),
-  fetchTasks: async () => {
-    if (failTasks) throw new Error("offline");
-    return active;
-  },
-  fetchProjects: async () => [{ id: "p", name: "Home" }, { id: "q", name: "Quarterly Focus" }],
-  fetchSections: async () => [{ id: "s", project_id: "q", name: "Get stronger" }],
   fetchCompleted: async () => {
     if (completed instanceof Error) throw completed;
     return completed;
@@ -41,23 +29,18 @@ const week = (change: (w: WeekData) => void = () => {}): WeekData => {
 
 let root: Root;
 let host: HTMLElement;
-const onPlan = vi.fn();
 async function show(w = week(), personalHidden = false, onPersonalHiddenChange = () => {}) {
-  await act(async () => root.render(<RecapView week={w} personalHidden={personalHidden} onPersonalHiddenChange={onPersonalHiddenChange} onPlan={onPlan} />));
+  await act(async () => root.render(<RecapView week={w} personalHidden={personalHidden} onPersonalHiddenChange={onPersonalHiddenChange} />));
   await act(async () => {});
 }
 const text = () => host.textContent!;
 const button = (label: string, within: string) => [...host.querySelectorAll(`${within} button`)].find((b) => b.textContent === label) as HTMLButtonElement;
 const press = (label: string, within: string) => act(async () => button(label, within).click());
-const draft = () => readStore(NEXT).draft;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-02-19T15:30:00") });
   localStorage.clear();
-  onPlan.mockClear();
-  active = [];
   completed = [];
-  failTasks = false;
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -233,92 +216,11 @@ describe("coaches", () => {
   });
 });
 
-describe("before next week", () => {
-  const bare = () => week((x) => (x.recap!.suggestion = null));
-  it("lists what was due and isn't done", async () => {
-    active = [
-      task("a", { section_id: "s", project_id: "q" }),
-      task("early", { due: { date: "2027-02-12" } }),
-      task("sunday", { due: { date: "2027-02-21" } }),
-      task("daily", { due: { date: "2027-02-18", is_recurring: true } }),
-      task("idea", { labels: ["suggested"] }),
-      task("none", { due: null }),
-    ];
-    await show(bare());
-    expect([...host.querySelectorAll("[data-left]")].map((e) => e.getAttribute("data-left"))).toEqual(["a"]);
-    expect(text()).toContain("One task didn’t get done.");
-    expect(host.querySelector('[data-left="a"]')!.textContent).toContain("Get stronger");
-  });
-  it("puts each choice in the unsaved plan, and takes it back", async () => {
-    active = [task("a"), task("b"), task("c")];
-    const edited = vi.fn();
-    const stop = onStoreEdited(edited);
-    await show(bare());
-    expect(text()).toContain("3 still to decide");
-    await press("Next week", '[data-left="a"]');
-    await press("Backlog", '[data-left="b"]');
-    await press("Drop", '[data-left="c"]');
-    expect(draft().places).toEqual({ a: { day: "2027-02-26", start: null }, b: { day: null, start: null } });
-    expect(draft().outcomes).toEqual({ c: "deleted" });
-    // Claude only drafts a week nobody has started on.
-    expect(hasPlanChanges(draft())).toBe(false);
-    expect(text()).toContain("All decided.");
-    expect(edited).toHaveBeenCalledTimes(3);
-    await press("Backlog", '[data-left="c"]');
-    expect(draft().outcomes).toEqual({});
-    await press("Next week", '[data-left="a"]');
-    expect(draft().places.a).toBeUndefined();
-    expect(text()).toContain("1 still to decide");
-    stop();
-  });
-  it("adds the suggested task, or remembers you said not now", async () => {
-    await show();
-    await press("Add to next week", '[data-left="suggestion"]');
-    const [added] = Object.values(draft().added);
-    expect(added).toMatchObject({ title: "Read for 30 minutes", goalId: "read-more-books" });
-    expect(draft().places[added.id].day).toBe("2027-02-26");
-    expect(draft().minutes[added.id].value).toBe(30);
-    await press("Not now", '[data-left="suggestion"]');
-    expect(draft()).toMatchObject({ added: {}, places: {}, minutes: {} });
-    expect(readStore(NEXT).notNow).toEqual(["Read for 30 minutes"]);
-    active = [task("made", { content: "Read for 30 minutes", due: null })];
-    await act(async () => void window.dispatchEvent(new Event("focus")));
-    expect(host.querySelector('[data-left="suggestion"]')).toBeNull();
-  });
-  it("says when tasks didn't load, and tries again", async () => {
-    failTasks = true;
-    await show(bare());
-    expect(text()).toContain("Couldn’t load your tasks: offline");
-    failTasks = false;
-    await press("Try again", ".recap-left");
-    expect(text()).toContain("Nothing due this week is left over.");
-  });
-  it("goes to Plan", async () => {
-    await show();
-    await press("Plan next week", ".recap-next");
-    expect(onPlan).toHaveBeenCalled();
-  });
-});
-
-describe("one change to try", () => {
-  const type = (value: string) =>
-    act(async () => {
-      const box = host.querySelector("textarea")!;
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, value);
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  it("starts as Claude's, and yours goes to Plan and the Theme widget", async () => {
+describe("the practice", () => {
+  it("goes to Claude's planning only for the week after the recap", () => {
     const w = week();
-    await show(w);
-    expect(host.querySelector("textarea")!.value).toBe(w.recap!.practice);
-    await type("Walk first");
-    expect(changeToTry(w, NEXT)).toBe("Walk first");
-    expect(practiceNow(w)).toBe("Walk first");
-    // Only the week it's for.
+    expect(changeToTry(w, "2027-02-22")).toBe(w.recap!.practice);
     expect(changeToTry(w, "2027-03-01")).toBe("");
-    await type("");
-    expect(changeToTry(w, NEXT)).toBe("");
-    expect(practiceNow(w)).toBeNull();
   });
 });
 

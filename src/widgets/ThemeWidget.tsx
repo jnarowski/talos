@@ -7,8 +7,7 @@ import { readConfigFile } from "./configFiles";
 import { type FeedActivity, parseFeed, shortDate } from "./feed";
 import { parseFocus, type QuarterlyFocus } from "./quarterlyFocus";
 import type { WidgetModule, WidgetProps } from "./types";
-import { parseWeek } from "./week";
-import { practiceNow } from "./weekChange";
+import { parseWeek, weeklyPractice } from "./week";
 
 // The year's theme from quarterly-focus.json: its title, the theme note's opening paragraphs, optional yearly goals,
 // and a link to the note. Below it, the year's theme moments from feed.json (pulse evidence marked `theme: true`),
@@ -26,7 +25,7 @@ const loadFocus = async (): Promise<QuarterlyFocus | null> => {
 const loadMoments = async (): Promise<FeedActivity[]> => parseFeed((await readConfigFile("feed.json"))?.content)?.themeMoments ?? [];
 
 /** The one change to try this week: what you wrote in Recap, or the practice from week.json. */
-const loadPractice = async (): Promise<string | null> => practiceNow(parseWeek((await readConfigFile("week.json"))?.content));
+const loadPractice = async (): Promise<string | null> => weeklyPractice(parseWeek((await readConfigFile("week.json"))?.content));
 
 function ThemeWidget(_: WidgetProps) {
   const { data: focus, error, loading } = useSource<QuarterlyFocus | null>(loadFocus, { intervalSec: 300, key: "quarterly-focus" });
