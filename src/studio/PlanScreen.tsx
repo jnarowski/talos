@@ -29,10 +29,10 @@ import { IconButton, barButton, linkButton, plainButton, quietButton, textField 
 import { addDaysIso } from "./recapUtils";
 import { type Loaded, loadTasks, readStore, writeStore } from "./planStore";
 import { savePlan } from "./savePlan";
-import { findRepeats } from "./merge";
+import { findTwins, keepApart, pairKey } from "./merge";
 import { backlog, isIgnored, isSettled, longParked, markReviewed, pickWeek, readReviews, trackParked, unplannedP1, weekSummary, writeReviews } from "./review";
 import { findSlots } from "./slots";
-import { TIDY_BATCH, cleanupGroups, inboxId, isDecision, isFlagged, needsYou, subtasksOf, tidyGroups } from "./tidy";
+import { TIDY_BATCH, cleanupGroups, inboxId, isDecision, isFlagged, needsYou, pairedIds, subtasksOf, tidyGroups } from "./tidy";
 import {
   type PlanContext,
   type PlanData,
@@ -227,7 +227,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const [chosen, setChosen] = useState<Source | null>(null);
   // Tidying up comes first, but only when there's something to sort and nothing is planned yet.
   const [tidyProject, setTidyProject] = useState<string | null>(null);
-  const repeats = useMemo(() => findRepeats(data, tasks), [data, tasks]);
+  const twins = useMemo(() => findTwins(data, tasks, live, reviews.apart), [data, tasks, live, reviews.apart]);
   const old = useMemo(() => backlog(tasks, data, reviews, today), [tasks, data, reviews, today]);
   const picks = useMemo(() => {
     if (reviews.week?.monday !== planWeek) return null;
@@ -246,21 +246,23 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
       const first = pickWeek(tracked, planWeek, { ...none, p1: unplannedP1(open, tracked, today), someday: longParked(open, tracked, today) });
       // Finding a time for it is deciding about it.
       const timed = new Set([...first.week!.p1, ...slots.map((s) => s.task.id)]);
-      const rest = open.filter((t) => !timed.has(t.id));
+      // Pairs have their own list, and don't count toward the week.
+      const paired = pairedIds(twins);
+      const rest = open.filter((t) => !timed.has(t.id) && !paired.has(t.id));
       const known = new Set(data.tasks.map((t) => t.id));
-      const urgent = rest.filter((t) => t.task && !t.suggested && !t.agent && t.projectId !== inboxId(data) && !(t.task.parent_id && known.has(t.task.parent_id)) && !isIgnored(t, r.ignored) && !isSettled(t, r, today) && needsYou(t, tasks, live, today, repeats));
-      const flagged = (t: PlanTask) => Number(isFlagged(t, tasks, live, repeats));
+      const urgent = rest.filter((t) => t.task && !t.suggested && !t.agent && t.projectId !== inboxId(data) && !(t.task.parent_id && known.has(t.task.parent_id)) && !isIgnored(t, r.ignored) && !isSettled(t, r, today) && needsYou(t, live, today));
+      const flagged = (t: PlanTask) => Number(isFlagged(t, live));
       urgent.sort((a, b) => flagged(b) - flagged(a));
       return pickWeek(first, planWeek, { ...none, urgent, backlog: backlog(rest, data, tracked, today) });
     });
-  }, [loaded, tasks, live, data, today, planWeek, repeats, slots]);
+  }, [loaded, tasks, live, data, today, planWeek, twins, slots]);
   const tidy = useMemo(
-    () => tidyGroups(tasks, data, live, today, tidyProject, repeats, { slots: slots.map((s) => s.task.id), decide: picks?.decide ?? [], someday: picks?.someday ?? [] }),
-    [tasks, data, live, today, tidyProject, repeats, slots, picks],
+    () => tidyGroups(tasks, data, live, today, tidyProject, twins, { slots: slots.map((s) => s.task.id), decide: picks?.decide ?? [], someday: picks?.someday ?? [] }),
+    [tasks, data, live, today, tidyProject, twins, slots, picks],
   );
   /** The project whose old tasks you're going through. */
   const [cleanup, setCleanup] = useState<string | null>(null);
-  const groupsToTidy = useMemo(() => (cleanup ? cleanupGroups(old, data, live, cleanup) : tidy), [cleanup, old, data, live, tidy]);
+  const groupsToTidy = useMemo(() => (cleanup ? cleanupGroups(old, data, live, cleanup, twins) : tidy), [cleanup, old, data, live, tidy, twins]);
   const cleanupName = data.projects.find((p) => p.id === cleanup)?.name;
   const toSort = tidy.filter((g) => g.id === "suggested" || g.id === "inbox").reduce((sum, g) => sum + g.tasks.length, old.length);
   const opensTidy = useRef<boolean | null>(null);
@@ -449,7 +451,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   }, []);
 
   const labels = useMemo(() => Object.keys(colors).filter((l) => !isHiddenLabel(l)), [colors]);
-  const waiting = useMemo(() => (tidying ? groupsToTidy.filter((g) => g.id !== "someday").flatMap((g) => g.tasks).filter((t) => !live.ideas[t.id]) : []), [tidying, groupsToTidy, live.ideas]);
+  const waiting = useMemo(() => (tidying ? groupsToTidy.filter((g) => g.id !== "someday" && g.id !== "duplicate").flatMap((g) => g.tasks).filter((t) => !live.ideas[t.id]) : []), [tidying, groupsToTidy, live.ideas]);
   const review = useMemo(() => new Set(groupsToTidy.filter((g) => isDecision(g.id)).flatMap((g) => g.tasks.map((t) => t.id))), [groupsToTidy]);
   // Once per task, so one Claude leaves out doesn't have it asked forever.
   const askedToSort = useRef(new Set<string>());
@@ -511,7 +513,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
       if (tidying) setNotice({ text: "Claude answered without sorting anything.", chat: true });
       return;
     }
-    setDraft(next);
+    setDraft(keepApart(next, reviews.apart));
     setNotice(changed ? { text: "Claude updated the plan.", undo: undoTo(live), chat: true } : { text: `Claude sorted ${tidied} ${tidied === 1 ? "task" : "tasks"}. Nothing changes until you accept.`, chat: true });
   };
 
@@ -873,8 +875,21 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
             selected={detail}
             onSelect={setDetail}
             colors={colors}
-            repeats={repeats}
-            tasks={byId}
+            twins={twins}
+            onApart={(a, b) => {
+              if (saving) return;
+              const key = pairKey(a.id, b.id);
+              const setApart = (on: boolean) => setReviews((r) => ({ ...r, apart: [...r.apart.filter((x) => x !== key), ...(on ? [key] : [])] }));
+              setApart(true);
+              setDraft(keepApart(live, [key]));
+              setNotice({
+                text: `Kept both “${a.title}” and “${b.title}”.`,
+                undo: () => {
+                  setApart(false);
+                  setDraft(live);
+                },
+              });
+            }}
             changed={changes}
             ctx={ctx}
             draft={live}

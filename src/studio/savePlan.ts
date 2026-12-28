@@ -140,6 +140,12 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
   const blocked = new Map<PlanTask | Leaving, string>();
   /** What may only go once what it became is safely in Todoist. */
   const last: { command: SyncCommand; needs: string }[] = [];
+  /** Where a merged task ends up, when that one was merged too. */
+  const endOf = (id: string): string => (draft.merged[id] ? endOf(draft.merged[id].into) : id);
+  /** What merged tasks say, as comments on the task they went into. */
+  const notes: { from: Leaving; into: string; note: { uuid: string; text: string } }[] = [];
+  /** A task that moved to another workspace is a new one there. */
+  const copies = new Map<string, string>();
   for (const t of changed) {
     const current = fresh.get(t.id);
     const suggestion = draft.added[t.id]?.suggestion;
@@ -156,6 +162,7 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
       const copy = copyCommand(t, current, draft);
       owner.set(copy.uuid, t);
       commands.push(copy);
+      copies.set(t.id, copy.uuid);
       last.push({ command: { type: "item_delete", uuid: crypto.randomUUID(), args: { id: t.id } }, needs: t.id });
       continue;
     }
@@ -165,17 +172,21 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
   }
   for (const t of leaving) {
     const current = fresh.get(t.id);
-    const into = draft.merged[t.id]?.into;
+    const into = draft.merged[t.id] && endOf(t.id);
     if (!current) gone.add(t.id);
     else if (into && !fresh.has(into) && !(into in draft.outcomes)) blocked.set(t, "the task it was merged into is gone from Todoist");
-    else if (into) for (const command of outcomeCommands(t.id, draft.outcomes[t.id], current)) last.push({ command, needs: into });
-    else
+    else if (into) {
+      const { note } = draft.merged[t.id];
+      // One you decided to remove after all needs no notes.
+      if (note && !["deleted", "dismissed"].includes(draft.outcomes[into])) notes.push({ from: t, into, note });
+      for (const command of outcomeCommands(t.id, draft.outcomes[t.id], current)) last.push({ command, needs: into });
+    } else
       for (const c of outcomeCommands(t.id, draft.outcomes[t.id], current)) {
         owner.set(c.uuid, t);
         commands.push(c);
       }
   }
-  const { failed } = await syncCommands(commands);
+  const { failed, ids: made } = await syncCommands(commands);
   // Agents sometimes write a due date Todoist can't read ("start of next sprint"). Add those without one, keeping the phrase.
   const undated = commands.flatMap((c) => {
     const suggestion = c.temp_id && failed.has(c.uuid) && draft.added[c.temp_id]?.suggestion;
@@ -195,9 +206,24 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
   const errors = new Map([...blocked, ...[...failed].map(([uuid, error]) => [owner.get(uuid)!, error] as const)]);
 
   const unsafe = new Set([...errors.keys()].map((t) => t.id));
-  const originals = await syncCommands(last.filter((l) => !unsafe.has(l.needs)).map((l) => l.command));
+  const ready = notes.filter((n) => !unsafe.has(n.into));
+  const noted = await syncCommands(
+    ready.map(({ into, note }) => {
+      const copy = copies.get(into);
+      return { type: "note_add", uuid: note.uuid, temp_id: note.uuid, args: { item_id: copy ? (made[copy] ?? copy) : into, content: note.text } };
+    }),
+  );
+  for (const { from, note } of ready) {
+    const error = noted.failed.get(note.uuid);
+    if (!error) continue;
+    errors.set(from, `its notes didn’t save: ${error}`);
+    unsafe.add(from.id);
+  }
+  const goes = (l: (typeof last)[number]) => !unsafe.has(l.needs) && !unsafe.has(String(l.command.args.id));
+  const originals = await syncCommands(last.filter(goes).map((l) => l.command));
   for (const { command, needs } of last) {
     const id = String(command.args.id);
+    if (noted.failed.has(draft.merged[id]?.note?.uuid ?? "")) continue;
     const error = unsafe.has(needs) ? "the task it goes into didn’t save" : originals.failed.get(command.uuid);
     const merged = leaving.find((t) => t.id === id);
     if (error && merged) errors.set(merged, error);

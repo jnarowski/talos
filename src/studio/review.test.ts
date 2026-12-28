@@ -15,7 +15,7 @@ const make = (...tasks: Task[]): PlanData => ({
   sections: [{ id: "ideas", project_id: "work", name: "Ideas" }, { id: "some", project_id: "work", name: "Maybe Someday" }],
   comments: {}, events: [], goals: [{ id: "ship", title: "Ship" }],
 });
-const fresh: Reviews = { reviewed: {}, parked: {}, ignored: [], week: null };
+const fresh: Reviews = { reviewed: {}, parked: {}, ignored: [], apart: [], week: null };
 const all = (data: PlanData, draft: PlanDraft = emptyDraft()) => planTasks(data, draft);
 const ids = (tasks: { id: string }[]) => tasks.map((t) => t.id);
 
@@ -101,7 +101,7 @@ describe("the week's picks", () => {
 describe("remembering", () => {
   beforeEach(() => localStorage.clear());
   it("keeps reviews apart from the week, and forgets what you undo", () => {
-    expect(readReviews()).toEqual({ reviewed: {}, parked: null, ignored: [], week: null });
+    expect(readReviews()).toEqual({ reviewed: {}, parked: null, ignored: [], apart: [], week: null });
     const kept = markReviewed(fresh, ["a", "b"], [], TODAY);
     writeReviews(kept);
     expect(readReviews()).toEqual(kept);
@@ -114,7 +114,7 @@ describe("remembering", () => {
 
 it("shows only this week's picks to decide, and needs you for dates that can't be right", () => {
   const data = make(task("pick"), task("other"), task("late", { due: { date: "2026-08-01" } }), task("after", { due: { date: "2027-02-10" }, deadline: { date: "2027-02-01" } }));
-  const groups = (decide: string[]) => tidyGroups(all(data), data, emptyDraft(), TODAY, null, new Map(), { slots: [], decide, someday: [] }).map((g) => [g.id, ids(g.tasks)]);
+  const groups = (decide: string[]) => tidyGroups(all(data), data, emptyDraft(), TODAY, null, [], { slots: [], decide, someday: [] }).map((g) => [g.id, ids(g.tasks)]);
   expect(groups(["pick"])).toEqual([["attention", ["pick"]]]);
   expect(groups(["pick", "after"])).toEqual([["attention", ["after", "pick"]]]);
   expect(tidyGroups(all(data), data, emptyDraft(), TODAY).flatMap((g) => ids(g.tasks))).toEqual(["late", "after"]);

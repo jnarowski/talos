@@ -24,11 +24,13 @@ export type Reviews = {
   parked: Record<string, string> | null;
   /** Projects and sections that aren't task lists, like wishes. */
   ignored: string[];
+  /** Pairs you said aren't the same task, as `pairKey`s. */
+  apart: string[];
   week: WeekPicks | null;
 };
 
 const STORE = "talos-tidy-reviews";
-const none: Reviews = { reviewed: {}, parked: null, ignored: [], week: null };
+const none: Reviews = { reviewed: {}, parked: null, ignored: [], apart: [], week: null };
 
 export function readReviews(): Reviews {
   try {

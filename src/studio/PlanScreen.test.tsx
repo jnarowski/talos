@@ -540,9 +540,9 @@ describe("PlanScreen", () => {
       tasks.push(task("twin", "Review the brief!", { description: "Page 3 first", priority: 3 }));
       await render();
       const side = (which: string) => $(`${row("twin")} [data-merge=${which}]`).textContent;
-      expect(side("keep")).toContain("Review the briefThe other one · Work · due Dec 22");
-      expect(side("drop")).toContain("Review the brief!This task · Work · P2");
-      expect($(`${row("twin")} .tidy-merge`).textContent).toContain("Carried over: description and notes, priority P2.");
+      expect(side("keep")).toContain("Review the briefWork · due Dec 22");
+      expect(side("drop")).toContain("Review the brief!Work · P2");
+      expect($(`${row("twin")} .tidy-merge`).textContent).toContain("Carried over: description, priority P2.");
       await act(async () => [...$(row("twin")).querySelectorAll("button")].find((b) => b.textContent === "Merge")!.click());
       expect($('[data-decided="twin"]').textContent).toContain("Merge into “Review the brief”");
       await click(".plan-save");
@@ -556,13 +556,38 @@ describe("PlanScreen", () => {
       tasks.push(task("twin", "Review the brief!", { description: "Page 3 first" }));
       await render();
       await click(`${row("twin")} [data-merge=drop]`);
-      expect($(`${row("twin")} [data-merge=keep]`).textContent).toContain("This task");
+      expect($(`${row("twin")} [data-merge=keep]`).textContent).toContain("Review the brief!");
+      expect($(".tidy-detail [data-merge=keep]").textContent).toContain("This task");
       await act(async () => [...$(row("twin")).querySelectorAll("button")].find((b) => b.textContent === "Merge")!.click());
       expect($(".plan-notice").textContent).toContain("Merged “Review the brief” into “Review the brief!” in Work. It’s deleted when you save.");
       await click(".plan-save");
       await wait();
       expect(sent.map((c) => [c.type, c.args.id])).toEqual([["item_update", "twin"], ["item_delete", "a"]]);
       expect(sent[0].args.due).toEqual({ date: "2026-12-22" });
+    });
+
+    it("remembers a pair you keep, and brings it back with Undo", async () => {
+      tasks.push(task("twin", "Review the brief!"));
+      await render();
+      expect($('[aria-label="Duplicates"]').textContent).toContain("Duplicates 1");
+      const press = async (name: string) => act(async () => [...$(row("twin")).querySelectorAll("button")].find((b) => b.textContent === name)!.click());
+      await press("Keep both");
+      expect($(row("twin"))).toBeNull();
+      expect($(".plan-notice").textContent).toContain("Kept both “Review the brief!” and “Review the brief”.");
+      await act(async () => button("Undo").click());
+      await press("Keep both");
+      expect(JSON.parse(localStorage.getItem("talos-tidy-reviews")!).apart).toEqual(["a|twin"]);
+      expect(sent).toEqual([]);
+    });
+
+    it("merges every pair with the same title at once", async () => {
+      tasks.push(task("twin", "Review the brief!"), task("x", "Renew the domain"), task("y", "Renew domain"));
+      await render();
+      await click(".tidy-merges");
+      expect($('[aria-label="Duplicates"]')).toBeNull();
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => [c.type, c.args.id])).toEqual([["item_delete", "twin"], ["item_delete", "y"]]);
     });
 
     it("sets a date from the menu or its calendar, and saves it", async () => {

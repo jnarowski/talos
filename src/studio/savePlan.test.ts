@@ -11,6 +11,7 @@ let sent: SyncCommand[] = [];
 let failId: string | null = null;
 let badDate = false;
 let failAdds = false;
+let failNotes = false;
 
 vi.mock("../sdk/http", () => ({
   httpText: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock("../sdk/http", () => ({
     if (url.includes("ids=")) return { results: server };
     const commands = JSON.parse(new URLSearchParams(init!.body).get("commands")!) as SyncCommand[];
     sent.push(...commands);
-    return { sync_status: Object.fromEntries(commands.map((c) => [c.uuid, (failAdds && c.type === "item_add") || (c.args.id ?? c.temp_id) === failId || (badDate && (c.args.due as { string?: string } | null)?.string) ? { error: "Nope" } : "ok"])) };
+    return { sync_status: Object.fromEntries(commands.map((c) => [c.uuid, (failAdds && c.type === "item_add") || (failNotes && c.type === "note_add") || (c.args.id ?? c.temp_id) === failId || (badDate && (c.args.due as { string?: string } | null)?.string) ? { error: "Nope" } : "ok"])) };
   },
 }));
 
@@ -38,6 +39,7 @@ beforeEach(() => {
   failId = null;
   badDate = false;
   failAdds = false;
+  failNotes = false;
 });
 
 describe("merging and moving", () => {
@@ -46,16 +48,44 @@ describe("merging and moving", () => {
     const [a, b] = planTasks(ctx.data, emptyDraft());
     return { ctx, draft: mergeTasks(emptyDraft(), mergePair(ctx.data, b, a)!) };
   };
-  const twins = () => [task("a"), task("b", { description: "Ask Tom", due: { date: "2027-01-05" }, labels: ["quick"] })];
+  const twins = () => [task("a", { description: "Mine" }), task("b", { description: "Ask Tom", due: { date: "2027-01-05" }, labels: ["quick"] })];
 
   it("deletes a merged task only after the other one has everything", async () => {
     const { ctx, draft } = merged(twins());
     const result = await savePlan(ctx.data, draft, MON);
     expect(sent.map((c) => [c.type, c.args])).toEqual([
-      ["item_update", { id: "a", description: "Also: Task b\n\nAsk Tom", labels: ["quick"], due: { date: "2027-01-05" } }],
+      ["item_update", { id: "a", labels: ["quick"], due: { date: "2027-01-05" } }],
+      ["note_add", { item_id: "a", content: "Merged from “Task b”\n\nAsk Tom" }],
       ["item_delete", { id: "b" }],
     ]);
     expect(result).toMatchObject({ saved: 2, failed: [], draft: { merged: {}, outcomes: {}, edits: {} } });
+  });
+
+  it("keeps the merged task until its notes are saved, and doesn't add them twice", async () => {
+    const { ctx, draft } = merged(twins());
+    failNotes = true;
+    const result = await savePlan(ctx.data, draft, MON);
+    expect(sent.map((c) => c.type)).toEqual(["item_update", "note_add"]);
+    expect(result.failed[0]).toContain("Task b: its notes didn’t save");
+    expect(result.draft).toMatchObject({ merged: draft.merged, outcomes: draft.outcomes, edits: {} });
+    failNotes = false;
+    const { uuid } = sent[1];
+    sent = [];
+    await savePlan(ctx.data, result.draft, MON);
+    expect(sent.map((c) => c.type)).toEqual(["note_add", "item_delete"]);
+    expect(sent[0].uuid).toBe(uuid);
+  });
+
+  it("adds every note to the task they all ended up in", async () => {
+    const ctx = context([task("a", { description: "Mine" }), task("b", { description: "Ask Tom" }), task("c", { description: "Room 4" })]);
+    const pair = (draft: PlanDraft, keep: string, drop: string) => {
+      const all = planTasks(ctx.data, draft);
+      return { keep: all.find((t) => t.id === keep)!, drop: all.find((t) => t.id === drop)! };
+    };
+    const once = mergeTasks(emptyDraft(), pair(emptyDraft(), "b", "c"));
+    await savePlan(ctx.data, mergeTasks(once, pair(once, "a", "b")), MON);
+    expect(sent.filter((c) => c.type === "note_add").map((c) => [c.args.item_id, c.args.content])).toEqual([["a", "Merged from “Task b”\n\nAsk Tom"], ["a", "Merged from “Task c”\n\nRoom 4"]]);
+    expect(sent.slice(-2).map((c) => c.type)).toEqual(["item_delete", "item_delete"]);
   });
 
   it("deletes nothing when the other one didn't save or is gone", async () => {

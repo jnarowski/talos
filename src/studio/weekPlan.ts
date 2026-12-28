@@ -63,8 +63,11 @@ export type Idea = Edit & {
 /** How a task leaves the list. A suggestion is dismissed, never deleted, so agents learn from it. */
 export type Outcome = "done" | "dismissed" | "deleted";
 
-/** A repeat that goes into another task, with what that task's draft was before. */
-export type Merge = { into: string; before: { edit?: Edit; place?: Placement; minutes?: { value: number; by: "you" | "claude" } } };
+/**
+ * A repeat that goes into another task, with what that task's draft was before. `note` becomes a
+ * comment on the other task, and its id keeps a retry from adding it twice. `nth` counts the merges into that task.
+ */
+export type Merge = { into: string; nth?: number; note?: { uuid: string; text: string }; before: { edit?: Edit; place?: Placement; minutes?: { value: number; by: "you" | "claude" } } };
 
 export type PlanDraft = {
   places: Record<string, Placement>;

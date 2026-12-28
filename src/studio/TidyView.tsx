@@ -12,7 +12,7 @@ import { Field, NotesField, choice, openLink, timeLabel } from "./TaskDetail";
 import { TaskCheck, shownLabels } from "./TaskItem";
 import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { MergeChoice } from "./MergeChoice";
-import { type Pair, mergeBlock, mergePair, mergeTasks } from "./merge";
+import { type Pair, type Twin, mergeAll, mergeBlock, mergePair, mergeTasks } from "./merge";
 import { addDaysIso } from "./recapUtils";
 import { type SlotNeed, takeSlot } from "./slots";
 import { type TidyGroup, accept, acceptChange, bringBack, filledIn, inboxId, isDecision, isFiled, isSorted, labelRows, markTidied, parkAll, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
@@ -89,10 +89,10 @@ function Month({ day, today, onPick }: { day: string | null; today: string; onPi
 
 type Props = {
   groups: TidyGroup[];
-  /** Tasks that say the same as another one. */
-  repeats: Map<string, PlanTask>;
-  /** Every open task, by id. */
-  tasks: Map<string, PlanTask>;
+  /** Pairs that may be one task. */
+  twins: Twin[];
+  /** They're two tasks after all. */
+  onApart: (a: PlanTask, b: PlanTask) => void;
   /** Tasks with unsaved changes, for the list of what you decided. */
   changed: PlanTask[];
   ctx: PlanContext;
@@ -122,7 +122,7 @@ type Props = {
   summary: string | null;
 };
 
-export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, today, labels, colors, selected, onSelect, active, onChange, onAnswered, onLeave, onNote, slots, noTimes, cleanup, summary }: Props) {
+export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, today, labels, colors, selected, onSelect, active, onChange, onAnswered, onLeave, onNote, slots, noTimes, cleanup, summary }: Props) {
   const { data } = ctx;
   const [editing, setEditing] = useState<string | null>(null);
   /** Boxes you changed in the cleanup. The others follow Claude. */
@@ -132,13 +132,16 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
   const [keeps, setKeeps] = useState<Record<string, string>>({});
   const rows = groups.flatMap((g) => g.tasks.map((task) => ({ task, group: g.id })));
 
-  const decide = (t: PlanTask, next: PlanDraft, say: string) => {
+  const leave = (t: PlanTask) => {
     // On to the next one, so you can go down the list with the keyboard.
     if (selected === t.id) {
       const i = rows.findIndex((r) => r.task.id === t.id);
       onSelect((rows[i + 1] ?? rows[i - 1])?.task.id ?? null);
     }
     setEditing(null);
+  };
+  const decide = (t: PlanTask, next: PlanDraft, say: string) => {
+    leave(t);
     onChange(next, say);
   };
   const act: Actions = {
@@ -153,9 +156,11 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     merge: (t: PlanTask, pair: Pair) => {
       const next = mergeTasks(draft, pair);
       const say = `Merged “${pair.drop.title}” into “${pair.keep.title}”${pair.keep.project ? ` in ${pair.keep.project}` : ""}. ${pair.drop.suggested ? "It’s dismissed" : "It’s deleted"} when you save.`;
-      // When this one stays, it's still here to sort.
-      if (pair.drop === t) decide(t, next, say);
-      else onChange(next, say);
+      decide(t, next, say);
+    },
+    apart: (t, other) => {
+      leave(t);
+      onApart(t, other);
     },
     accept: (t: PlanTask) => decide(t, accept(draft, data, t, monday), `Accepted “${t.title}”.`),
     done: (t: PlanTask) => decide(t, resolve(draft, t.id, "done"), `“${t.title}” will be completed when you save.`),
@@ -187,7 +192,8 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     // Enter on a button presses that button.
     else if (e.key === "Enter" && !target?.closest("button:not(.tidy-title[aria-pressed=true])")) taskParts({ ...shared, ...about(t), task: t, group: rows[i].group, onEdit: () => edit(t.id) }).enter();
     else if (e.key.toLowerCase() === "e") setEditing(t.id);
-    else if (e.key === "Backspace" || e.key === "Delete") act.remove(t);
+    // For a pair it isn't clear which one that would be.
+    else if ((e.key === "Backspace" || e.key === "Delete") && rows[i].group !== "duplicate") act.remove(t);
     else return;
     e.preventDefault();
   };
@@ -222,7 +228,7 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
   ];
 
   const shared = { ctx, draft, monday, today, labels, act, onChange, noTimes };
-  const repeatOf = (t: PlanTask) => repeats.get(t.id) ?? tasks.get(draft.ideas[t.id]?.duplicateId ?? "");
+  const repeatOf = (t: PlanTask) => twins.find((w) => w.task.id === t.id)?.other;
   const pairOf = (t: PlanTask): Pair | null => {
     const other = repeatOf(t);
     if (!other) return null;
@@ -252,7 +258,9 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
             </div>
           )}
           {groups.map((g) => {
-            const sorted = g.id === "inbox" || g.id === "project" ? g.tasks.filter((t) => isSorted(t, draft, data) && !repeats.has(t.id)) : [];
+            const sorted = g.id === "inbox" || g.id === "project" ? g.tasks.filter((t) => isSorted(t, draft, data)) : [];
+            // Only where the titles say the same. The ones Claude noticed are worth a look.
+            const same = g.id === "duplicate" ? twins.filter((w) => w.same && !draft.ideas[w.task.id]?.ask && g.tasks.includes(w.task)).flatMap((w) => pairOf(w.task) ?? []) : [];
             const timed = g.id === "slot" ? slots.filter((s) => s.slot && g.tasks.some((t) => t.id === s.task.id)) : [];
             return (
               <section key={g.id} aria-label={g.title} className="mb-8">
@@ -267,6 +275,11 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
                       onClick={() => onChange(sorted.reduce((d, t) => accept(d, data, t, monday), draft), `Accepted ${sorted.length} tasks.`)}
                     >
                       Accept all sorted ({sorted.length})
+                    </button>
+                  )}
+                  {same.length > 1 && (
+                    <button type="button" className={cn(linkButton, "tidy-merges")} onClick={() => onChange(mergeAll(data, draft, same), `Merged ${same.length} pairs with the same title. The extra ones go when you save.`)}>
+                      Merge all with the same title ({same.length})
                     </button>
                   )}
                   {timed.length > 1 && (
@@ -356,6 +369,8 @@ type Actions = Record<"accept" | "change" | "bringBack" | "done" | "remove", (t:
   someday: (t: PlanTask, alone: boolean) => void;
   slot: (t: PlanTask, slot: Placement, bump?: PlanTask) => void;
   date: (t: PlanTask, day: string) => void; merge: (t: PlanTask, pair: Pair) => void;
+  /** They're two tasks after all. */
+  apart: (t: PlanTask, other: PlanTask) => void;
   /** For a repeat, which of the two stays. */
   keepOf: (t: PlanTask, keep: string) => void;
 };
@@ -363,16 +378,14 @@ type Actions = Record<"accept" | "change" | "bringBack" | "done" | "remove", (t:
 type TaskProps = Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange" | "noTimes"> & { task: PlanTask; group: TidyGroup["id"]; repeat?: PlanTask; pair: Pair | null; need?: SlotNeed; act: Actions; onEdit: () => void };
 
 /** What the list and the open task both show about a task, and the controls to change it. */
-function taskParts({ task: t, group, repeat: twin, pair: twins, need, ctx, draft, monday, today, labels, act, onChange, onEdit, noTimes }: TaskProps) {
+function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, today, labels, act, onChange, onEdit, noTimes }: TaskProps) {
   const { data } = ctx;
   const raw = t.task!;
   // Whether you still want it is all there is to say about a Someday task.
-  const repeat = group === "someday" ? undefined : twin;
-  const pair = repeat ? twins : null;
   const idea = group === "someday" ? undefined : draft.ideas[t.id];
   const edit = draft.edits[t.id];
   /** Already filed, so the question is whether and when, not where. */
-  const bare = isDecision(group) || (group === "slot" && isFiled(t, data));
+  const bare = isDecision(group) || group === "duplicate" || (group === "slot" && isFiled(t, data));
   // Only what the row shows, so accepting it has no surprises.
   const shows = group === "slot" ? (bare ? ["minutes"] : ["projectId", "sectionId", "priority", "labels", "title", "minutes"]) : !bare ? null : idea?.ask || idea?.remove || repeat || group === "someday" ? [] : ["title", "when"];
   const fill: ReturnType<typeof filledIn> = Object.fromEntries(Object.entries(filledIn(t, draft, data)).filter(([k]) => !shows || shows.includes(k)));
@@ -408,7 +421,7 @@ function taskParts({ task: t, group, repeat: twin, pair: twins, need, ctx, draft
   const pickDay = (d: string | null) => {
     if (group === "slot" && d !== null) return act.slot(t, { day: d, start: null });
     // In the cleanup, a task with a date isn't old anymore and leaves the list.
-    const settled = (group.startsWith("list:") && d !== null) || (group === "attention" && d !== null && d >= today && !repeat && !idea?.ask && !idea?.remove && !idea?.title);
+    const settled = (group.startsWith("list:") && d !== null) || (group === "attention" && d !== null && d >= today && !idea?.ask && !idea?.remove && !idea?.title);
     if (settled) act.date(t, d!);
     else onChange(setDay(draft, t, d));
   };
@@ -445,7 +458,7 @@ function taskParts({ task: t, group, repeat: twin, pair: twins, need, ctx, draft
   const notes = [repeat && !pair && `Looks like “${repeat.title}”${repeat.project ? ` in ${repeat.project}` : ""}, which you already have. They can’t be merged, because ${mergeBlock(data, { keep: repeat, drop: t })}.`, idea?.ask, idea?.why].filter(Boolean).join(" ");
 
   const touched = Object.keys(fill).length > 0 || edit !== undefined || t.id in draft.places;
-  const acceptName = pair ? "Keep both" : t.suggested || touched ? "Accept" : raw.project_id === inbox ? "Keep in Inbox" : "Keep";
+  const acceptName = t.suggested || touched ? "Accept" : raw.project_id === inbox ? "Keep in Inbox" : "Keep";
   const removeName = t.suggested ? "Dismiss" : "Delete";
   const advice: [string, () => void] | null = pair
     ? ["Merge", () => act.merge(t, pair)]
@@ -542,10 +555,14 @@ function taskParts({ task: t, group, repeat: twin, pair: twins, need, ctx, draft
       const loose: [string, () => void] = [`${weekday(lastDay)}, no time`, () => act.slot(t, { day: lastDay, start: null })];
       return need?.bump ? [...more, later, loose, ["Make room", () => act.slot(t, need.bump!.slot, need.bump!.task)]] : [...more, later, loose];
     }
+    if (repeat) {
+      const both: [string, () => void] = ["Keep both", () => act.apart(t, repeat)];
+      return unsure ? [...more, both] : [both, ...more];
+    }
     if (group === "someday") return [["Delete", () => act.remove(t)], ["Bring back", () => act.bringBack(t)], ["Keep in Someday", () => act.keep(t, `“${t.title}” stays in Someday.`)]];
     const suggested = fill.title && fill.when ? "Accept" : fill.title ? "Rename" : fill.when && { none: "Clear date", any: "This week", next: "Next week" }[fill.when];
-    const keep: [string, () => void] = [pair ? "Keep both" : suggested ? "Keep as is" : touched ? "Accept" : "Keep", () => act.keep(t)];
-    if (advice) return unsure ? [advice, keep] : [keep, advice];
+    const keep: [string, () => void] = [suggested ? "Keep as is" : touched ? "Accept" : "Keep", () => act.keep(t)];
+    if (advice) return [keep, advice];
     const park: [string, () => void] = ["Someday", () => act.someday(t, true)];
     return suggested ? [park, keep, [suggested, () => act.change(t)]] : [park, keep];
   };
@@ -555,9 +572,8 @@ function taskParts({ task: t, group, repeat: twin, pair: twins, need, ctx, draft
     <>
       {/* The main one comes last, as in the bar above, so it's in the same place on every task. */}
       {!advice && t.suggested && button("Dismiss", () => act.remove(t), false)}
-      {advice && unsure && button(advice[0], advice[1], false)}
-      {button(acceptName, () => act.accept(t), !advice || unsure)}
-      {advice && !unsure && button(advice[0], advice[1], true)}
+      {button(acceptName, () => act.accept(t), !advice)}
+      {advice && button(advice[0], advice[1], true)}
     </>
   );
   const moreMenu = (
@@ -582,7 +598,7 @@ function taskParts({ task: t, group, repeat: twin, pair: twins, need, ctx, draft
       ))}
     </div>
   );
-  const merge = pair && <MergeChoice task={t} pair={pair} data={data} draft={draft} onKeep={(id) => act.keepOf(t, id)} />;
+  const merge = (open: boolean) => pair && <MergeChoice task={t} pair={pair} data={data} draft={draft} open={open} onKeep={(id) => act.keepOf(t, id)} />;
   const why = notes && (
     <p className="tidy-why m-0 mt-2 flex items-start gap-1.5 text-[12px] text-[#a09e97] italic">
       <Sparkles aria-label="Claude" className="mt-[3px] size-3 shrink-0 text-[#c9a45c]" />
@@ -596,7 +612,7 @@ function taskParts({ task: t, group, repeat: twin, pair: twins, need, ctx, draft
       {!bare && priorityMenu}
       {(!bare || group === "slot") && estimate}
       {!bare && labelMenu}
-      {slotMenu ?? (group !== "someday" && dateMenu)}
+      {slotMenu ?? (group !== "someday" && group !== "duplicate" && dateMenu)}
     </>
   );
   return { merge, bare, chips, slotMenu, reason, enter, fill, from, priority, setPriority, mine, toggleLabel, minutes, projectMenu, priorityMenu, estimate, labelMenu, dateMenu, buttons, moreMenu, facts, why };
@@ -605,6 +621,7 @@ function taskParts({ task: t, group, repeat: twin, pair: twins, need, ctx, draft
 function Row({ selected, onSelect, check, ...props }: TaskProps & { selected: boolean; onSelect: () => void; check?: { on: boolean; set: (on: boolean) => void } }) {
   const { task: t, act } = props;
   const p = taskParts(props);
+  const merge = p.merge(false);
   const description = p.from ? p.from.context : t.task!.description;
   return (
     <div
@@ -613,17 +630,20 @@ function Row({ selected, onSelect, check, ...props }: TaskProps & { selected: bo
       onClick={(e) => !(e.target as HTMLElement).closest("input, [data-controls]") && onSelect()}
       className={cn("tidy-row -mx-3 flex cursor-pointer items-start gap-3 rounded-lg px-3 py-3 hover:bg-white/[0.03]", selected && "bg-white/[0.06]!")}
     >
-      {check ? (
+      {merge ? null : check ? (
         <input type="checkbox" aria-label={`Let go of ${t.title}`} className="mt-[3px] size-3.5 shrink-0 cursor-pointer accent-[#c9a45c] [color-scheme:dark]" checked={check.on} onChange={(e) => check.set(e.target.checked)} />
       ) : (
         <TaskCheck task={t} waits onComplete={() => act.done(t)} />
       )}
       <div className="min-w-0 flex-1">
-        <button type="button" aria-pressed={selected} className={cn(plainButton, "tidy-title block w-full wrap-anywhere", p.fill.title && "text-[#e8d3a4]")}>
-          {p.fill.title ?? t.title}
-        </button>
-        {p.facts}
-        {description && <p className="m-0 mt-0.5 line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(description)}</p>}
+        {/* The merge box shows both tasks. */}
+        {merge || (
+          <button type="button" aria-pressed={selected} className={cn(plainButton, "tidy-title block w-full wrap-anywhere", p.fill.title && "text-[#e8d3a4]")}>
+            {p.fill.title ?? t.title}
+          </button>
+        )}
+        {!merge && p.facts}
+        {!merge && description && <p className="m-0 mt-0.5 line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(description)}</p>}
         {p.reason}
         {!p.bare && (
           <div data-controls className="mt-2 flex cursor-default flex-wrap items-center gap-1.5">
@@ -631,13 +651,12 @@ function Row({ selected, onSelect, check, ...props }: TaskProps & { selected: bo
           </div>
         )}
         {p.why}
-        {p.merge}
         <div data-controls className="mt-2 flex cursor-default flex-wrap items-center justify-end gap-1">
           {/* Few enough to share a line. */}
           {p.bare && <div className="mr-auto flex items-center gap-1.5">{p.chips}</div>}
           <div className="ml-auto flex items-center gap-1">
             {p.buttons}
-            {p.moreMenu}
+            {!merge && p.moreMenu}
           </div>
         </div>
       </div>
@@ -672,7 +691,7 @@ function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...p
         {p.facts}
         {p.reason}
         {p.why}
-        {p.merge}
+        {p.merge(true) && <div className="mt-3">{p.merge(true)}</div>}
       </div>
 
       <div className="flex flex-wrap gap-x-10">

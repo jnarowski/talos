@@ -14,6 +14,7 @@ import {
   sameName,
   shownLabels,
 } from "./weekPlan";
+import type { Twin } from "./merge";
 import { TODOIST_COLORS } from "../widgets/todoist";
 import { addDaysIso } from "./recapUtils";
 
@@ -43,7 +44,7 @@ export const TIDY_BATCH = 40;
 const isStale = (t: PlanTask, today: string) => t.dueDay !== null && t.dueDay < addDaysIso(today, -STALE_DAYS) && !isRecurring(t);
 
 /** `list:` is a section or project being cleaned up. */
-export type TidyGroup = { id: "slot" | "suggested" | "inbox" | "attention" | "someday" | "project" | `list:${string}`; title: string; tasks: PlanTask[] };
+export type TidyGroup = { id: "slot" | "duplicate" | "suggested" | "inbox" | "attention" | "someday" | "project" | `list:${string}`; title: string; tasks: PlanTask[] };
 
 /** Groups that ask whether a task belongs, not where it goes. */
 export const isDecision = (id: TidyGroup["id"]) => id === "attention" || id === "someday" || id.startsWith("list:");
@@ -56,15 +57,15 @@ export function isFiled(t: PlanTask, data: PlanData): boolean {
   return !t.suggested && saved !== undefined && saved.project_id !== inboxId(data);
 }
 
-/** It repeats another task, or Claude has a question or a change for it. */
-export function isFlagged(t: PlanTask, tasks: PlanTask[], draft: PlanDraft, repeats: Map<string, PlanTask>): boolean {
+/** Claude has a question or a change for it. */
+export function isFlagged(t: PlanTask, draft: PlanDraft): boolean {
   const idea = draft.ideas[t.id];
-  return Boolean(repeats.has(t.id) || (idea?.duplicateId && tasks.some((x) => x.id === idea.duplicateId)) || idea?.ask || idea?.remove || idea?.title);
+  return Boolean(idea?.ask || idea?.remove || idea?.title);
 }
 
-/** Something about it needs you, however old it is: a repeat, a question or idea from Claude, or a date that can't be right. */
-export function needsYou(t: PlanTask, tasks: PlanTask[], draft: PlanDraft, today: string, repeats: Map<string, PlanTask>): boolean {
-  if (isFlagged(t, tasks, draft, repeats)) return true;
+/** Something about it needs you, however old it is: a question or idea from Claude, or a date that can't be right. */
+export function needsYou(t: PlanTask, draft: PlanDraft, today: string): boolean {
+  if (isFlagged(t, draft)) return true;
   // Already given a day in this plan: taken care of.
   const planned = t.place.day !== null && t.place.day >= today;
   if (isStale(t, today) && !planned) return true;
@@ -75,12 +76,18 @@ export function needsYou(t: PlanTask, tasks: PlanTask[], draft: PlanDraft, today
 /** This week's review: tasks that need a time, and the ones picked to decide about. */
 export type TidyWeek = { slots: string[]; decide: string[]; someday: string[] };
 
+/** Both tasks of every pair, which wait until you've decided about the pair. */
+export const pairedIds = (twins: Twin[]) => new Set(twins.flatMap((w) => [w.task.id, w.other.id]));
+
+const duplicates = (twins: Twin[]): TidyGroup[] => (twins.length ? [{ id: "duplicate", title: "Duplicates", tasks: twins.map((w) => w.task) }] : []);
+
 /** Tasks to go through. `project` adds everything in one project, when you ask for it. */
-export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, today: string, project: string | null = null, repeats: Map<string, PlanTask> = new Map(), week?: TidyWeek): TidyGroup[] {
+export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, today: string, project: string | null = null, twins: Twin[] = [], week?: TidyWeek): TidyGroup[] {
   const inbox = inboxId(data);
   const known = new Set(data.tasks.map((t) => t.id));
   // A subtask goes where its parent goes.
-  const open = tasks.filter((t) => t.task && !draft.tidied[t.id] && (week?.slots.includes(t.id) || !(t.task.parent_id && known.has(t.task.parent_id))));
+  const paired = pairedIds(twins);
+  const open = tasks.filter((t) => t.task && !paired.has(t.id) && !draft.tidied[t.id] && (week?.slots.includes(t.id) || !(t.task.parent_id && known.has(t.task.parent_id))));
   const groupOf = (t: PlanTask): TidyGroup["id"] | null => {
     if (t.suggested) return "suggested";
     if (week?.slots.includes(t.id)) return "slot";
@@ -90,7 +97,7 @@ export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, 
     // What your agents work on is theirs to sort, unless you ask for the project.
     if (t.agent) return project !== null && saved === project ? "project" : null;
     if (week?.someday.includes(t.id) && isParked(t)) return "someday";
-    const flagged = needsYou(t, tasks, draft, today, repeats);
+    const flagged = needsYou(t, draft, today);
     const planned = t.place.day !== null && t.place.day >= today;
     if (week ? week.decide.includes(t.id) && (flagged || (!planned && !isParked(t))) : flagged) return "attention";
     return project !== null && saved === project && !isParked(t) ? "project" : null;
@@ -102,7 +109,7 @@ export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, 
   }
   if (week) {
     // What's flagged first, then what's late, then the rest.
-    const rank = (t: PlanTask) => (isFlagged(t, tasks, draft, repeats) ? 0 : needsYou(t, tasks, draft, today, repeats) ? 1 : 2);
+    const rank = (t: PlanTask) => (isFlagged(t, draft) ? 0 : needsYou(t, draft, today) ? 1 : 2);
     byGroup.get("attention")?.sort((a, b) => rank(a) - rank(b));
   }
   const titles: [TidyGroup["id"], string][] = [
@@ -113,19 +120,24 @@ export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, 
     ["attention", "Decide"],
     ["someday", "Still want these?"],
   ];
-  return titles.flatMap(([id, title]) => (byGroup.has(id) ? [{ id, title, tasks: byGroup.get(id)! }] : []));
+  const groups = titles.flatMap(([id, title]) => (byGroup.has(id) ? [{ id, title, tasks: byGroup.get(id)! }] : []));
+  const first = groups[0]?.id === "slot" ? 1 : 0;
+  return [...groups.slice(0, first), ...duplicates(twins), ...groups.slice(first)];
 }
 
 /** What's left to go through in one project, by section. */
-export function cleanupGroups(old: PlanTask[], data: PlanData, draft: PlanDraft, project: string): TidyGroup[] {
+export function cleanupGroups(old: PlanTask[], data: PlanData, draft: PlanDraft, project: string, twins: Twin[] = []): TidyGroup[] {
   // Where Todoist has them, so a task stays put while you change its project.
   const saved = new Map(data.tasks.map((t) => [t.id, t]));
-  const mine = old.filter((t) => saved.get(t.id)?.project_id === project && !draft.tidied[t.id]);
+  const here = old.filter((t) => saved.get(t.id)?.project_id === project);
+  const paired = pairedIds(twins);
+  const mine = here.filter((t) => !paired.has(t.id) && !draft.tidied[t.id]);
   const name = data.projects.find((p) => p.id === project)?.name ?? "";
   const lists = [{ id: project, name }, ...data.sections.filter((s) => s.project_id === project)];
-  return lists
+  const groups = lists
     .map((l) => ({ id: `list:${l.id}` as const, title: l.name, tasks: mine.filter((t) => (saved.get(t.id)!.section_id ?? project) === l.id) }))
     .filter((g) => g.tasks.length > 0);
+  return [...duplicates(twins.filter((w) => here.some((t) => t.id === w.task.id || t.id === w.other.id))), ...groups];
 }
 
 /** What Claude's idea adds to a task: only what's missing, and never over something you chose. */
@@ -222,8 +234,10 @@ export const resolve = (draft: PlanDraft, id: string, outcome: Outcome): PlanDra
 export function undoTidy(draft: PlanDraft, id: string): PlanDraft {
   const without = <T,>(record: Record<string, T>, ...ids: (string | undefined)[]) => Object.fromEntries(Object.entries(record).filter(([k]) => !ids.includes(k)));
   if (id in draft.outcomes) {
-    const next = { ...draft, outcomes: without(draft.outcomes, id), merged: without(draft.merged, id) };
     const merge = draft.merged[id];
+    // Later merges into the same task built on this one, so they're taken back too.
+    const later = merge ? Object.keys(draft.merged).filter((x) => draft.merged[x].into === merge.into && (draft.merged[x].nth ?? 0) > (merge.nth ?? 0)) : [];
+    const next = { ...draft, outcomes: without(draft.outcomes, id, ...later), merged: without(draft.merged, id, ...later) };
     if (!merge) return next;
     // The task it went into goes back to how it was.
     const back = <T,>(record: Record<string, T>, value: T | undefined) => (value === undefined ? without(record, merge.into) : { ...record, [merge.into]: value });

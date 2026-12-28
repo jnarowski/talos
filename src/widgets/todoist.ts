@@ -27,7 +27,7 @@ export type Task = {
   added_at?: string;
 };
 
-export type TodoistComment = { id: string; content: string; posted_at: string };
+export type TodoistComment = { id: string; content: string; posted_at: string; file_attachment?: unknown };
 
 export type TodoistProject = {
   id: string;
