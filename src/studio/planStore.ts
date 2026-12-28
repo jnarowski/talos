@@ -11,11 +11,13 @@ export type Stored = {
   seen: string[];
   tidySkipped: boolean;
   planSaved: boolean;
+  /** Repeating tasks you completed here. Todoist keeps them open, on their next date. */
+  completed: string[];
 };
 
 /** Unsaved changes survive closing the window, until the next week comes up. */
 export function readStore(week: string): Stored {
-  const fresh: Stored = { week, draft: emptyDraft(), seen: [], tidySkipped: false, planSaved: false };
+  const fresh: Stored = { week, draft: emptyDraft(), seen: [], tidySkipped: false, planSaved: false, completed: [] };
   try {
     const stored = JSON.parse(localStorage.getItem(STORE) ?? "null") as Stored | null;
     // Drafts from before plans went by due date had "any day" as a pick without a day.

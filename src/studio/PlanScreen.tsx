@@ -115,12 +115,13 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const tidySkipped = useRef(stored.tidySkipped);
   /** You saved a plan for this week, so there's nothing left to draft. */
   const planSaved = useRef(stored.planSaved);
+  const [completed, setCompleted] = useState(stored.completed);
   // Every reply goes through `seenReplies`, so one that came in while the window was closed still counts.
   const seededThreads = useRef(new Set([planThreadId(planWeek)]));
   const store = useCallback(
     (next: PlanDraft) =>
-      writeStore({ ...readStore(planWeek), draft: next, seen: [...seenReplies.current], tidySkipped: tidySkipped.current, planSaved: planSaved.current }),
-    [planWeek],
+      writeStore({ ...readStore(planWeek), draft: next, seen: [...seenReplies.current], tidySkipped: tidySkipped.current, planSaved: planSaved.current, completed }),
+    [planWeek, completed],
   );
   useEffect(() => store(draft), [draft, store]);
 
@@ -353,6 +354,11 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     setNotice({ text: `Completing “${t.title}”…` });
     try {
       await closeTask(id);
+      if (isRecurring(t)) {
+        setCompleted((c) => [...c.filter((x) => x !== id), id]);
+        // Its day was for the time you just did. Saving it would undo the next date.
+        setDraft(({ places: { [id]: _place, ...places }, ...d }) => ({ ...d, places, tidied: id in d.tidied ? { ...d.tidied, [id]: true } : d.tidied }));
+      }
       const reopen = async () => {
         try {
           await reopenTask(id);
@@ -576,7 +582,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const groups = query.trim()
     ? [{ id: "search", title: null, tasks: searchTasks(tasks, query) }].filter((g) => g.tasks.length)
     : source === "recommended"
-      ? recommended(tasks, data, monday, planWeek)
+      ? recommended(tasks.filter((t) => !(completed.includes(t.id) && isRecurring(t) && t.dueDay && t.dueDay > today)), data, monday, planWeek)
       : [{ id: source, title: null, tasks: sourceTasks(source, tasks, data, today) }].filter((g) => g.tasks.length);
 
   const nextMonday = addDaysIso(monday, 7);
@@ -791,69 +797,31 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         </div>
       )}
 
-      {/* Tasks, the open task and the calendar are equally wide. The last two share a column, so it doubles once both fit (920px). */}
+      {/* Tasks, the open task and the calendar are equally wide. The last two share a column, so it doubles once both fit (920px).
+          The chat is on the right, by its button, and hides the task lists when there isn't room for both. */}
       <div
         className={cn(
           "grid min-h-0 flex-1",
-          tidying
-            ? chatOpen
-              ? "grid-cols-[minmax(280px,340px)_minmax(300px,2fr)_minmax(480px,3fr)]"
-              : "grid-cols-[200px_minmax(320px,2fr)_minmax(480px,3fr)]"
-            : chatOpen
-              ? "grid-cols-[minmax(280px,340px)_minmax(300px,1fr)_minmax(480px,1fr)]"
-              : "grid-cols-[200px_minmax(320px,1fr)_minmax(480px,1fr)]",
-          !tidying && selected && (chatOpen ? "@min-[1720px]/plan:grid-cols-[340px_minmax(0,1fr)_minmax(0,2fr)]" : "@min-[1580px]/plan:grid-cols-[200px_minmax(0,1fr)_minmax(0,2fr)]"),
+          chatOpen
+            ? tidying
+              ? "grid-cols-[minmax(300px,2fr)_minmax(480px,3fr)_minmax(280px,340px)] @min-[1920px]/plan:grid-cols-[200px_minmax(0,2fr)_minmax(0,3fr)_340px]"
+              : selected
+                ? "grid-cols-[minmax(300px,1fr)_minmax(480px,1fr)_minmax(280px,340px)] @min-[1720px]/plan:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_340px] @min-[1920px]/plan:grid-cols-[200px_minmax(0,1fr)_minmax(0,2fr)_340px]"
+                : "grid-cols-[minmax(300px,1fr)_minmax(480px,1fr)_minmax(280px,340px)] @min-[1920px]/plan:grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)_340px]"
+            : tidying
+              ? "grid-cols-[200px_minmax(320px,2fr)_minmax(480px,3fr)]"
+              : cn("grid-cols-[200px_minmax(320px,1fr)_minmax(480px,1fr)]", selected && "@min-[1580px]/plan:grid-cols-[200px_minmax(0,1fr)_minmax(0,2fr)]"),
         )}
       >
-        <aside className="flex min-h-0 flex-col overflow-hidden">
-          <nav aria-label="Task lists" className={cn("min-h-0 flex-1 overflow-y-auto pr-2 pb-8 pl-3.5", chatOpen && "hidden")}>
-            {navItem("tidy", "Tidy up", left || undefined)}
-            {navItem("recommended", "Recommended")}
-            {sources.main.map((s) => navItem(s.source, s.name, s.count))}
-            {sources.projects.length > 0 && navTitle("Projects")}
-            {sources.projects.map((s) => navItem(s.source, s.name, s.count))}
-            {sources.labels.length > 0 && navTitle("Labels")}
-            {sources.labels.map((s) => navItem(s.source, s.name, s.count))}
-          </nav>
-          {/* Stays mounted so a reply still arrives with the chat closed. */}
-          <div className={cn("plan-chat flex min-h-0 flex-1 flex-col pr-4 pb-5 pl-6", !chatOpen && "hidden")}>
-            <div className="mb-2 flex h-8 items-center justify-between">
-              <span className="font-semibold text-[#f4f2ec]">Claude</span>
-              <IconButton label="Close chat" onClick={() => setChatOpen(false)}>
-                <X />
-              </IconButton>
-            </div>
-            {!working && canDraft && (
-              <div className="mb-4 flex flex-wrap gap-1.5 border-0 border-b border-solid border-white/[0.065] pb-4">
-                {["Draft my week.", "Estimate how long every task will take.", "What am I missing for my goals?"].map((text) => (
-                  <button key={text} type="button" className={cn(plainButton, "rounded-md bg-white/[0.06] px-2.5 py-1 text-[12px] text-[#c9c6be] hover:bg-white/[0.12]")} onClick={() => ask(text)}>
-                    {text.slice(0, -1)}
-                    {text.endsWith("?") && "?"}
-                  </button>
-                ))}
-              </div>
-            )}
-            <AssistantChat
-              className="mt-0 min-h-0 flex-1 border-t-0 pt-0"
-              scrollerClassName="max-h-none min-h-0 flex-1"
-              composerClassName="bottom-0 mt-auto mb-0 bg-[#111110] pb-0"
-              threadId={threadId}
-              title={`Plan ${weekLabel(planWeek)}`}
-              context={context}
-              refreshContext
-              mode="weekly-plan"
-              autoFocus={chatOpen}
-              placeholder="Move the review to Friday…"
-              processedReplyIds={seenReplies.current}
-              seededThreads={seededThreads.current}
-              onAssistantReply={onReply}
-              renderReplyText={(text, id) => showReply(text, skipped[id])}
-              quickPrompt={prompt}
-              onQuickPromptConsumed={() => setPrompt(null)}
-              onNewChat={() => seenReplies.current.clear()}
-            />
-          </div>
-        </aside>
+        <nav aria-label="Task lists" className={cn("min-h-0 overflow-y-auto pr-2 pb-8 pl-3.5", chatOpen && "hidden @min-[1920px]/plan:block")}>
+          {navItem("tidy", "Tidy up", left || undefined)}
+          {navItem("recommended", "Recommended")}
+          {sources.main.map((s) => navItem(s.source, s.name, s.count))}
+          {sources.projects.length > 0 && navTitle("Projects")}
+          {sources.projects.map((s) => navItem(s.source, s.name, s.count))}
+          {sources.labels.length > 0 && navTitle("Labels")}
+          {sources.labels.map((s) => navItem(s.source, s.name, s.count))}
+        </nav>
 
         {tidying ? (
           <TidyView
@@ -1004,6 +972,45 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         </div>
           </>
         )}
+
+        {/* Stays mounted so a reply still arrives with the chat closed. */}
+        <aside aria-label="Claude" className={cn("plan-chat flex min-h-0 min-w-0 flex-col rounded-tl-xl border-0 border-t border-l border-solid border-[#c9a45c]/25 bg-[#211e18] px-5 pt-3 pb-5", !chatOpen && "hidden")}>
+          <div className="mb-2 flex h-8 items-center justify-between">
+            <span className="font-semibold text-[#f4f2ec]">Claude</span>
+            <IconButton label="Close chat" onClick={() => setChatOpen(false)}>
+              <X />
+            </IconButton>
+          </div>
+          {!working && canDraft && (
+            <div className="mb-4 flex flex-wrap gap-1.5 border-0 border-b border-solid border-white/[0.065] pb-4">
+              {["Draft my week.", "Estimate how long every task will take.", "What am I missing for my goals?"].map((text) => (
+                <button key={text} type="button" className={cn(plainButton, "rounded-md bg-white/[0.06] px-2.5 py-1 text-[12px] text-[#c9c6be] hover:bg-white/[0.12]")} onClick={() => ask(text)}>
+                  {text.slice(0, -1)}
+                  {text.endsWith("?") && "?"}
+                </button>
+              ))}
+            </div>
+          )}
+          <AssistantChat
+            className="mt-0 min-h-0 flex-1 border-t-0 pt-0"
+            scrollerClassName="max-h-none min-h-0 flex-1"
+            composerClassName="bottom-0 mt-auto mb-0 bg-[#211e18] pb-0"
+            threadId={threadId}
+            title={`Plan ${weekLabel(planWeek)}`}
+            context={context}
+            refreshContext
+            mode="weekly-plan"
+            autoFocus={chatOpen}
+            placeholder="Move the review to Friday…"
+            processedReplyIds={seenReplies.current}
+            seededThreads={seededThreads.current}
+            onAssistantReply={onReply}
+            renderReplyText={(text, id) => showReply(text, skipped[id])}
+            quickPrompt={prompt}
+            onQuickPromptConsumed={() => setPrompt(null)}
+            onNewChat={() => seenReplies.current.clear()}
+          />
+        </aside>
       </div>
     </div>
   );

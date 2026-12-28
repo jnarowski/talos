@@ -14,6 +14,8 @@ const MON = "2026-12-28";
 const WED = "2026-12-30";
 let tasks: Task[];
 let closed: Task[] = [];
+/** Where Todoist moves a repeating task when you complete it. */
+let nextDue: string;
 /** What was saved besides comments, and the comments by task. */
 const changed = () => sent.filter((c) => c.type !== "note_add");
 const said = () => Object.fromEntries(sent.filter((c) => c.type === "note_add").map((c) => [c.args.item_id, c.args.content]));
@@ -65,6 +67,10 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
     if (url.endsWith("/close")) {
       if (closeFails) return { status: 500, body: "nope" };
+      if (tasks.some((t) => url.includes(`/tasks/${t.id}/`) && t.due?.is_recurring)) {
+        tasks = tasks.map((t) => (url.includes(`/tasks/${t.id}/`) ? { ...t, due: { ...t.due!, date: nextDue } } : t));
+        return { status: 204, body: "" };
+      }
       closed = tasks.filter((t) => url.includes(`/tasks/${t.id}/`));
       tasks = tasks.filter((t) => !closed.includes(t));
       return { status: 204, body: "" };
@@ -205,6 +211,27 @@ describe("PlanScreen", () => {
     await wait();
     expect($(row("a"))).not.toBeNull();
     expect($(".plan-notice").textContent).toContain("Couldn’t complete");
+  });
+
+  it("keeps a repeating task you completed out of Recommended until it's due again", async () => {
+    tasks = [task("r", "Call Dad", { due: { date: "2026-12-29", is_recurring: true, string: "every day" } }), task("b", "Call Sam", { due: { date: "2026-12-31" } })];
+    nextDue = "2026-12-31";
+    await render();
+    await drop("r", `[data-view="${WED}"]`);
+    expect(where("r")).toContain("Wed");
+    await click(`${row("r")} input[type=checkbox]`);
+    await wait();
+    expect($(row("r"))).toBeNull();
+    expect($(row("b"))).not.toBeNull();
+    // The old day must not come back and overwrite the next date.
+    expect($(".plan-save").textContent).toBe("Save plan");
+    unmount();
+    await render();
+    expect($(row("r"))).toBeNull();
+    unmount();
+    vi.setSystemTime(new Date("2026-12-31T10:00"));
+    await render();
+    expect($(row("r"))).not.toBeNull();
   });
 
   it("counts the same calendars as the Agenda, and shows the free time left", async () => {
