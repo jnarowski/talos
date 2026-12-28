@@ -360,7 +360,10 @@ export type DayPlan = {
   meetings: number;
   meetingMinutes: number;
   taskMinutes: number;
+  untimedMinutes: number;
   freeMinutes: number;
+  /** How much more the untimed tasks need than the gaps hold. */
+  overMinutes: number;
 };
 
 const taskMinutes = (t: PlanTask) => t.minutes ?? DEFAULT_MINUTES;
@@ -451,7 +454,9 @@ export function planDay(day: string, events: CalEvent[], tasks: PlanTask[], hour
     meetings: meetings.filter((m) => !m.optional).length,
     meetingMinutes: total(busy),
     taskMinutes: mine.reduce((sum, t) => sum + taskMinutes(t), 0),
+    untimedMinutes,
     freeMinutes: Math.max(0, total(gaps) - untimedMinutes),
+    overMinutes: closed || day < todayIso ? 0 : Math.max(0, untimedMinutes - total(gaps)),
   };
 }
 

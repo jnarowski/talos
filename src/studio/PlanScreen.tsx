@@ -589,7 +589,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
       return {
         view: d,
         name: weekday(d),
-        detail: p.closed ? "Closed" : past ? "Past" : events === null ? "…" : p.freeMinutes ? <>{duration(p.freeMinutes)}<span className="hidden @2xl:inline"> free</span></> : "Full",
+        detail: p.closed ? "Closed" : past ? "Past" : events === null ? "…" : p.freeMinutes ? <>{duration(p.freeMinutes)}<span className="hidden @2xl:inline"> free</span></> : p.overMinutes ? <span className="text-[#ec8678]"><span className="@2xl:hidden">+</span>{duration(p.overMinutes)}<span className="hidden @2xl:inline"> over</span></span> : "Full",
         tasks: tasks.filter((t) => t.place.day === d).length,
         droppable: !past,
         dim: past || p.closed,

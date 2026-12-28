@@ -122,7 +122,7 @@ function Gap({ minutes, dragging, onDrop }: { minutes: number; dragging: boolean
         drop.over && "bg-[#3a3020] text-[#f8edd6] outline-[#c9a45c]!",
       )}
     >
-      {duration(minutes)} free
+      {duration(minutes)} open
     </div>
   );
 }
@@ -141,6 +141,7 @@ export function DayView({ plan, calendar, past, onDrop, selected, look, actions,
   const meetings = calendar !== "ready" ? (calendar === "failed" ? "Meetings didn’t load." : "Loading meetings…") : plan.meetings ? `${plan.meetings} meeting${plan.meetings === 1 ? "" : "s"}, ${duration(plan.meetingMinutes)}.` : "No meetings.";
   const tasks = plan.taskMinutes ? `Tasks, ${duration(plan.taskMinutes)}.` : "No tasks yet.";
   const card = { selected, look, actions };
+  const open = plan.gaps.reduce((sum, g) => sum + g.end - g.start, 0);
   return (
     <div {...drop.props} data-day={plan.day}>
       <p className="m-0 mb-5 text-[#a09e97]">
@@ -159,6 +160,11 @@ export function DayView({ plan, calendar, past, onDrop, selected, look, actions,
             {plan.untimed.map((t) => (
               <Card key={t.id} task={t} hideDue={t.dueDay === plan.day} {...card} />
             ))}
+            {calendar === "ready" && !past && !plan.closed && (
+              <p data-fit className={cn("mt-1 mb-2 px-3 text-[12px] text-[#a09e97]", plan.overMinutes > 0 && "text-[#e5674e]")}>
+                {duration(plan.untimedMinutes)} of untimed tasks{open ? ` still need to fit in ${duration(open)}` : ", and no open time left"}
+              </p>
+            )}
           </div>
         </TimeRow>
       )}

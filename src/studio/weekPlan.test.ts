@@ -78,6 +78,16 @@ describe("planDay", () => {
     expect(planDay("2026-12-25", [], [], hours, now).freeMinutes).toBe(0);
     expect(planDay(MON, [], [], hours, new Date(`${MON}T12:05`)).gaps).toEqual([{ start: 735, end: 900 }]);
   });
+  it("says how far over untimed tasks put the day, but not on a closed or past one", () => {
+    const plan = (day: string, minutes: number, events: CalEvent[] = []) => {
+      const [t] = planTasks(context([task("a", { duration: { amount: minutes, unit: "minute" } })]).data, emptyDraft(MON));
+      return planDay(day, events, [{ ...t, place: { day, start: null } }], hours, new Date(`${MON}T12:24`));
+    };
+    expect(plan(MON, 120, [event("Lunch", MON, "12:00", "13:00"), event("Sync", MON, "13:15", "14:00")])).toMatchObject({ untimedMinutes: 120, freeMinutes: 0, overMinutes: 45 });
+    expect(plan(TUE, 360)).toMatchObject({ freeMinutes: 0, overMinutes: 0 });
+    expect(plan(TUE, 120, [event("PTO", TUE, "00:00", "23:59", { allDay: true })]).overMinutes).toBe(0);
+    expect(plan("2026-12-25", 120).overMinutes).toBe(0);
+  });
 });
 
 describe("placing tasks", () => {
