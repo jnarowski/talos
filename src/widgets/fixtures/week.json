@@ -75,6 +75,7 @@
   "recap": {
     "headline": "Staging stabilized ahead of the release train",
     "lede": "Three flaky suites were eliminated and staging cut cleanly on Thursday afternoon; access reviews still need final sign-off.",
+    "patterns": [{ "title": "Mornings held for three weeks, and the two misses both began in chat." }],
     "days": [
       {
         "date": "2026-11-16",
@@ -146,6 +147,9 @@
       "chances": 5,
       "rubricVersion": "1.0",
       "trend": "up",
+      "level": { "score": 7.5, "name": "Protected", "week": 6 },
+      "history": [{ "week": "2026-W47", "level": 7.5, "measures": [{ "label": "Morning block before chat", "hits": 4, "chances": 5 }] }],
+      "practice": "Start the checklist before opening chat.",
       "best": "Held uninterrupted 90-minute blocks on Monday, Tuesday, and Thursday.",
       "miss": "Opened chat early on Wednesday before finishing the checklist.",
       "moments": [
@@ -183,6 +187,7 @@
             "linear": 1,
             "meeting": 1
           },
+          "summary": "The staging timeout has a repro, and two regressions closed.",
           "actions": [
             {
               "date": "2026-11-11",

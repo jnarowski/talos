@@ -256,6 +256,9 @@ describe("data contracts", () => {
       ["invalid plan.status", { ...weekFixture, plan: { ...weekFixture.plan, status: "shipped" } }],
       ["invalid coach trend", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], trend: "sideways" }] }],
       ["coach hits > chances", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], hits: 6, chances: 5 }] }],
+      ["coach level over 10", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], level: { score: 11 } }] }],
+      ["coach history with an impossible score", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], history: [{ week: "2026-W47", measures: [{ label: "x", hits: 3, chances: 2 }] }] }] }],
+      ["numeric goal summary", { ...weekFixture, goals: [{ ...weekFixture.goals[0], weeks: [{ ...weekFixture.goals[0].weeks[0], summary: 3 }] }] }],
       ["workHours start >= end", { ...weekFixture, workHours: { start: 16, end: 9 } }],
       ["impossible calendar date 2026-02-30 in period.start", { ...weekFixture, period: { ...weekFixture.period, start: "2026-02-30" } }],
       [

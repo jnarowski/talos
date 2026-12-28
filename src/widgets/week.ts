@@ -83,6 +83,8 @@ export type WeekRecapItem = {
 export type WeekRecap = {
   headline: string;
   lede: string | null;
+  /** What only shows across several weeks. */
+  patterns?: WeekRecapItem[];
   days: WeekRecapDay[];
   high?: string | null;
   low?: string | null;
@@ -99,6 +101,26 @@ export type WeekCoachMoment = {
   whatHappened: string;
 };
 
+/** Where the person sits on a coach's 1 to 10 scale. `week` is this week alone. */
+export type WeekCoachLevel = {
+  score: number;
+  name?: string;
+  week?: number;
+};
+
+export type WeekCoachMeasure = {
+  label: string;
+  hits: number;
+  chances: number;
+};
+
+/** One scored week. `level` is the level that week ended on. */
+export type WeekCoachWeek = {
+  week: string;
+  level?: number;
+  measures: WeekCoachMeasure[];
+};
+
 export type WeekCoach = {
   slug: string;
   label: string;
@@ -106,8 +128,12 @@ export type WeekCoach = {
   chances: number;
   rubricVersion: string | number;
   trend?: "up" | "down" | "flat" | null;
+  level?: WeekCoachLevel | null;
+  /** Scored weeks on this rubric, oldest first. */
+  history?: WeekCoachWeek[];
   best?: string | null;
   miss?: string | null;
+  practice?: string | null;
   moments?: WeekCoachMoment[];
 };
 
@@ -128,6 +154,8 @@ export type WeekGoalEffortWeek = {
     meeting: number;
     [source: string]: number;
   };
+  /** What happened on the goal that week, in a few sentences. */
+  summary?: string | null;
   actions: WeekEffortAction[];
 };
 
@@ -261,11 +289,14 @@ const CAPACITY_KEYS = new Set(["workHours", "meetingHours", "focusHours", "openH
 const PLAN_KEYS = new Set(["status", "confirmedAt", "priorities", "practice", "letGo", "focusBlocks", "capacity"]);
 const RECAP_DAY_KEYS = new Set(["date", "weekday", "summary", "highlights", "meetingHours", "focusHours"]);
 const RECAP_ITEM_KEYS = new Set(["title", "goalId", "detail", "url"]);
-const RECAP_KEYS = new Set(["headline", "lede", "days", "high", "low", "moved", "stuck", "practice", "letGo"]);
+const RECAP_KEYS = new Set(["headline", "lede", "patterns", "days", "high", "low", "moved", "stuck", "practice", "letGo"]);
 const COACH_MOMENT_KEYS = new Set(["date", "measure", "hit", "whatHappened"]);
-const COACH_KEYS = new Set(["slug", "label", "hits", "chances", "rubricVersion", "trend", "best", "miss", "moments"]);
+const COACH_KEYS = new Set(["slug", "label", "hits", "chances", "rubricVersion", "trend", "level", "history", "best", "miss", "practice", "moments"]);
+const COACH_LEVEL_KEYS = new Set(["score", "name", "week"]);
+const COACH_WEEK_KEYS = new Set(["week", "level", "measures"]);
+const COACH_MEASURE_KEYS = new Set(["label", "hits", "chances"]);
 const ACTION_KEYS = new Set(["date", "source", "title", "url"]);
-const GOAL_WEEK_KEYS = new Set(["week", "total", "bySource", "actions"]);
+const GOAL_WEEK_KEYS = new Set(["week", "total", "bySource", "summary", "actions"]);
 const GOAL_KEYS = new Set(["id", "title", "milestones", "health", "weeks"]);
 const FEED_ITEM_KEYS = new Set(["title", "subtitle", "date", "url"]);
 const FEED_KEYS = new Set(["id", "title", "placement", "items"]);
@@ -354,6 +385,7 @@ function validRecap(v: unknown, includeWeekend: boolean): boolean {
   if (!Array.isArray(v.days) || !v.days.every(validRecapDay)) return false;
   const validDayCount = includeWeekend ? v.days.length === 5 || v.days.length === 7 : v.days.length === 5;
   if (!validDayCount) return false;
+  if (v.patterns !== undefined && (!Array.isArray(v.patterns) || !v.patterns.every(validRecapItem))) return false;
   if (!Array.isArray(v.moved) || !v.moved.every(validRecapItem)) return false;
   if (!Array.isArray(v.stuck) || !v.stuck.every(validRecapItem)) return false;
   return isOptNullableStr(v.high) && isOptNullableStr(v.low) && isOptNullableStr(v.practice) && isOptNullableStr(v.letGo);
@@ -364,6 +396,24 @@ function validCoachMoment(v: unknown): boolean {
   return isValidCalendarDate(v.date) && isNonEmptyStr(v.measure) && typeof v.hit === "boolean" && isNonEmptyStr(v.whatHappened);
 }
 
+const isLevelScore = (v: unknown): boolean => typeof v === "number" && v >= 1 && v <= 10;
+
+function validCoachLevel(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, COACH_LEVEL_KEYS)) return false;
+  return isLevelScore(v.score) && (v.name === undefined || isNonEmptyStr(v.name)) && (v.week === undefined || isLevelScore(v.week));
+}
+
+function validCoachMeasure(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, COACH_MEASURE_KEYS)) return false;
+  return isNonEmptyStr(v.label) && isNonNegInt(v.hits) && isNonNegInt(v.chances) && v.hits <= v.chances;
+}
+
+function validCoachWeek(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, COACH_WEEK_KEYS)) return false;
+  if (typeof v.week !== "string" || !ISO_WEEK_RE.test(v.week) || (v.level !== undefined && !isLevelScore(v.level))) return false;
+  return Array.isArray(v.measures) && v.measures.every(validCoachMeasure);
+}
+
 function validCoach(v: unknown): boolean {
   if (!isObj(v) || !hasOnlyKeys(v, COACH_KEYS)) return false;
   if (typeof v.slug !== "string" || !ID_RE.test(v.slug) || !isNonEmptyStr(v.label)) return false;
@@ -371,7 +421,9 @@ function validCoach(v: unknown): boolean {
   const validRubric = isNonEmptyStr(v.rubricVersion) || (typeof v.rubricVersion === "number" && Number.isInteger(v.rubricVersion) && v.rubricVersion >= 1);
   if (!validRubric) return false;
   if (v.trend !== undefined && v.trend !== null && (typeof v.trend !== "string" || !TREND_VALUES.has(v.trend))) return false;
-  if (!isOptNullableStr(v.best) || !isOptNullableStr(v.miss)) return false;
+  if (v.level !== undefined && v.level !== null && !validCoachLevel(v.level)) return false;
+  if (v.history !== undefined && (!Array.isArray(v.history) || !v.history.every(validCoachWeek))) return false;
+  if (!isOptNullableStr(v.best) || !isOptNullableStr(v.miss) || !isOptNullableStr(v.practice)) return false;
   if (v.moments !== undefined && (!Array.isArray(v.moments) || !v.moments.every(validCoachMoment))) return false;
   return true;
 }
@@ -388,7 +440,7 @@ function validGoalEffort(v: unknown): boolean {
   return v.weeks.every((w) => {
     if (!isObj(w) || !hasOnlyKeys(w, GOAL_WEEK_KEYS)) return false;
     if (!isValidCalendarDate(w.week) || !isNonNegInt(w.total)) return false;
-    if (!isObj(w.bySource)) return false;
+    if (!isOptNullableStr(w.summary) || !isObj(w.bySource)) return false;
     for (const k of ["todoist", "obsidian", "linear", "meeting"]) {
       if (!isNonNegInt(w.bySource[k])) return false;
     }

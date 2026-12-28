@@ -217,6 +217,7 @@
       "properties": {
         "headline": { "type": "string", "minLength": 1 },
         "lede": { "type": ["string", "null"] },
+        "patterns": { "type": "array", "description": "What only shows across several weeks.", "items": { "$ref": "#/$defs/recapItem" } },
         "days": {
           "type": "array",
           "minItems": 5,
@@ -243,6 +244,37 @@
         "whatHappened": { "type": "string", "minLength": 1 }
       }
     },
+    "coachLevel": {
+      "type": "object",
+      "description": "Where the person sits on a coach's 1 to 10 scale. week is this week alone.",
+      "required": ["score"],
+      "additionalProperties": false,
+      "properties": {
+        "score": { "type": "number", "minimum": 1, "maximum": 10 },
+        "name": { "type": "string", "minLength": 1 },
+        "week": { "type": "number", "minimum": 1, "maximum": 10 }
+      }
+    },
+    "coachMeasure": {
+      "type": "object",
+      "required": ["label", "hits", "chances"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string", "minLength": 1 },
+        "hits": { "type": "integer", "minimum": 0 },
+        "chances": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "coachWeek": {
+      "type": "object",
+      "required": ["week", "measures"],
+      "additionalProperties": false,
+      "properties": {
+        "week": { "type": "string", "pattern": "^\\d{4}-W\\d{2}$" },
+        "level": { "type": "number", "minimum": 1, "maximum": 10 },
+        "measures": { "type": "array", "items": { "$ref": "#/$defs/coachMeasure" } }
+      }
+    },
     "coach": {
       "type": "object",
       "required": ["slug", "label", "hits", "chances", "rubricVersion"],
@@ -259,8 +291,11 @@
           ]
         },
         "trend": { "enum": ["up", "down", "flat", null] },
+        "level": { "oneOf": [{ "$ref": "#/$defs/coachLevel" }, { "type": "null" }] },
+        "history": { "type": "array", "description": "Scored weeks on this rubric, oldest first.", "items": { "$ref": "#/$defs/coachWeek" } },
         "best": { "type": ["string", "null"] },
         "miss": { "type": ["string", "null"] },
+        "practice": { "type": ["string", "null"], "description": "The one behavior to practice next." },
         "moments": { "type": "array", "items": { "$ref": "#/$defs/coachMoment" } }
       }
     },
@@ -293,6 +328,7 @@
             "meeting": { "type": "integer", "minimum": 0 }
           }
         },
+        "summary": { "type": ["string", "null"], "description": "What happened on the goal that week, in a few sentences." },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/effortAction" } }
       }
     },

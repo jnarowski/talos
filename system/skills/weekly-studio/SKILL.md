@@ -33,7 +33,7 @@ Write JSON matching `contracts/week.schema.json` (documented in `system/docs/wee
 - `workHours`: `{ start, end, includeWeekend }` (default `9`, `15`, `false`)
 - `recap`: `headline`, `lede`, `days` (5 weekday entries, or 7 when `includeWeekend` is true), `high`, `low`, `moved`, `stuck`, `practice`, `letGo`
 - `plan`: `status` (`"draft"`), `priorities` (1–3 items linked to `goalId`), `practice`, `letGo`, `focusBlocks`, `capacity`
-- `goals`: per-goal milestone counts, health, and weekly effort breakdowns (`bySource` + dated `actions[]`)
+- `goals`: per-goal milestone counts, health, and weekly effort breakdowns (`bySource` + a one to three sentence `summary` + dated `actions[]`). Keep the summaries of earlier weeks
 - Optional extensions: `coaches[]`, `feeds[]` (pluggable cards with `placement: "recap" | "plan" | "both"`), and local-only `personal`
 
 ## Verify before finishing

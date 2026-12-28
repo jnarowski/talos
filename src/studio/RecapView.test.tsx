@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { YearGoal } from "../widgets/quarterlyFocus";
 import weekFixture from "../widgets/fixtures/week.json";
 import { parseWeek, type WeekData } from "../widgets/week";
+import { measureStats } from "./recapUtils";
 import RecapView from "./RecapView";
 import { applyDirectionEdits, buildRidgeGeometry, makeInitialDirectionDraft } from "./recapUtils";
 
@@ -124,6 +125,7 @@ function makeRichWeek(): WeekData {
             week: "2027-02-08",
             total: 2,
             bySource: { todoist: 1, obsidian: 1, linear: 0, meeting: 0 },
+            summary: "The backfill rollback plan is written.",
             actions: [
               { date: "2027-02-10", source: "obsidian", title: "Captured backfill rollback notes", url: "obsidian://open?vault=Notes&file=Backfill" },
               { date: "2027-02-11", source: "todoist", title: "Confirm tenant cutover order", url: "todoist://task?id=101" },
@@ -133,6 +135,7 @@ function makeRichWeek(): WeekData {
             week: "2027-02-15",
             total: 4,
             bySource: { todoist: 1, obsidian: 1, linear: 1, meeting: 1 },
+            summary: "Four more large tenants moved to the new index.",
             actions: [
               {
                 date: "2027-02-16",
@@ -266,19 +269,19 @@ async function renderRecap(props: Partial<React.ComponentProps<typeof RecapView>
 }
 
 describe("RecapView", () => {
-  it("renders the 3 reflection beats, chapter rail, Mountain Ridge SVG with Peak/Dip, and 5-day whisper strip", async () => {
+  it("renders the 3 reflection beats, chapter rail, Mountain Ridge SVG with High/Low, and 5-day whisper strip", async () => {
     const { el, unmount } = await renderRecap();
     try {
       const rail = el.querySelector(".recap-chapter-rail");
       expect(rail).not.toBeNull();
       expect(rail?.textContent).toContain("1. The Week");
       expect(rail?.textContent).toContain("2. Bigger Picture & Effort");
-      expect(rail?.textContent).toContain("3. Weekly Monitors");
+      expect(rail?.textContent).toContain("3. Weekly Feeds");
       expect(rail?.textContent).not.toContain("4.");
 
       expect(el.querySelector(".recap-beat-week")).not.toBeNull();
       expect(el.querySelector(".recap-beat-bigger-picture")).not.toBeNull();
-      expect(el.querySelector(".recap-beat-monitors")).not.toBeNull();
+      expect(el.querySelector(".recap-beat-feeds")).not.toBeNull();
       expect(el.querySelector("form, input, textarea")).toBeNull();
 
       // Beat 1: headline, lede, Mountain Ridge SVG, Peak & Dip, 5-day whisper strip
@@ -287,9 +290,9 @@ describe("RecapView", () => {
       expect(el.querySelector('svg.recap-ridge-svg[role="img"]')?.getAttribute("aria-label")).toBe(
         "Weekly rhythm mountain ridge derived from daily focus and meeting hours",
       );
-      expect(el.textContent).toContain("Peak");
+      expect(el.textContent).toContain("High");
       expect(el.textContent).toContain("Watching search p95 drop by nearly half on live tenants.");
-      expect(el.textContent).toContain("Dip");
+      expect(el.textContent).toContain("Low");
       expect(el.textContent).toContain("Thursday afternoon slipped into reactive schema threads.");
       expect(el.querySelectorAll(".recap-day-whisper")).toHaveLength(5);
     } finally {
@@ -307,14 +310,16 @@ describe("RecapView", () => {
     const up = await render([...weeks].reverse());
     const absent = await renderRecap();
     try {
-      const card = down.el.querySelector(".recap-protected-time");
-      expect(card?.textContent).toContain("1 h 15 min");
-      expect(card?.textContent).toContain("8 h 30 min less than last week");
+      const tile = down.el.querySelector<HTMLElement>('[data-coach="protected-time"]');
+      expect(tile?.textContent).toContain("1 h 15 min");
+      expect(tile?.textContent).toContain("8 h 30 min less than last week");
+      expect(tile?.textContent).toContain("All week: 40 prompts");
+      await act(async () => void tile!.querySelector("button")!.click());
+      const card = down.el.querySelector(".recap-coach-panel");
       expect(card?.textContent).toContain("Mornings 15 min · Evenings 0 min · Sunday 1 h");
-      expect(card?.textContent).toContain("All week: 40 prompts");
       expect(card?.querySelectorAll(".recap-protected-bar")).toHaveLength(2);
       expect(up.el.querySelector(".recap-protected-change")?.textContent).toBe("8 h 30 min more than last week");
-      expect(absent.el.querySelector(".recap-protected-time")).toBeNull();
+      expect(absent.el.querySelector('[data-coach="protected-time"]')).toBeNull();
     } finally {
       down.unmount();
       up.unmount();
@@ -387,36 +392,116 @@ describe("RecapView", () => {
     }
   });
 
-  it("renders coaches with exact hits/chances, inline moments, expand toggle, and omits trend when trend is null", async () => {
+  it("shows a row per coach above the week that opens in place", async () => {
     const { el, unmount } = await renderRecap();
     try {
-      const cards = el.querySelectorAll(".recap-coach-card");
-      expect(cards).toHaveLength(2);
+      const header = el.querySelector(".recap-coaches")!;
+      expect(header.compareDocumentPosition(el.querySelector(".recap-beat-week")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const [t1, t2] = [...el.querySelectorAll<HTMLElement>(".recap-coach-row")];
+      const toggle = (row: HTMLElement) => act(async () => void row.querySelector<HTMLButtonElement>(".recap-coach-toggle")!.click());
+      expect(t1.textContent).toContain("Deep Work Shield");
+      expect(t1.textContent).toContain("4/5");
+      expect(t1.querySelector(".recap-coach-trend")).not.toBeNull();
+      expect(t2.textContent).toContain("3/5");
+      expect(t2.querySelector(".recap-coach-trend")).toBeNull();
+      expect(el.querySelector(".recap-coach-panel")).toBeNull();
 
-      // Coach 1: trend "up", 4/5, rubric v1.2, best, miss, 3 inline moments + expand for 4th
-      const c1 = cards[0];
-      expect(c1.textContent).toContain("Deep Work Shield");
-      expect(c1.textContent).toContain("4/5");
-      expect(c1.textContent).toContain("1.2");
-      expect(c1.textContent).not.toContain("80%");
-      expect(c1.querySelector(".recap-coach-trend")).not.toBeNull();
-      expect(c1.textContent).toContain("Held uninterrupted 90-minute blocks Mon–Wed.");
-      expect(c1.textContent).toContain("Opened Slack at 9:10 on Thursday");
-      expect(c1.querySelectorAll(".recap-coach-moment")).toHaveLength(3);
+      await toggle(t1);
+      const panel = () => t1.querySelector(".recap-coach-panel");
+      expect(panel()?.textContent).toContain("Held uninterrupted 90-minute blocks Mon–Wed.");
+      expect(panel()?.textContent).toContain("Opened Slack at 9:10 on Thursday");
+      expect(panel()?.textContent).toContain("Rubric v1.2");
+      expect(panel()?.querySelectorAll(".recap-coach-moment")).toHaveLength(3);
+      await act(async () => void panel()!.querySelector<HTMLButtonElement>(".recap-coach-moments-toggle")!.click());
+      expect(panel()?.querySelectorAll(".recap-coach-moment")).toHaveLength(4);
 
-      const expandBtn = c1.querySelector<HTMLButtonElement>(".recap-coach-moments-toggle");
-      expect(expandBtn).not.toBeNull();
-      await act(async () => void expandBtn!.click());
-      expect(c1.querySelectorAll(".recap-coach-moment")).toHaveLength(4);
-      expect(c1.textContent).toContain("Jumped into reactive schema thread at 9:10.");
+      expect(t2.querySelector(".recap-coach-panel")).toBeNull();
+      await toggle(t1);
+      expect(panel()).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
 
-      // Coach 2: trend null -> MUST omit trend indicator completely
-      const c2 = cards[1];
-      expect(c2.textContent).toContain("Evening Boundary");
-      expect(c2.textContent).toContain("3/5");
-      expect(c2.textContent).toContain("2.0");
-      expect(c2.querySelector(".recap-coach-trend")).toBeNull();
-      expect(c2.querySelectorAll(".recap-coach-moment")).toHaveLength(1);
+  it("leads a coach row with its level out of 10, and says when a week had nothing to score", async () => {
+    const week = makeRichWeek();
+    const [base] = week.coaches!;
+    week.coaches = [
+      {
+        ...base,
+        slug: "ai-coach",
+        level: { score: 7.5, name: "Multi-agent", week: 7 },
+        history: [{ week: "2027-W07", level: 7.5, measures: [{ label: "Clear brief", hits: 9, chances: 11 }] }],
+        practice: "Ask what already covers it.",
+      },
+      { ...base, slug: "executive-coach", hits: 0, chances: 0, trend: null, moments: [] },
+    ];
+    const { el, unmount } = await renderRecap({ week });
+    try {
+      const [ai, exec] = [...el.querySelectorAll<HTMLElement>(".recap-coach-row")];
+      expect(ai.textContent).toContain("7.5/10");
+      expect(ai.textContent).toContain("Level 7 · Multi-agent");
+      expect(ai.textContent).toContain("scored 7 this week · 4/5 hits this week");
+      expect(ai.textContent).toContain("Practice next: Ask what already covers it.");
+      expect(exec.textContent).toContain("Nothing to score this week");
+      expect(exec.textContent).not.toContain("0/0");
+      await act(async () => void ai.querySelector("button")!.click());
+      const panel = el.querySelector(".recap-coach-panel");
+      expect(panel?.querySelectorAll(".recap-coach-measure")).toHaveLength(2);
+      expect(panel?.textContent).toContain("82% in its one scored week");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("leads a coach without a level with its first measure over recent weeks, even in a week off", async () => {
+    const week = makeRichWeek();
+    const history = [1, 1, 2, 3, 4, 3, 2, 5].map((hits, i) => ({ week: `2026-W${42 + i}`, measures: [{ label: "Asked first", hits, chances: 10 }] }));
+    week.coaches = [{ ...week.coaches![0], hits: 0, chances: 0, moments: [], history }];
+    week.recap!.patterns = [{ title: "You opened with a fix in five of eight weeks." }];
+    const { el, unmount } = await renderRecap({ week });
+    try {
+      const row = el.querySelector(".recap-coach-row")!;
+      expect(row.textContent).toContain("35%");
+      expect(row.textContent).toContain("Asked first over 4 scored weeks · 18% in the 4 before · nothing to score this week");
+      expect(row.querySelector(".recap-coach-trend")).toBeNull();
+      expect(el.querySelector(".recap-patterns")?.textContent).toContain("five of eight weeks");
+      await act(async () => void row.querySelector("button")!.click());
+      expect(row.querySelector(".recap-coach-history")?.textContent).toContain("no clear change");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("calls a change in a measure only with enough chances and a wide enough gap", () => {
+    const weeks = (hits: number[], chances: number) => hits.map((h, i) => ({ week: `2026-W${40 + i}`, measures: [{ label: "x", hits: h, chances }] }));
+    expect(measureStats(weeks([1, 1, 1, 1, 6, 6, 6, 6], 10), "x")?.change).toBe("up");
+    expect(measureStats(weeks([6, 6, 6, 6, 1, 1, 1, 1], 10), "x")?.change).toBe("down");
+    expect(measureStats(weeks([1, 1, 1, 1, 3, 3, 3, 3], 10), "x")?.change).toBe("none");
+    expect(measureStats(weeks([0, 0, 0, 0, 5, 5, 5, 5], 5), "x")?.change).toBeNull();
+    expect(measureStats(weeks([1, 2], 10), "x")).toEqual({ weeks: 2, rate: 0.15, before: null, change: null });
+    expect(measureStats([], "x")).toBeNull();
+  });
+
+  it("shows a goal's summary of the week and earlier weeks once opened", async () => {
+    const { el, unmount } = await renderRecap();
+    try {
+      const [first, second] = [...el.querySelectorAll(".recap-goal-card")];
+      expect(first.querySelector(".recap-goal-summary")?.textContent).toBe("Four more large tenants moved to the new index.");
+      expect(second.querySelector(".recap-goal-summary")).toBeNull();
+      expect(first.querySelector(".recap-goal-story")).toBeNull();
+      await act(async () => void first.querySelector<HTMLButtonElement>(".recap-goal-toggle")!.click());
+      expect(first.querySelector(".recap-goal-story")?.textContent).toBe("Earlier weeksFeb 8The backfill rollback plan is written.");
+    } finally {
+      unmount();
+    }
+  });
+
+  it("drops the feeds chapter when no feed belongs in the recap", async () => {
+    const { el, unmount } = await renderRecap({ week: { ...makeRichWeek(), feeds: [] } });
+    try {
+      expect(el.querySelector(".recap-beat-feeds")).toBeNull();
+      expect(el.querySelector(".recap-chapter-rail")?.textContent).not.toContain("Weekly Feeds");
     } finally {
       unmount();
     }

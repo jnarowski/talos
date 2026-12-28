@@ -1,6 +1,7 @@
 import type { YearGoal } from "../widgets/quarterlyFocus";
 import {
   resolveWorkHours,
+  type WeekCoachWeek,
   type WeekData,
   type WeekFeed,
   type WeekProtectedWeek,
@@ -10,6 +11,9 @@ import {
   type WeekPriority,
   type WeekRecapDay,
 } from "../widgets/week";
+
+export const plainButton =
+  "cursor-pointer appearance-none border-0 bg-transparent p-0 text-left [font-family:inherit]";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -365,3 +369,41 @@ export function applyDirectionEdits(
     plan: nextPlan,
   };
 }
+
+const COMPARE_WEEKS = 4;
+const MIN_CHANCES = 25;
+const CLEAR_CHANGE = 0.25;
+
+export type MeasureStats = {
+  weeks: number;
+  rate: number;
+  /** The rate over the weeks before those, or null when there aren't enough. */
+  before: number | null;
+  /** Null when either side has too few chances to compare. */
+  change: "up" | "down" | "none" | null;
+};
+
+/**
+ * One measure over its last four scored weeks against the four before. Single weeks are mostly
+ * chance, so a change needs 25 chances on both sides and a 25 point gap.
+ */
+export function measureStats(history: WeekCoachWeek[], label: string): MeasureStats | null {
+  const scored = history.flatMap((h) => h.measures.filter((m) => m.label === label && m.chances > 0));
+  if (scored.length === 0) return null;
+  const add = (weeks: typeof scored) => ({
+    hits: weeks.reduce((sum, m) => sum + m.hits, 0),
+    chances: weeks.reduce((sum, m) => sum + m.chances, 0),
+  });
+  const recentWeeks = scored.slice(-COMPARE_WEEKS);
+  const recent = add(recentWeeks);
+  const rate = recent.hits / recent.chances;
+  if (scored.length < COMPARE_WEEKS * 2) return { weeks: recentWeeks.length, rate, before: null, change: null };
+  const earlier = add(scored.slice(-COMPARE_WEEKS * 2, -COMPARE_WEEKS));
+  const before = earlier.hits / earlier.chances;
+  const enough = recent.chances >= MIN_CHANCES && earlier.chances >= MIN_CHANCES;
+  const gap = rate - before;
+  const change = !enough ? null : gap >= CLEAR_CHANGE ? "up" : gap <= -CLEAR_CHANGE ? "down" : "none";
+  return { weeks: recentWeeks.length, rate, before, change };
+}
+
+export const formatPercent = (rate: number): string => `${Math.round(rate * 100)}%`;

@@ -1,9 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-  ArrowDownRight,
-  ArrowRight,
-  ArrowUpRight,
-  Check,
   ChevronDown,
   ChevronRight,
   Circle,
@@ -12,30 +8,29 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Minus,
   Sparkles,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { YearGoal } from "../widgets/quarterlyFocus";
-import type { WeekCoach, WeekData, WeekGoalEffort, WeekPersonalNoteItem, WeekProtectedTime } from "../widgets/week";
+import type { WeekData, WeekGoalEffort, WeekPersonalNoteItem } from "../widgets/week";
+import RecapCoaches from "./RecapCoaches";
 import {
   buildQuarterWeeks,
   buildRidgeGeometry,
   filterRecapFeeds,
   formatHealth,
-  formatMinutes,
   formatShortDate,
   formatSourceLabel,
   formatWeekday,
-  protectedMinutes,
+  plainButton,
   sanitizeYearGoals,
 } from "./recapUtils";
 
 const CHAPTERS = [
   { id: "beat-the-week", num: "1", label: "The Week" },
   { id: "beat-bigger-picture", num: "2", label: "Bigger Picture & Effort" },
-  { id: "beat-weekly-monitors", num: "3", label: "Weekly Monitors" },
+  { id: "beat-weekly-feeds", num: "3", label: "Weekly Feeds" },
 ] as const;
 
 type ChapterId = (typeof CHAPTERS)[number]["id"];
@@ -47,9 +42,6 @@ const RIDGE_LABELS = {
 };
 
 const MAX_RING_SEGMENTS = 24;
-
-const plainButton =
-  "cursor-pointer appearance-none border-0 bg-transparent p-0 text-left [font-family:inherit]";
 
 const openExternal = (url: string) => {
   void invoke("open_external", { url }).catch(() => {});
@@ -188,6 +180,8 @@ function GoalEffortCard({
 
   const activeSlot = slots.find((s) => s.week === selectedWeek) ?? slots[slots.length - 1];
   const health = formatHealth(goal.health);
+  const thisWeekSummary = slots.find((s) => s.isCurrent)?.entry?.summary;
+  const earlierSummaries = slots.filter((s) => !s.isCurrent && s.entry?.summary).reverse();
 
   const sourceBreakdown = useMemo(() => {
     const bySource = activeSlot?.entry?.bySource;
@@ -228,6 +222,12 @@ function GoalEffortCard({
             {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
           </span>
         </button>
+
+        {thisWeekSummary && (
+          <p className="recap-goal-summary m-0 mt-4 max-w-[68ch] text-[13.5px] leading-relaxed text-[#eeece6]/80">
+            {thisWeekSummary}
+          </p>
+        )}
 
         {/* 13-week real activity bars */}
         <div className="recap-effort-bars mt-5">
@@ -287,6 +287,20 @@ function GoalEffortCard({
         </div>
       </div>
 
+      {expanded && earlierSummaries.length > 0 && (
+        <div className="recap-goal-story border-0 border-t border-solid border-white/[0.065] px-5 py-4">
+          <div className="text-[10.5px] tracking-wider text-[#eeece6]/48 uppercase">Earlier weeks</div>
+          <ol className="m-0 mt-2.5 list-none space-y-2.5 p-0">
+            {earlierSummaries.map((s) => (
+              <li key={s.week} className="flex items-baseline gap-3 text-[13px] leading-relaxed">
+                <span className="w-12 shrink-0 text-[11.5px] text-[#eeece6]/48 tabular-nums">{formatShortDate(s.week)}</span>
+                <span className="min-w-0 flex-1 text-[#eeece6]/78">{s.entry?.summary}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       {/* Exact actions[] trace drawer */}
       {expanded && activeSlot && (
         <div className="recap-goal-trace border-0 border-t border-solid border-white/[0.065] bg-[#131210] px-5 py-4">
@@ -344,160 +358,7 @@ function GoalEffortCard({
               No logged actions for the week of {formatShortDate(activeSlot.week)}.
             </p>
           )}
-        </div>
-      )}
-    </article>
-  );
-}
 
-function CoachTrendIndicator({ trend }: { trend: WeekCoach["trend"] }) {
-  if (trend !== "up" && trend !== "down" && trend !== "flat") return null;
-  const config =
-    trend === "up"
-      ? { Icon: ArrowUpRight, label: "Trending up", cls: "text-emerald-300/85" }
-      : trend === "down"
-        ? { Icon: ArrowDownRight, label: "Trending down", cls: "text-[#e6b566]" }
-        : { Icon: ArrowRight, label: "Steady", cls: "text-[#eeece6]/50" };
-  const { Icon } = config;
-  return (
-    <span
-      className={cn("recap-coach-trend inline-flex items-center gap-0.5 text-[11.5px]", config.cls)}
-      title={config.label}
-      aria-label={config.label}
-    >
-      <Icon className="size-3.5 shrink-0" />
-    </span>
-  );
-}
-
-/** Lower is better, so only a drop gets the accent colour. */
-function ProtectedTimeCard({ data }: { data: WeekProtectedTime }) {
-  const weeks = data.weeks.slice(-12);
-  const current = weeks[weeks.length - 1];
-  const total = protectedMinutes(current);
-  const previous = weeks.length > 1 ? protectedMinutes(weeks[weeks.length - 2]) : null;
-  const change = previous === null ? null : total - previous;
-  const max = Math.max(1, ...weeks.map(protectedMinutes));
-
-  return (
-    <article className="recap-protected-time mt-6 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-5">
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-        <div>
-          <h3 className="m-0 font-serif text-[18px] leading-snug font-normal text-[#f3f1eb]">{data.title}</h3>
-          <div className="mt-2 font-serif text-[32px] leading-none text-[#f3f1eb] tabular-nums">{formatMinutes(total)}</div>
-          {change !== null && (
-            <div className={cn("recap-protected-change mt-2 text-[12.5px] tabular-nums", change < 0 ? "text-[#c9a45c]" : "text-[#eeece6]/60")}>
-              {change === 0 ? "Same as last week" : `${formatMinutes(Math.abs(change))} ${change < 0 ? "less" : "more"} than last week`}
-            </div>
-          )}
-        </div>
-        <div className="flex h-16 items-end gap-1.5">
-          {weeks.map((w) => {
-            const minutes = protectedMinutes(w);
-            const label = `${w.week}: ${formatMinutes(minutes)}`;
-            return (
-              <div
-                key={w.week}
-                role="img"
-                aria-label={label}
-                title={label}
-                className={cn("recap-protected-bar w-3.5 rounded-t-[2px]", w === current ? "bg-[#c9a45c]" : "bg-white/[0.16]")}
-                style={{ height: `${Math.max(3, (minutes / max) * 100)}%` }}
-              />
-            );
-          })}
-        </div>
-      </div>
-      <div className="mt-4 border-0 border-t border-solid border-white/[0.065] pt-3 text-[12px] text-[#eeece6]/55 tabular-nums">
-        Mornings {formatMinutes(current.morning)} · Evenings {formatMinutes(current.evening)} · Sunday {formatMinutes(current.sunday)}
-        {data.note && <div className="mt-1">{data.note}</div>}
-      </div>
-    </article>
-  );
-}
-
-function CoachCard({ coach }: { coach: WeekCoach }) {
-  const [showAllMoments, setShowAllMoments] = useState(false);
-  const moments = coach.moments ?? [];
-  const visibleMoments = showAllMoments ? moments : moments.slice(0, 3);
-  const hiddenCount = Math.max(0, moments.length - visibleMoments.length);
-
-  return (
-    <article className="recap-coach-card flex flex-col rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="m-0 font-serif text-[18px] leading-snug font-normal text-[#f3f1eb]">{coach.label}</h3>
-          <div className="mt-0.5 text-[11.5px] text-[#eeece6]/42 tabular-nums">
-            Rubric v{String(coach.rubricVersion)}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="font-serif text-[24px] leading-none font-normal text-[#f3f1eb] tabular-nums">
-            {coach.hits}
-            <span className="text-[#eeece6]/35">/</span>
-            {coach.chances}
-          </span>
-          <CoachTrendIndicator trend={coach.trend} />
-        </div>
-      </div>
-
-      {(coach.best || coach.miss) && (
-        <div className="mt-4 space-y-2.5">
-          {coach.best && (
-            <div className="border-0 border-l-2 border-solid border-[#c9a45c]/70 pl-3">
-              <div className="text-[10.5px] tracking-wider text-[#c9a45c]/85 uppercase">Best moment</div>
-              <p className="m-0 mt-0.5 text-[13px] leading-relaxed text-[#eeece6]/85">{coach.best}</p>
-            </div>
-          )}
-          {coach.miss && (
-            <div className="border-0 border-l-2 border-solid border-white/[0.18] pl-3">
-              <div className="text-[10.5px] tracking-wider text-[#eeece6]/48 uppercase">Miss</div>
-              <p className="m-0 mt-0.5 text-[13px] leading-relaxed text-[#eeece6]/74">{coach.miss}</p>
-            </div>
-          )}
-        </div>
-      )}
-
-      {moments.length > 0 && (
-        <div className="mt-4 border-0 border-t border-solid border-white/[0.065] pt-3.5">
-          <div className="text-[10.5px] tracking-wider text-[#eeece6]/42 uppercase">
-            Moments ({moments.length})
-          </div>
-          <ul className="m-0 mt-2.5 list-none space-y-2.5 p-0">
-            {visibleMoments.map((m, idx) => (
-              <li key={`${m.date}-${m.measure}-${idx}`} className="recap-coach-moment flex items-start gap-2.5 text-[12.5px]">
-                <span
-                  className={cn(
-                    "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full",
-                    m.hit ? "bg-[#c9a45c]/15 text-[#c9a45c]" : "bg-white/[0.06] text-[#eeece6]/45",
-                  )}
-                  aria-label={m.hit ? "Hit" : "Miss"}
-                >
-                  {m.hit ? <Check className="size-2.5" /> : <Minus className="size-2.5" />}
-                </span>
-                <div className="min-w-0 flex-1 leading-snug">
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="text-[11px] text-[#eeece6]/42 tabular-nums">{formatShortDate(m.date)}</span>
-                    <span className="font-medium text-[#eeece6]/82">{m.measure}</span>
-                  </div>
-                  <p className="m-0 mt-0.5 text-[#eeece6]/68">{m.whatHappened}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-
-          {moments.length > 3 && (
-            <button
-              type="button"
-              className={cn(
-                plainButton,
-                "recap-coach-moments-toggle mt-3 text-[12px] text-[#c9a45c]/85 hover:text-[#c9a45c]",
-              )}
-              onClick={() => setShowAllMoments((prev) => !prev)}
-            >
-              {showAllMoments ? "Show fewer moments" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "moment" : "moments"}`}
-            </button>
-          )}
         </div>
       )}
     </article>
@@ -572,6 +433,7 @@ export default function RecapView({
   const goals = week.goals ?? week.effortByWeek ?? [];
   const coaches = week.coaches ?? [];
   const recapFeeds = useMemo(() => filterRecapFeeds(week.feeds), [week.feeds]);
+  const chapters = CHAPTERS.filter((ch) => ch.id !== "beat-weekly-feeds" || recapFeeds.length > 0);
   const ridge = useMemo(() => buildRidgeGeometry(recap?.days ?? []), [recap?.days]);
 
   const personal = week.personal;
@@ -594,7 +456,7 @@ export default function RecapView({
     if (!container) return;
     const containerTop = container.getBoundingClientRect().top;
     let current: ChapterId = CHAPTERS[0].id;
-    for (const ch of CHAPTERS) {
+    for (const ch of chapters) {
       const el = container.querySelector<HTMLElement>(`#${ch.id}`);
       if (!el) continue;
       const offset = el.getBoundingClientRect().top - containerTop;
@@ -622,7 +484,7 @@ export default function RecapView({
           </div>
 
           <nav className="mt-8 space-y-1">
-            {CHAPTERS.map((ch) => {
+            {chapters.map((ch) => {
               const active = activeChapter === ch.id;
               return (
                 <button
@@ -670,7 +532,7 @@ export default function RecapView({
       <div ref={scrollRef} onScroll={handleScroll} className="recap-scroll min-w-0 flex-1 overflow-y-auto bg-[#111110]">
         {/* Compact chapter bar for narrow widths */}
         <div className="sticky top-0 z-10 flex items-center gap-1 overflow-x-auto border-0 border-b border-solid border-white/[0.065] bg-[#111110]/95 px-5 py-2.5 backdrop-blur-sm lg:hidden">
-          {CHAPTERS.map((ch) => {
+          {chapters.map((ch) => {
             const active = activeChapter === ch.id;
             return (
               <button
@@ -689,7 +551,9 @@ export default function RecapView({
           })}
         </div>
 
-        <div className="recap-reading-column mx-auto w-full max-w-[820px] space-y-16 px-7 py-10 sm:px-10 sm:py-12">
+        <div className="recap-reading-column mx-auto box-border w-full max-w-[900px] space-y-16 px-7 py-10 sm:px-10 sm:py-12">
+          <RecapCoaches coaches={coaches} protectedTime={week.protectedTime} />
+
           {/* BEAT 1: THE WEEK */}
           <section id="beat-the-week" className="recap-beat-week scroll-mt-10">
             <div className="text-[11px] font-medium tracking-[0.16em] text-[#c9a45c]/80 uppercase">
@@ -707,7 +571,30 @@ export default function RecapView({
                   </p>
                 )}
 
-                {/* Editorial Mountain Ridge SVG + Authoritative Peak / Dip Callouts */}
+                {recap.patterns && recap.patterns.length > 0 && (
+                  <div className="recap-patterns mt-6 border-0 border-l-2 border-solid border-[#c9a45c]/70 pl-4">
+                    <div className="text-[10.5px] tracking-[0.12em] text-[#c9a45c]/85 uppercase">Across the weeks</div>
+                    <ul className="m-0 mt-2 list-none space-y-2.5 p-0">
+                      {recap.patterns.map((item) => (
+                        <li key={item.title} className="text-[14px] leading-relaxed text-[#eeece6]/86">
+                          {item.url ? (
+                            <button
+                              type="button"
+                              className={cn(plainButton, "text-[14px] leading-relaxed text-inherit hover:text-[#c9a45c] hover:underline")}
+                              onClick={() => openExternal(item.url!)}
+                            >
+                              {item.title}
+                            </button>
+                          ) : (
+                            item.title
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Editorial Mountain Ridge SVG + High / Low Callouts */}
                 <div className="mt-7 overflow-hidden rounded-xl border border-solid border-white/[0.065] bg-[#171614]">
                   <div className="px-5 pt-5 pb-3">
                     <svg
@@ -786,7 +673,7 @@ export default function RecapView({
                         <div className="recap-peak-callout px-5 py-4">
                           <div className="flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-[#c9a45c] uppercase">
                             <span className="size-1.5 rounded-full bg-[#c9a45c]" aria-hidden="true" />
-                            Peak
+                            High
                           </div>
                           <p className="m-0 mt-1.5 text-[13.5px] leading-relaxed text-[#eeece6]/86">{recap.high}</p>
                         </div>
@@ -795,7 +682,7 @@ export default function RecapView({
                         <div className="recap-dip-callout border-0 border-t border-solid border-white/[0.065] px-5 py-4 sm:border-t-0 sm:border-l">
                           <div className="flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-[#eeece6]/52 uppercase">
                             <span className="size-1.5 rounded-full bg-[#eeece6]/40" aria-hidden="true" />
-                            Dip
+                            Low
                           </div>
                           <p className="m-0 mt-1.5 text-[13.5px] leading-relaxed text-[#eeece6]/72">{recap.low}</p>
                         </div>
@@ -1033,46 +920,17 @@ export default function RecapView({
             </div>
           </section>
 
-          {/* BEAT 3: WEEKLY MONITORS */}
-          <section
-            id="beat-weekly-monitors"
-            className="recap-beat-monitors scroll-mt-10 border-0 border-t border-solid border-white/[0.065] pt-12"
-          >
-            <div className="text-[11px] font-medium tracking-[0.16em] text-[#c9a45c]/80 uppercase">
-              03 · Weekly Monitors
-            </div>
-            <h2 className="m-0 mt-2 font-serif text-[25px] leading-snug font-normal tracking-tight text-[#f4f2ec]">
-              Coaching moments & recurring signals
-            </h2>
-            <p className="m-0 mt-1.5 text-[13.5px] text-[#eeece6]/54">
-              Exact hits over chances against each coach rubric. Trends appear only when backed by comparable weeks on the same rubric.
-            </p>
-
-            {week.protectedTime && <ProtectedTimeCard data={week.protectedTime} />}
-
-            {coaches.length > 0 ? (
-              <div
-                className={cn(
-                  "recap-coaches-grid mt-6 grid grid-cols-1 gap-4",
-                  coaches.length > 1 && "md:grid-cols-2",
-                )}
-              >
-                {coaches.map((coach) => (
-                  <CoachCard key={coach.slug} coach={coach} />
-                ))}
+          {/* BEAT 3: WEEKLY FEEDS */}
+          {recapFeeds.length > 0 && (
+            <section
+              id="beat-weekly-feeds"
+              className="recap-beat-feeds scroll-mt-10 border-0 border-t border-solid border-white/[0.065] pt-12"
+            >
+              <div className="text-[11px] font-medium tracking-[0.16em] text-[#c9a45c]/80 uppercase">
+                03 · Weekly Feeds
               </div>
-            ) : (
-              <div className="mt-6 rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-5 text-[13.5px] text-[#eeece6]/52">
-                No coaching monitors configured for this week.
-              </div>
-            )}
-
-            {/* Pluggable week.feeds[] where placement is "recap" or "both" */}
-            {recapFeeds.length > 0 && (
-              <div className="recap-feeds mt-8 space-y-4">
-                <div className="text-[11px] font-medium tracking-[0.14em] text-[#eeece6]/45 uppercase">
-                  Weekly Feeds
-                </div>
+              {/* Pluggable week.feeds[] where placement is "recap" or "both" */}
+              <div className="recap-feeds mt-6">
                 <div
                   className={cn(
                     "grid grid-cols-1 gap-4",
@@ -1127,8 +985,8 @@ export default function RecapView({
                   ))}
                 </div>
               </div>
-            )}
-          </section>
+            </section>
+          )}
         </div>
       </div>
     </div>

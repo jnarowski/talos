@@ -105,44 +105,40 @@
   "recap": {
     "headline": "Seven of ten large tenants are now on the new search index",
     "lede": "p95 latency dropped from 410 ms to 240 ms after Priya's backfill fix landed Wednesday; Ranking v2 still waits on the new events column before the dashboard can ship.",
+    "patterns": [{ "title": "The events column has held up Ranking v2 for three weeks. Naming one owner on Friday was the first thing that moved it." }],
     "days": [
       {
         "date": "2027-02-15",
         "weekday": "Mon",
-        "summary": "Confirmed weekly priorities and scoped the tenant backfill order.",
-        "highlights": ["Protected morning maker block"],
+          "highlights": ["Protected morning maker block"],
         "focusHours": 2.5,
         "meetingHours": 2
       },
       {
         "date": "2027-02-16",
         "weekday": "Tue",
-        "summary": "Cut over four large tenants and verified index latency telemetry.",
-        "highlights": ["Zero-downtime tenant cutover"],
+          "highlights": ["Zero-downtime tenant cutover"],
         "focusHours": 3,
         "meetingHours": 1.5
       },
       {
         "date": "2027-02-17",
         "weekday": "Wed",
-        "summary": "Reviewed Priya's backfill fix; live p95 dropped from 410 ms to 240 ms.",
-        "highlights": ["p95 halved on live traffic"],
+          "highlights": ["p95 halved on live traffic"],
         "focusHours": 3.5,
         "meetingHours": 1
       },
       {
         "date": "2027-02-18",
         "weekday": "Thu",
-        "summary": "Drafted the events-column migration proposal after dashboard slipped.",
-        "highlights": ["Aligned with Jordan on schema owner"],
+          "highlights": ["Aligned with Jordan on schema owner"],
         "focusHours": 1,
         "meetingHours": 3.5
       },
       {
         "date": "2027-02-19",
         "weekday": "Fri",
-        "summary": "Published weekly update and cleared engineering planning follow-ups.",
-        "highlights": ["Weekly update shipped before noon"],
+          "highlights": ["Weekly update shipped before noon"],
         "focusHours": 2,
         "meetingHours": 2
       }
@@ -287,7 +283,8 @@
           "week": "2027-02-15",
           "total": 5,
           "bySource": { "todoist": 1, "obsidian": 1, "linear": 2, "meeting": 1 },
-          "actions": [
+          "summary": "Four large tenants moved to the new index, which makes seven of ten, and p95 latency fell from 410 ms to 240 ms. Ranking v2 still waits on the events column.",
+            "actions": [
             {
               "date": "2027-02-16",
               "source": "linear",
@@ -384,7 +381,8 @@
           "week": "2027-02-15",
           "total": 3,
           "bySource": { "todoist": 1, "obsidian": 1, "linear": 0, "meeting": 1 },
-          "actions": [
+          "summary": "The weekly update went out on Friday with an owner and a new date for the events column.",
+            "actions": [
             {
               "date": "2027-02-18",
               "source": "meeting",
@@ -449,7 +447,8 @@
           "week": "2027-02-15",
           "total": 3,
           "bySource": { "todoist": 2, "obsidian": 1, "linear": 0, "meeting": 0 },
-          "actions": [
+          "summary": "You booked the fall half marathon.",
+            "actions": [
             {
               "date": "2027-02-16",
               "source": "todoist",
@@ -481,6 +480,17 @@
       "chances": 5,
       "rubricVersion": "1.2",
       "trend": "up",
+      "level": { "score": 7.5, "name": "Shielded", "week": 8 },
+      "history": [
+        { "week": "2027-W01", "level": 6, "measures": [{ "label": "Morning block before Slack", "hits": 2, "chances": 5 }] },
+        { "week": "2027-W02", "level": 6, "measures": [{ "label": "Morning block before Slack", "hits": 3, "chances": 5 }] },
+        { "week": "2027-W03", "level": 6.5, "measures": [{ "label": "Morning block before Slack", "hits": 2, "chances": 5 }] },
+        { "week": "2027-W04", "level": 6.5, "measures": [{ "label": "Morning block before Slack", "hits": 3, "chances": 5 }] },
+        { "week": "2027-W05", "level": 7, "measures": [{ "label": "Morning block before Slack", "hits": 4, "chances": 5 }] },
+        { "week": "2027-W06", "level": 7, "measures": [{ "label": "Morning block before Slack", "hits": 5, "chances": 5 }] },
+        { "week": "2027-W07", "level": 7.5, "measures": [{ "label": "Morning block before Slack", "hits": 4, "chances": 5 }] }
+      ],
+      "practice": "Leave Slack closed until the first block is done, even when an alert is waiting.",
       "best": "Held uninterrupted 90-minute maker blocks Monday through Wednesday before opening chat.",
       "miss": "Opened Slack at 9:10 AM on Thursday after seeing the schema alert.",
       "moments": [
