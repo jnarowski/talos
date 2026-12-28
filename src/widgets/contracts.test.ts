@@ -119,6 +119,29 @@ describe("data contracts", () => {
     expect(DEFAULT_WORK_HOURS).toEqual({ start: 9, end: 15, includeWeekend: false });
   });
 
+  it("week.schema.json and parseWeek agree on what Recap adds", () => {
+    const validate = ajv.compile(weekSchema);
+    const [goal] = weekFixture.goals;
+    const withRecap = (recap: object, win: unknown = "Shipped it") => ({
+      ...weekFixture,
+      recap: { ...weekFixture.recap, ...recap },
+      goals: [{ ...goal, win }],
+      personal: { insight: { title: "Runs help", detail: "On 9 of 12 run days." } },
+    });
+    const suggestion = { title: "Read", goalId: goal.id, minutes: 30 };
+    const cases: [object, boolean][] = [
+      [withRecap({ insight: { title: "Mornings", detail: "4 of 5." }, suggestion }), true],
+      [withRecap({ insight: null, suggestion: null }, null), true],
+      [withRecap({ insight: { title: "Mornings" } }), false],
+      [withRecap({ suggestion: { ...suggestion, minutes: 0 } }), false],
+      [withRecap({}, 3), false],
+    ];
+    for (const [data, ok] of cases) {
+      expect(validate(data), JSON.stringify(data)).toBe(ok);
+      expect(parseWeek(JSON.stringify(data)) !== null).toBe(ok);
+    }
+  });
+
   it("week.schema.json validates a minimal generic config without personal, coaches, or feeds", () => {
     const validate = ajv.compile(weekSchema);
     const { personal: _p, coaches: _c, feeds: _f, ...generic } = weekFixture;

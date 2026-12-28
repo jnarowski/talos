@@ -25,7 +25,7 @@ import { TidyView } from "./TidyView";
 import { applyPatch, isTidyOnly, planContext, planThreadId, readPatches, showReply } from "./planClaude";
 import { IconButton, barButton, linkButton, plainButton, quietButton, textField } from "./planUi";
 import { addDaysIso } from "./recapUtils";
-import { type Loaded, loadTasks, readStore, writeStore } from "./planStore";
+import { type Loaded, loadTasks, onStoreEdited, readStore, writeStore } from "./planStore";
 import { savePlan } from "./savePlan";
 import { findRepeats } from "./merge";
 import { TIDY_BATCH, subtasksOf, tidyGroups } from "./tidy";
@@ -117,6 +117,8 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     [planWeek],
   );
   useEffect(() => store(draft), [draft, store]);
+  // What you decide in Recap joins the plan.
+  useEffect(() => onStoreEdited(() => setDraft(readStore(planWeek).draft)), [planWeek]);
 
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [comments, setComments] = useState<Record<string, TodoistComment[]>>({});

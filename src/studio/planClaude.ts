@@ -1,5 +1,6 @@
 import { dayLabel, isoDay } from "../widgets/todoist";
 import type { WeekData } from "../widgets/week";
+import { weekChange } from "../widgets/weekChange";
 import guide from "./planning-guide.md?raw";
 import { addDaysIso } from "./recapUtils";
 import { applyIdeas, tidyContext } from "./tidy";
@@ -50,6 +51,9 @@ function taskLine(t: PlanTask, monday: string): string {
   return lines.join("\n");
 }
 
+/** What you chose to try in last week's recap. */
+export const changeToTry = (week: WeekData | null, monday: string) => (week && addDaysIso(week.period.start, 7) === monday ? weekChange(week) : "");
+
 export function planContext(
   ctx: PlanContext,
   draft: PlanDraft,
@@ -77,7 +81,7 @@ export function planContext(
   out.push("\n## Goals", ...(data.goals.length ? data.goals.map((g) => `- [${g.id}] ${g.title}`) : ["- None. Plan from due dates and notes, and say so."]));
 
   const priorities = week?.plan?.priorities.map((p) => p.title) ?? [];
-  const practice = week?.plan?.practice;
+  const practice = changeToTry(week, monday) || week?.plan?.practice;
   if (priorities.some((p) => p.trim())) out.push("\n## Priorities for the week", ...priorities.filter((p) => p.trim()).map((p) => `- ${p}`));
   if (practice?.trim()) out.push(`Practice: ${practice.trim()}`);
   const note = options.personalHidden ? "" : week?.personal?.planningNote?.trim();

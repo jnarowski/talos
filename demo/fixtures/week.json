@@ -103,8 +103,8 @@
     }
   },
   "recap": {
-    "headline": "Seven of ten large tenants are now on the new search index",
-    "lede": "p95 latency dropped from 410 ms to 240 ms after Priya's backfill fix landed Wednesday; Ranking v2 still waits on the new events column before the dashboard can ship.",
+    "headline": "Seven of ten large tenants are on the new search index",
+    "lede": "Search is much faster since Wednesday. Ranking v2 is still waiting on the events column, and that took most of Thursday with it.",
     "days": [
       {
         "date": "2027-02-15",
@@ -171,7 +171,12 @@
         "url": "https://linear.app/acme/project/ranking-v2-def456"
       }
     ],
-    "practice": "Protected three morning blocks before opening Slack.",
+    "practice": "Write for ten minutes before opening Slack, even when there's an alert.",
+    "insight": {
+      "title": "You did your best work before opening Slack",
+      "detail": "You held off on four mornings and finished 13 of your 14 tasks on those days. On Thursday you opened it at 9:10 and finished one."
+    },
+    "suggestion": { "title": "Read for 30 minutes", "goalId": "read-more-books", "minutes": 30 },
     "letGo": "Left optional telemetry cleanup for next sprint."
   },
   "goals": [
@@ -180,6 +185,7 @@
       "title": "Make search fast",
       "milestones": { "done": 2, "total": 3 },
       "health": "onTrack",
+      "win": "Four more large tenants moved. 410 ms is now 240.",
       "weeks": [
         {
           "week": "2027-01-04",
@@ -327,6 +333,7 @@
       "title": "Lead a project end to end",
       "milestones": { "done": 1, "total": 2 },
       "health": "atRisk",
+      "win": "Seventh Friday update in a row, and the column has an owner.",
       "weeks": [
         {
           "week": "2027-01-11",
@@ -412,6 +419,7 @@
       "title": "Get stronger",
       "milestones": { "done": 2, "total": 4 },
       "health": "moving",
+      "win": "Two runs, and a half-marathon plan picked.",
       "weeks": [
         {
           "week": "2027-01-04",
@@ -471,6 +479,19 @@
           ]
         }
       ]
+    },
+    {
+      "id": "read-more-books",
+      "title": "Read more books",
+      "milestones": { "done": 1, "total": 6 },
+      "health": "quiet",
+      "weeks": [
+        {"week": "2026-12-28", "total": 1, "bySource": {"todoist": 1, "obsidian": 0, "linear": 0, "meeting": 0}, "actions": []},
+        {"week": "2027-01-04", "total": 2, "bySource": {"todoist": 2, "obsidian": 0, "linear": 0, "meeting": 0}, "actions": []},
+        {"week": "2027-01-11", "total": 1, "bySource": {"todoist": 1, "obsidian": 0, "linear": 0, "meeting": 0}, "actions": []},
+        {"week": "2027-01-18", "total": 2, "bySource": {"todoist": 2, "obsidian": 0, "linear": 0, "meeting": 0}, "actions": []},
+        {"week": "2027-01-25", "total": 1, "bySource": {"todoist": 1, "obsidian": 0, "linear": 0, "meeting": 0}, "actions": []}
+      ]
     }
   ],
   "coaches": [
@@ -483,6 +504,7 @@
       "trend": "up",
       "best": "Held uninterrupted 90-minute maker blocks Monday through Wednesday before opening chat.",
       "miss": "Opened Slack at 9:10 AM on Thursday after seeing the schema alert.",
+      "tip": "Next time an alert lands early, write for ten minutes first.",
       "moments": [
         {
           "date": "2027-02-15",
@@ -519,6 +541,7 @@
       "trend": "flat",
       "best": "Friday update named the exact events-column owner and revised date in two sentences.",
       "miss": "Tuesday cutover note buried the rollback trigger halfway down the thread.",
+      "tip": "Friday's update was your clearest yet. Tuesday's hid the rollback plan.",
       "moments": [
         {
           "date": "2027-02-16",
@@ -642,7 +665,7 @@
     "shifts": [
       {
         "date": "2027-02-17",
-        "text": "Felt a noticeable drop in background tension once seven tenants ran smoothly on the new index.",
+        "text": "The tension I'd been carrying was gone once seven were running.",
         "url": null
       },
       {

@@ -199,6 +199,20 @@
         "focusHours": { "type": "number", "minimum": 0 }
       }
     },
+    "insight": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["title", "detail"],
+          "additionalProperties": false,
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "detail": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
     "recapItem": {
       "type": "object",
       "required": ["title"],
@@ -229,7 +243,24 @@
         "moved": { "type": "array", "items": { "$ref": "#/$defs/recapItem" } },
         "stuck": { "type": "array", "items": { "$ref": "#/$defs/recapItem" } },
         "practice": { "type": ["string", "null"] },
-        "letGo": { "type": ["string", "null"] }
+        "letGo": { "type": ["string", "null"] },
+        "insight": { "$ref": "#/$defs/insight", "description": "The week's strongest pattern, with the numbers behind it. Leave out when there isn't a clear one." },
+        "suggestion": {
+          "description": "One small task to get a quiet goal going again.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["title", "goalId"],
+              "additionalProperties": false,
+              "properties": {
+                "title": { "type": "string", "minLength": 1 },
+                "goalId": { "type": "string", "minLength": 1 },
+                "minutes": { "type": "integer", "minimum": 1 }
+              }
+            }
+          ]
+        }
       }
     },
     "coachMoment": {
@@ -261,6 +292,7 @@
         "trend": { "enum": ["up", "down", "flat", null] },
         "best": { "type": ["string", "null"] },
         "miss": { "type": ["string", "null"] },
+        "tip": { "type": ["string", "null"], "description": "One line to take into next week." },
         "moments": { "type": "array", "items": { "$ref": "#/$defs/coachMoment" } }
       }
     },
@@ -304,6 +336,7 @@
         "id": { "type": "string", "minLength": 1 },
         "title": { "type": "string", "minLength": 1 },
         "milestones": { "oneOf": [{ "$ref": "#/$defs/counts" }, { "type": "null" }] },
+        "win": { "type": ["string", "null"], "description": "What this week did for the goal, in one line." },
         "health": {
           "enum": ["onTrack", "atRisk", "offTrack", "moving", "slow", "stalled", "quiet", "paused", "none", null]
         },
@@ -375,7 +408,8 @@
         "energy": { "type": ["string", "number", "null"] },
         "shifts": { "type": "array", "items": { "$ref": "#/$defs/personalNoteItem" } },
         "themeMoments": { "type": "array", "items": { "$ref": "#/$defs/personalNoteItem" } },
-        "planningNote": { "type": ["string", "null"] }
+        "planningNote": { "type": ["string", "null"] },
+        "insight": { "$ref": "#/$defs/insight", "description": "A pattern that draws on journals or health data, so it stays local. Shown instead of recap.insight." }
       }
     }
   }

@@ -6,11 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { subscribe } from "../sdk/events";
 import { readConfigFile } from "../widgets/configFiles";
-import { parseFocus, type YearGoal } from "../widgets/quarterlyFocus";
 import { parseWeek, type WeekData } from "../widgets/week";
 import PlanScreen from "./PlanScreen";
 import RecapView from "./RecapView";
-import { sanitizeYearGoals } from "./recapUtils";
 
 const ghostButton =
   "cursor-pointer appearance-none border-0 bg-transparent text-[#eeece6]/55 [font-family:inherit] hover:bg-white/[0.06] hover:text-[#f3f1eb]";
@@ -22,11 +20,6 @@ type LoadState =
   | { kind: "empty" }
   | { kind: "error"; message: string }
   | { kind: "ready"; week: WeekData };
-
-type FocusContext = {
-  yearGoals: YearGoal[];
-  yearLabel: string | null;
-};
 
 function readInitialTab(): "recap" | "plan" {
   try {
@@ -48,7 +41,6 @@ export default function WeeklyStudioApp({
   initialTab,
 }: WeeklyStudioAppProps = {}) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const [focusContext, setFocusContext] = useState<FocusContext>({ yearGoals: [], yearLabel: null });
   const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? (opensTidy() ? "plan" : readInitialTab()));
   // Once opened, Plan stays mounted so Claude's reply and your changes survive a look at Recap.
   const [planOpened, setPlanOpened] = useState(tab === "plan");
@@ -69,28 +61,7 @@ export default function WeeklyStudioApp({
   const load = useCallback(async () => {
     setState({ kind: "loading" });
     try {
-      const [weekFile, focusFile] = await Promise.all([
-        readConfigFile("week.json"),
-        readConfigFile("quarterly-focus.json").catch(() => null),
-      ]);
-
-      if (focusFile?.content) {
-        try {
-          const parsedFocus = parseFocus(focusFile.content);
-          setFocusContext({
-            yearGoals: sanitizeYearGoals(parsedFocus.yearGoals),
-            yearLabel:
-              typeof parsedFocus.quarter?.start_date === "string"
-                ? parsedFocus.quarter.start_date.slice(0, 4) || null
-                : null,
-          });
-        } catch {
-          setFocusContext({ yearGoals: [], yearLabel: null });
-        }
-      } else {
-        setFocusContext({ yearGoals: [], yearLabel: null });
-      }
-
+      const weekFile = await readConfigFile("week.json");
       if (!weekFile) {
         setState({ kind: "empty" });
         return;
@@ -143,15 +114,17 @@ export default function WeeklyStudioApp({
     return () => window.removeEventListener("keydown", onKey);
   }, [closeStudio]);
 
+  const showTab = (next: "recap" | "plan") => {
+    setTab(next);
+    if (next === "plan") setPlanOpened(true);
+  };
+
   const week = state.kind === "ready" ? state.week : null;
 
   return (
     <Tabs
       value={tab}
-      onValueChange={(v) => {
-        setTab(v as "recap" | "plan");
-        if (v === "plan") setPlanOpened(true);
-      }}
+      onValueChange={(v) => showTab(v as "recap" | "plan")}
       className="flex h-screen w-screen flex-col gap-0 bg-[#111110] text-[#eeece6] select-text"
     >
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-0 border-b border-solid border-white/[0.065] bg-[#111110] px-6">
@@ -241,10 +214,9 @@ export default function WeeklyStudioApp({
               {week && (
                 <RecapView
                   week={week}
-                  yearGoals={focusContext.yearGoals}
-                  yearLabel={focusContext.yearLabel}
                   personalHidden={personalHidden}
                   onPersonalHiddenChange={setPersonalHidden}
+                  onPlan={() => showTab("plan")}
                 />
               )}
             </TabsContent>
