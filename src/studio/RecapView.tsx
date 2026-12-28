@@ -1,11 +1,11 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Check, Minus } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import type { WeekCoach, WeekData, WeekProtectedTime } from "../widgets/week";
+import type { WeekData } from "../widgets/week";
 import { saveWeekChange, weekChange } from "../widgets/weekChange";
 import { plainButton } from "./planUi";
+import RecapCoaches from "./RecapCoaches";
 import { RecapDone, RecapNext } from "./RecapTasks";
-import { type GoalRow, addDaysIso, formatMinutes, goalRows, goalsHeadline, journalNotes, protectedMinutes, quarterWeeks } from "./recapUtils";
+import { type GoalRow, addDaysIso, dayOf, goalRows, goalsHeadline, journalNotes, quarterWeeks } from "./recapUtils";
 
 export const textLink = cn(
   plainButton,
@@ -18,7 +18,6 @@ const muted = "text-[#aca69c]";
 export const faint = "text-[13px] text-[#8f897f]";
 
 const monthOf = (monday: string) => new Date(`${addDaysIso(monday, 4)}T12:00`).toLocaleDateString("en-US", { month: "short" });
-const dayOf = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 type Props = {
   week: WeekData;
@@ -42,6 +41,8 @@ export default function RecapView({ week, personalHidden, onPersonalHiddenChange
           {recap?.lede && <p className={cn("m-0 mt-4 max-w-[56ch] text-[16.5px] leading-[1.6]", muted)}>{recap.lede}</p>}
         </header>
 
+        <RecapCoaches coaches={week.coaches ?? []} protectedTime={week.protectedTime} />
+
         {goals.length > 0 && (
           <section className="recap-goals">
             <h2 className={heading}>{goalsHeadline(goals)}</h2>
@@ -50,13 +51,9 @@ export default function RecapView({ week, personalHidden, onPersonalHiddenChange
           </section>
         )}
 
+        <Patterns week={week} personalHidden={personalHidden} />
+
         <Journal notes={journalNotes(week)} hidden={personalHidden} onHiddenChange={onPersonalHiddenChange} />
-
-        {week.protectedTime && <ProtectedTime data={week.protectedTime} />}
-
-        <Insight week={week} personalHidden={personalHidden} />
-
-        <Coaches week={week} />
 
         <section className="recap-next">
           <h2 className={heading}>Before you plan next week</h2>
@@ -88,10 +85,11 @@ function GoalDots({ rows, weeks, current }: { rows: GoalRow[]; weeks: string[]; 
         </div>
       </div>
       {rows.map((g) => (
-        <div key={g.id} data-goal={g.id} className={cn(grid, ruled, "items-center py-[15px]")}>
+        <div key={g.id} data-goal={g.id} className={cn(grid, ruled, "items-start py-[15px]")}>
           <div className="min-w-0">
             <p className="m-0 font-semibold">{g.title}</p>
             <p className={cn("recap-goal-line m-0 wrap-anywhere", g.state === "quiet" ? "text-[#e09a5e]" : muted)}>{g.line}</p>
+            <EarlierWeeks weeks={g.earlier} />
           </div>
           <div
             className="grid h-[22px] items-center justify-items-center"
@@ -126,6 +124,28 @@ function GoalDots({ rows, weeks, current }: { rows: GoalRow[]; weeks: string[]; 
   );
 }
 
+function EarlierWeeks({ weeks }: { weeks: GoalRow["earlier"] }) {
+  const [open, setOpen] = useState(false);
+  if (!weeks.length) return null;
+  return (
+    <>
+      {open && (
+        <ul className="recap-goal-earlier m-0 mt-3 list-none space-y-2.5 p-0 text-[13.5px]">
+          {weeks.map((w) => (
+            <li key={w.week}>
+              <span className={faint}>Week of {dayOf(w.week)}</span>
+              <p className={cn("m-0", muted)}>{w.summary}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className={cn(textLink, "mt-1.5")} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide earlier weeks" : "Earlier weeks"}
+      </button>
+    </>
+  );
+}
+
 function Journal({ notes, hidden, onHiddenChange }: { notes: string[]; hidden: boolean; onHiddenChange: (hidden: boolean) => void }) {
   const [all, setAll] = useState(false);
   if (!notes.length) return null;
@@ -153,151 +173,23 @@ function Journal({ notes, hidden, onHiddenChange }: { notes: string[]; hidden: b
   );
 }
 
-function ProtectedTime({ data }: { data: WeekProtectedTime }) {
-  const weeks = data.weeks.slice(-12);
-  const current = weeks[weeks.length - 1];
-  const total = protectedMinutes(current);
-  const change = weeks.length > 1 ? total - protectedMinutes(weeks[weeks.length - 2]) : null;
-  const most = Math.max(1, ...weeks.map(protectedMinutes));
+/** What only shows across several weeks. One from your journal comes first, and goes when personal is hidden. */
+function Patterns({ week, personalHidden }: { week: WeekData; personalHidden: boolean }) {
+  const personal = personalHidden ? null : week.personal?.insight;
+  const patterns = [...(personal ? [personal] : []), ...(week.recap?.patterns ?? [])];
+  if (!patterns.length) return null;
   return (
-    <section className="recap-protected-time">
-      <h2 className={heading}>{data.title}</h2>
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-        <div>
-          <p className="m-0 font-serif text-[34px] leading-none text-[#f4f2ec] tabular-nums">{formatMinutes(total)}</p>
-          {change !== null && (
-            <p className={cn("recap-protected-change m-0 mt-2", change < 0 ? "text-[#d6aa5b]" : muted)}>
-              {change === 0 ? "Same as last week" : `${formatMinutes(Math.abs(change))} ${change < 0 ? "less" : "more"} than last week`}
-            </p>
-          )}
-        </div>
-        <div className="flex h-16 items-end gap-1.5">
-          {weeks.map((w) => {
-            const label = `${w.week}: ${formatMinutes(protectedMinutes(w))}`;
-            return (
-              <div
-                key={w.week}
-                role="img"
-                aria-label={label}
-                title={label}
-                className={cn("recap-protected-bar w-3.5 rounded-t-[2px]", w === current ? "bg-[#d6aa5b]" : "bg-[#6b5c3f]")}
-                style={{ height: `${Math.max(3, (protectedMinutes(w) / most) * 100)}%` }}
-              />
-            );
-          })}
-        </div>
-      </div>
-      <p className={cn("m-0 mt-4", faint)}>
-        Mornings {formatMinutes(current.morning)} · Evenings {formatMinutes(current.evening)} · Sunday {formatMinutes(current.sunday)}
-      </p>
-      {data.note && <p className={cn("m-0 mt-1", faint)}>{data.note}</p>}
-    </section>
-  );
-}
-
-function Insight({ week, personalHidden }: { week: WeekData; personalHidden: boolean }) {
-  const insight = (!personalHidden && week.personal?.insight) || week.recap?.insight;
-  if (!insight) return null;
-  return (
-    <section className="recap-insight">
-      <h2 className={heading}>{insight.title}</h2>
-      <p className={cn("m-0 mt-2 max-w-[58ch]", muted)}>{insight.detail}</p>
-    </section>
-  );
-}
-
-function Coaches({ week }: { week: WeekData }) {
-  const coaches = week.coaches ?? [];
-  if (!coaches.length) return null;
-  return (
-    <section className="recap-coaches">
-      <h2 className={heading}>What your AI coaches saw</h2>
-      <div className={cn("recap-coaches-grid mt-5 grid grid-cols-1 items-start gap-4", coaches.length > 1 && "md:grid-cols-2")}>
-        {coaches.map((c) => (
-          <CoachCard key={c.slug} coach={c} />
+    <section className="recap-patterns">
+      <h2 className={heading}>Across the weeks</h2>
+      <ul className="m-0 mt-5 list-none p-0">
+        {patterns.map((p) => (
+          <li key={p.title} className={cn(ruled, "py-[15px]")}>
+            <p className="m-0 max-w-[62ch] font-semibold">{p.title}</p>
+            {p.detail && <p className={cn("m-0 mt-1 max-w-[62ch]", muted)}>{p.detail}</p>}
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
-  );
-}
-
-function CoachTrendIndicator({ trend }: { trend: WeekCoach["trend"] }) {
-  if (trend !== "up" && trend !== "down" && trend !== "flat") return null;
-  const config =
-    trend === "up"
-      ? { Icon: ArrowUpRight, label: "Trending up", cls: "text-emerald-300/85" }
-      : trend === "down"
-        ? { Icon: ArrowDownRight, label: "Trending down", cls: "text-[#e6b566]" }
-        : { Icon: ArrowRight, label: "Steady", cls: "text-[#eeece6]/50" };
-  const { Icon } = config;
-  return (
-    <span
-      className={cn("recap-coach-trend inline-flex items-center gap-0.5 text-[11.5px]", config.cls)}
-      title={config.label}
-      aria-label={config.label}
-    >
-      <Icon className="size-3.5 shrink-0" />
-    </span>
-  );
-}
-
-function CoachCard({ coach }: { coach: WeekCoach }) {
-  const [open, setOpen] = useState(false);
-  const moments = coach.moments ?? [];
-  return (
-    <article data-coach={coach.slug} className="recap-coach-card rounded-xl border border-solid border-white/[0.065] bg-[#171614] p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="m-0 min-w-0 font-serif text-[18px] leading-snug font-normal text-[#f3f1eb]">{coach.label}</h3>
-        {coach.chances > 0 && (
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="font-serif text-[22px] leading-none text-[#f3f1eb] tabular-nums">
-              {coach.hits}
-              <span className="text-[#8f897f]">/</span>
-              {coach.chances}
-            </span>
-            <CoachTrendIndicator trend={coach.trend} />
-          </div>
-        )}
-      </div>
-      {coach.tip && <p className="m-0 mt-2.5">{coach.tip}</p>}
-      {coach.best && <CoachNote label="Best" text={coach.best} line="border-[#c9a45c]/70" />}
-      {coach.miss && <CoachNote label="Miss" text={coach.miss} line="border-white/[0.18]" />}
-      {open && (
-        <ul className={cn(ruled, "m-0 mt-4 list-none space-y-3 p-0 pt-4")}>
-          {moments.map((m, i) => (
-            <li key={`${m.date}-${m.measure}-${i}`} className="recap-coach-moment flex items-start gap-2.5 text-[13px] leading-snug">
-              <span
-                role="img"
-                aria-label={m.hit ? "Hit" : "Miss"}
-                className={cn(
-                  "flex size-4 shrink-0 items-center justify-center rounded-full",
-                  m.hit ? "bg-[#c9a45c]/15 text-[#c9a45c]" : "bg-white/[0.06] text-[#8f897f]",
-                )}
-              >
-                {m.hit ? <Check className="size-2.5" /> : <Minus className="size-2.5" />}
-              </span>
-              <div className="min-w-0 flex-1">
-                <span className="font-medium">{m.measure}</span> <span className="text-[12px] text-[#8f897f]">{dayOf(m.date)}</span>
-                <p className={cn("m-0 mt-0.5", muted)}>{m.whatHappened}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {moments.length > 0 && (
-        <button type="button" className={cn(textLink, "mt-4")} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Hide moments" : `See ${moments.length} ${moments.length === 1 ? "moment" : "moments"}`}
-        </button>
-      )}
-    </article>
-  );
-}
-
-function CoachNote({ label, text, line }: { label: string; text: string; line: string }) {
-  return (
-    <p className={cn("m-0 mt-3 border-0 border-l-2 border-solid pl-3 text-[13.5px]", line, muted)}>
-      <span className="font-semibold text-[#efece6]">{label}</span> {text}
-    </p>
   );
 }
 

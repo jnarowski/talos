@@ -9,7 +9,7 @@ import { practiceNow } from "../widgets/weekChange";
 import RecapView from "./RecapView";
 import { changeToTry } from "./planClaude";
 import { onStoreEdited, readStore } from "./planStore";
-import { doneOutsideGoals, goalRows, goalsHeadline, quarterWeeks } from "./recapUtils";
+import { doneOutsideGoals, goalRows, goalsHeadline, measureStats, quarterWeeks } from "./recapUtils";
 import { hasPlanChanges } from "./weekPlan";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,12 +76,11 @@ describe("the quarter", () => {
   });
   it("says what each goal got, and how long a quiet one has been quiet", () => {
     const w = week((x) => {
-      x.goals![1].win = null;
-      x.goals![2].win = null;
+      for (const g of x.goals!.slice(1)) for (const wk of g.weeks) delete wk.summary;
     });
     const rows = goalRows(w, quarterWeeks(w.period.start));
     expect(rows.map((r) => [r.state, r.line])).toEqual([
-      ["moved", w.goals![0].win],
+      ["moved", w.goals![0].weeks[w.goals![0].weeks.length - 1].summary],
       ["moved", w.recap!.moved[1].detail],
       ["moved", `${w.goals![2].weeks[4].actions[0].title}, and 2 more`],
       ["quiet", "Nothing for three weeks"],
@@ -133,30 +132,45 @@ describe("journal", () => {
   it("takes everything personal off the page when hidden", async () => {
     const w = week((x) => (x.personal!.insight = { title: "You slept better", detail: "On run days." }));
     await show(w);
-    expect(text()).toContain("You slept better");
-    expect(text()).not.toContain(w.recap!.insight!.title);
+    expect([...host.querySelectorAll(".recap-patterns li")].map((li) => li.textContent)[0]).toContain("You slept better");
+    expect(text()).toContain(w.recap!.patterns![0].title);
     await show(w, true);
     expect(text()).not.toContain((w.personal!.shifts as { text: string }[])[0].text);
     expect(text()).not.toContain("You slept better");
-    expect(text()).toContain(w.recap!.insight!.title);
+    expect(text()).toContain(w.recap!.patterns![0].title);
+  });
+});
+
+describe("a goal over the weeks", () => {
+  it("opens the earlier weeks' summaries, newest first", async () => {
+    const w = week((x) => {
+      const { weeks } = x.goals![0];
+      weeks[weeks.length - 2].summary = "Three tenants moved.";
+      weeks[weeks.length - 3].summary = "The index was rebuilt.";
+    });
+    await show(w);
+    const goal = `[data-goal="${w.goals![0].id}"]`;
+    expect(text()).not.toContain("Three tenants moved.");
+    await press("Earlier weeks", goal);
+    const earlier = [...host.querySelectorAll(`${goal} .recap-goal-earlier li`)].map((li) => li.textContent);
+    expect(earlier).toEqual(["Week of Feb 8Three tenants moved.", "Week of Feb 1The index was rebuilt."]);
   });
 });
 
 describe("protected time", () => {
   const before = { week: "2027-W06", morning: 60, evening: 180, sunday: 345 };
   const now = { week: "2027-W07", morning: 15, evening: 0, sunday: 60 };
+  const row = () => host.querySelector<HTMLElement>('[data-coach="protected-time"]');
   const showWeeks = (weeks: (typeof now)[]) => show(week((x) => (x.protectedTime = { title: "AI in family time", note: "All week: 40 prompts", weeks })));
   const change = () => host.querySelector(".recap-protected-change")?.textContent;
 
-  it("shows this week's minutes, the change, the trend and the note", async () => {
+  it("shows this week's minutes, the change and the note, and the trend when opened", async () => {
     await showWeeks([before, now]);
-    const section = host.querySelector(".recap-protected-time")!;
-    expect(section.textContent).toContain("AI in family time");
-    expect(section.textContent).toContain("1 h 15 min");
-    expect(section.textContent).toContain("Mornings 15 min · Evenings 0 min · Sunday 1 h");
-    expect(section.textContent).toContain("All week: 40 prompts");
-    expect(section.querySelectorAll(".recap-protected-bar")).toHaveLength(2);
+    for (const part of ["AI in family time", "1 h 15 min", "All week: 40 prompts"]) expect(row()!.textContent).toContain(part);
     expect(change()).toBe("8 h 30 min less than last week");
+    await act(async () => row()!.querySelector("button")!.click());
+    expect(row()!.textContent).toContain("Mornings 15 min · Evenings 0 min · Sunday 1 h");
+    expect(host.querySelectorAll(".recap-protected-bar")).toHaveLength(2);
     await showWeeks([now, before]);
     expect(change()).toBe("8 h 30 min more than last week");
     await showWeeks([now, { ...now, week: "2027-W08" }]);
@@ -166,43 +180,56 @@ describe("protected time", () => {
   });
   it("keeps the trend to 12 weeks", async () => {
     await showWeeks(Array.from({ length: 14 }, (_, i) => ({ ...now, week: `2027-W${String(i + 1).padStart(2, "0")}` })));
+    await act(async () => row()!.querySelector("button")!.click());
     const bars = host.querySelectorAll(".recap-protected-bar");
     expect(bars).toHaveLength(12);
     expect(bars[11].getAttribute("aria-label")).toBe("2027-W14: 1 h 15 min");
   });
   it("is left out when the week has none", async () => {
     await show(week((x) => delete x.protectedTime));
-    expect(host.querySelector(".recap-protected-time")).toBeNull();
+    expect(row()).toBeNull();
   });
 });
 
 describe("coaches", () => {
-  it("shows each coach's score, tip, best moment and miss", async () => {
-    await show();
-    expect(host.querySelector(".recap-coaches h2")!.textContent).toBe("What your AI coaches saw");
-    expect(host.querySelectorAll(".recap-coach-card")).toHaveLength(week().coaches!.length);
-    const [coach] = week().coaches!;
-    const card = host.querySelector(`[data-coach="${coach.slug}"]`)!;
-    for (const part of [coach.label, `${coach.hits}/${coach.chances}`, coach.tip!, coach.best!, coach.miss!]) {
-      expect(card.textContent).toContain(part);
+  const card = (slug: string) => host.querySelector<HTMLElement>(`[data-coach="${slug}"]`)!;
+  const open = (slug: string) => act(async () => card(slug).querySelector("button")!.click());
+  const base = () => week().coaches![0];
+
+  it("leads with the level out of 10, the hits and the tip, and opens for the rest", async () => {
+    const coach = { ...base(), level: { score: 7.5, name: "Multi-agent", week: 7 } };
+    await show(week((x) => (x.coaches = [coach])));
+    for (const part of ["7.5/10", "Level 7 · Multi-agent", `scored 7 this week · ${coach.hits}/${coach.chances} hits this week`, coach.tip!]) {
+      expect(card(coach.slug).textContent).toContain(part);
     }
-    expect(card.querySelector('[aria-label="Trending up"]')).not.toBeNull();
+    expect(card(coach.slug).textContent).not.toContain(coach.miss!);
+    await open(coach.slug);
+    expect(card(coach.slug).textContent).toContain(coach.best!);
+    expect(card(coach.slug).textContent).toContain(coach.miss!);
+    expect(card(coach.slug).querySelectorAll(".recap-coach-measure")).toHaveLength(2);
   });
-  it("lists the moments when asked", async () => {
-    const [coach] = week().coaches!;
-    await show();
-    const moments = () => host.querySelectorAll(`[data-coach="${coach.slug}"] .recap-coach-moment`);
-    expect(moments()).toHaveLength(0);
-    await press("See 4 moments", `[data-coach="${coach.slug}"]`);
-    expect(moments()).toHaveLength(4);
+  it("leads with the first measure when there is no level, even in a week off", async () => {
+    const history = [1, 1, 2, 3, 4, 3, 2, 5].map((hits, i) => ({ week: `2026-W${42 + i}`, measures: [{ label: "Asked first", hits, chances: 10 }] }));
+    await show(week((x) => (x.coaches = [{ ...base(), level: null, history, hits: 0, chances: 0, moments: [] }])));
+    expect(card(base().slug).textContent).toContain("35%");
+    expect(card(base().slug).textContent).toContain("Asked first over 4 scored weeks · 18% in the 4 before · nothing to score this week");
+    expect(card(base().slug).textContent).not.toContain("0/0");
   });
-  it("leaves out the score when there was nothing to score", async () => {
-    const [coach] = week().coaches!;
-    await show(week((x) => (x.coaches = [{ ...coach, hits: 0, chances: 0, moments: [] }])));
-    const card = host.querySelector(".recap-coach-card")!;
-    expect(card.textContent).not.toContain("0/0");
-    expect(card.textContent).toContain(coach.best!);
-    expect(card.querySelector("button")).toBeNull();
+  it("shows one event once, with every measure it was scored on", async () => {
+    const m = { date: "2027-02-15", hit: true, whatHappened: "Asked for a second check." };
+    await show(week((x) => (x.coaches = [{ ...base(), moments: [{ ...m, measure: "Clear brief" }, { ...m, measure: "Checked result", hit: false }] }])));
+    await open(base().slug);
+    const moments = card(base().slug).querySelectorAll(".recap-coach-moment");
+    expect(moments).toHaveLength(1);
+    expect(moments[0].textContent).toContain("Clear briefChecked result");
+    expect(moments[0].querySelectorAll('[aria-label="Miss"]')).toHaveLength(1);
+  });
+  it("calls a change only with 25 chances on both sides and a 25 point gap", () => {
+    const run = (hits: number[], chances: number) => hits.map((h, i) => ({ week: `2026-W${40 + i}`, measures: [{ label: "x", hits: h, chances }] }));
+    expect(measureStats(run([1, 1, 1, 1, 5, 5, 5, 5], 10), "x")!.change).toBe("up");
+    expect(measureStats(run([3, 3, 3, 3, 4, 4, 4, 4], 10), "x")!.change).toBe("none");
+    expect(measureStats(run([1, 1, 1, 1, 5, 5, 5, 5], 5), "x")!.change).toBeNull();
+    expect(measureStats(run([1, 1], 5), "x")!.before).toBeNull();
   });
 });
 
@@ -300,7 +327,8 @@ it("copes with a week that has no recap, goals, coaches or journal", async () =>
     x.recap = null;
     x.goals = x.effortByWeek = x.coaches = undefined;
     x.personal = null;
+    delete x.protectedTime;
   }));
   expect(text()).toContain("No recap written for this week yet");
-  expect(host.querySelectorAll(".recap-goals, .recap-journal, .recap-insight, .recap-coaches")).toHaveLength(0);
+  expect(host.querySelectorAll(".recap-goals, .recap-journal, .recap-patterns, .recap-coaches")).toHaveLength(0);
 });

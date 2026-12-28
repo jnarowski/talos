@@ -105,6 +105,10 @@
   "recap": {
     "headline": "Seven of ten large tenants are on the new search index",
     "lede": "Search is much faster since Wednesday. Ranking v2 is still waiting on the events column, and that took most of Thursday with it.",
+    "patterns": [
+      { "title": "You did your best work before opening Slack", "detail": "You held off on four mornings and finished 13 of your 14 tasks on those days. On Thursday you opened it at 9:10 and finished one." },
+      { "title": "The events column has held up Ranking v2 for three weeks", "detail": "Naming one owner on Friday was the first thing that moved it." }
+    ],
     "days": [
       {
         "date": "2027-02-15",
@@ -172,10 +176,6 @@
       }
     ],
     "practice": "Write for ten minutes before opening Slack, even when there's an alert.",
-    "insight": {
-      "title": "You did your best work before opening Slack",
-      "detail": "You held off on four mornings and finished 13 of your 14 tasks on those days. On Thursday you opened it at 9:10 and finished one."
-    },
     "suggestion": { "title": "Read for 30 minutes", "goalId": "read-more-books", "minutes": 30 },
     "letGo": "Left optional telemetry cleanup for next sprint."
   },
@@ -185,7 +185,6 @@
       "title": "Make search fast",
       "milestones": { "done": 2, "total": 3 },
       "health": "onTrack",
-      "win": "Four more large tenants moved. 410 ms is now 240.",
       "weeks": [
         {
           "week": "2027-01-04",
@@ -293,6 +292,7 @@
           "week": "2027-02-15",
           "total": 5,
           "bySource": { "todoist": 1, "obsidian": 1, "linear": 2, "meeting": 1 },
+          "summary": "Four large tenants moved to the new index, which makes seven of ten, and p95 latency fell from 410 ms to 240 ms. Ranking v2 still waits on the events column.",
           "actions": [
             {
               "date": "2027-02-16",
@@ -333,7 +333,6 @@
       "title": "Lead a project end to end",
       "milestones": { "done": 1, "total": 2 },
       "health": "atRisk",
-      "win": "Seventh Friday update in a row, and the column has an owner.",
       "weeks": [
         {
           "week": "2027-01-11",
@@ -391,6 +390,7 @@
           "week": "2027-02-15",
           "total": 3,
           "bySource": { "todoist": 1, "obsidian": 1, "linear": 0, "meeting": 1 },
+          "summary": "The weekly update went out on Friday with an owner and a new date for the events column.",
           "actions": [
             {
               "date": "2027-02-18",
@@ -419,7 +419,6 @@
       "title": "Get stronger",
       "milestones": { "done": 2, "total": 4 },
       "health": "moving",
-      "win": "Two runs, and a half-marathon plan picked.",
       "weeks": [
         {
           "week": "2027-01-04",
@@ -457,6 +456,7 @@
           "week": "2027-02-15",
           "total": 3,
           "bySource": { "todoist": 2, "obsidian": 1, "linear": 0, "meeting": 0 },
+          "summary": "You booked the fall half marathon.",
           "actions": [
             {
               "date": "2027-02-16",
@@ -502,6 +502,16 @@
       "chances": 5,
       "rubricVersion": "1.2",
       "trend": "up",
+      "level": { "score": 7.5, "name": "Shielded", "week": 8 },
+      "history": [
+        { "week": "2027-W01", "level": 6, "measures": [{ "label": "Morning block before Slack", "hits": 2, "chances": 5 }] },
+        { "week": "2027-W02", "level": 6, "measures": [{ "label": "Morning block before Slack", "hits": 3, "chances": 5 }] },
+        { "week": "2027-W03", "level": 6.5, "measures": [{ "label": "Morning block before Slack", "hits": 2, "chances": 5 }] },
+        { "week": "2027-W04", "level": 6.5, "measures": [{ "label": "Morning block before Slack", "hits": 3, "chances": 5 }] },
+        { "week": "2027-W05", "level": 7, "measures": [{ "label": "Morning block before Slack", "hits": 4, "chances": 5 }] },
+        { "week": "2027-W06", "level": 7, "measures": [{ "label": "Morning block before Slack", "hits": 5, "chances": 5 }] },
+        { "week": "2027-W07", "level": 7.5, "measures": [{ "label": "Morning block before Slack", "hits": 4, "chances": 5 }] }
+      ],
       "best": "Held uninterrupted 90-minute maker blocks Monday through Wednesday before opening chat.",
       "miss": "Opened Slack at 9:10 AM on Thursday after seeing the schema alert.",
       "tip": "Next time an alert lands early, write for ten minutes first.",

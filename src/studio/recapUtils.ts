@@ -1,5 +1,5 @@
 import type { Task } from "../widgets/todoist";
-import type { WeekData, WeekEffortAction, WeekGoalEffort, WeekPersonalNoteItem, WeekProtectedWeek } from "../widgets/week";
+import type { WeekCoachWeek, WeekData, WeekEffortAction, WeekGoalEffort, WeekPersonalNoteItem, WeekProtectedWeek } from "../widgets/week";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -20,6 +20,8 @@ export const inWords = (n: number) => WORDS[n] ?? String(n);
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 // --- The quarter ---
+
+export const dayOf = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 /** The Mondays of the quarter `monday` is in. A week belongs to the quarter its Friday is in. */
 export function quarterWeeks(monday: string): string[] {
@@ -44,6 +46,8 @@ export type GoalRow = {
   /** What this week did for it, or how long nothing has. */
   line: string;
   state: "moved" | "quiet" | "paused";
+  /** What earlier weeks did for it, newest first. */
+  earlier: { week: string; summary: string }[];
 };
 
 function goalRow(goal: WeekGoalEffort, week: WeekData, weeks: string[]): GoalRow {
@@ -52,13 +56,16 @@ function goalRow(goal: WeekGoalEffort, week: WeekData, weeks: string[]): GoalRow
   const counts = weeks.map((w) => (w > start ? null : (byWeek.get(w)?.total ?? 0)));
   const now = byWeek.get(start);
   const actions = now?.actions ?? [];
-  const row = { id: goal.id, title: goal.title, counts, actions };
+  const earlier = goal.weeks
+    .flatMap((w) => (w.week < start && w.summary?.trim() ? [{ week: w.week, summary: w.summary.trim() }] : []))
+    .sort((a, b) => b.week.localeCompare(a.week));
+  const row = { id: goal.id, title: goal.title, counts, actions, earlier };
   const total = now?.total ?? 0;
   if (total) {
     const moved = week.recap?.moved.find((m) => m.goalId === goal.id);
     const more = total - 1;
     const first = actions[0] && `${actions[0].title}${more ? `, and ${more} more` : ""}`;
-    return { ...row, line: goal.win?.trim() || moved?.detail || moved?.title || first || `${total} done`, state: "moved" };
+    return { ...row, line: now?.summary?.trim() || moved?.detail || moved?.title || first || `${total} done`, state: "moved" };
   }
   if (goal.health === "paused") return { ...row, line: "Paused", state: "paused" };
   const past = counts.filter((c) => c !== null);
@@ -108,3 +115,43 @@ export function formatMinutes(minutes: number): string {
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
+
+// --- Coaches ---
+
+const COMPARE_WEEKS = 4;
+const MIN_CHANCES = 25;
+const CLEAR_CHANGE = 0.25;
+
+export type MeasureStats = {
+  weeks: number;
+  rate: number;
+  /** The rate over the weeks before those, or null when there aren't enough. */
+  before: number | null;
+  /** Null when either side has too few chances to compare. */
+  change: "up" | "down" | "none" | null;
+};
+
+/**
+ * One measure over its last four scored weeks against the four before. Single weeks are mostly
+ * chance, so a change needs 25 chances on both sides and a 25 point gap.
+ */
+export function measureStats(history: WeekCoachWeek[], label: string): MeasureStats | null {
+  const scored = history.flatMap((h) => h.measures.filter((m) => m.label === label && m.chances > 0));
+  if (scored.length === 0) return null;
+  const add = (weeks: typeof scored) => ({
+    hits: weeks.reduce((sum, m) => sum + m.hits, 0),
+    chances: weeks.reduce((sum, m) => sum + m.chances, 0),
+  });
+  const recentWeeks = scored.slice(-COMPARE_WEEKS);
+  const recent = add(recentWeeks);
+  const rate = recent.hits / recent.chances;
+  if (scored.length < COMPARE_WEEKS * 2) return { weeks: recentWeeks.length, rate, before: null, change: null };
+  const earlier = add(scored.slice(-COMPARE_WEEKS * 2, -COMPARE_WEEKS));
+  const before = earlier.hits / earlier.chances;
+  const enough = recent.chances >= MIN_CHANCES && earlier.chances >= MIN_CHANCES;
+  const gap = rate - before;
+  const change = !enough ? null : gap >= CLEAR_CHANGE ? "up" : gap <= -CLEAR_CHANGE ? "down" : "none";
+  return { weeks: recentWeeks.length, rate, before, change };
+}
+
+export const formatPercent = (rate: number): string => `${Math.round(rate * 100)}%`;

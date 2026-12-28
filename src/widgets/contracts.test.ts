@@ -122,19 +122,17 @@ describe("data contracts", () => {
   it("week.schema.json and parseWeek agree on what Recap adds", () => {
     const validate = ajv.compile(weekSchema);
     const [goal] = weekFixture.goals;
-    const withRecap = (recap: object, win: unknown = "Shipped it") => ({
+    const withRecap = (recap: object) => ({
       ...weekFixture,
       recap: { ...weekFixture.recap, ...recap },
-      goals: [{ ...goal, win }],
       personal: { insight: { title: "Runs help", detail: "On 9 of 12 run days." } },
     });
     const suggestion = { title: "Read", goalId: goal.id, minutes: 30 };
     const cases: [object, boolean][] = [
-      [withRecap({ insight: { title: "Mornings", detail: "4 of 5." }, suggestion }), true],
-      [withRecap({ insight: null, suggestion: null }, null), true],
-      [withRecap({ insight: { title: "Mornings" } }), false],
+      [withRecap({ patterns: [{ title: "Mornings", detail: "4 of 5." }], suggestion }), true],
+      [withRecap({ suggestion: null }), true],
+      [withRecap({ patterns: [{ detail: "4 of 5." }] }), false],
       [withRecap({ suggestion: { ...suggestion, minutes: 0 } }), false],
-      [withRecap({}, 3), false],
     ];
     for (const [data, ok] of cases) {
       expect(validate(data), JSON.stringify(data)).toBe(ok);
@@ -279,6 +277,9 @@ describe("data contracts", () => {
       ["invalid plan.status", { ...weekFixture, plan: { ...weekFixture.plan, status: "shipped" } }],
       ["invalid coach trend", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], trend: "sideways" }] }],
       ["coach hits > chances", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], hits: 6, chances: 5 }] }],
+      ["coach level over 10", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], level: { score: 11 } }] }],
+      ["coach history with an impossible score", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], history: [{ week: "2026-W47", measures: [{ label: "x", hits: 3, chances: 2 }] }] }] }],
+      ["numeric goal summary", { ...weekFixture, goals: [{ ...weekFixture.goals[0], weeks: [{ ...weekFixture.goals[0].weeks[0], summary: 3 }] }] }],
       ["workHours start >= end", { ...weekFixture, workHours: { start: 16, end: 9 } }],
       ["impossible calendar date 2026-02-30 in period.start", { ...weekFixture, period: { ...weekFixture.period, start: "2026-02-30" } }],
       [
