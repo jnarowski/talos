@@ -14,7 +14,16 @@ import {
   sameName,
   shownLabels,
 } from "./weekPlan";
+import { TODOIST_COLORS } from "../widgets/todoist";
 import { addDaysIso } from "./recapUtils";
+
+const COLOR_ORDER = Object.values(TODOIST_COLORS).filter((c) => c !== TODOIST_COLORS.charcoal && c !== TODOIST_COLORS.grey);
+
+/** Labels of one color together, in the order of Todoist's palette, then A to Z. Grey ones come last. */
+export function byColor(labels: string[], colors: Record<string, string>): string[] {
+  const rank = (l: string) => COLOR_ORDER.indexOf(colors[l]) + 1 || COLOR_ORDER.length + 1;
+  return [...labels].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
 
 /**
  * Tidy up: decide what's worth keeping and where it goes. Claude's ideas only fill in what a task is

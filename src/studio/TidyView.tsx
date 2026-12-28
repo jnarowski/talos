@@ -12,7 +12,7 @@ import { TaskCheck, shownLabels } from "./TaskItem";
 import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { mergePair, mergeTasks } from "./merge";
 import { addDaysIso } from "./recapUtils";
-import { type TidyGroup, accept, filledIn, inboxId, isSorted, markTidied, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
+import { type TidyGroup, accept, byColor, filledIn, inboxId, isSorted, markTidied, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
 import {
   type Outcome,
   type PlanContext,
@@ -540,7 +540,7 @@ function Row({ selected, onSelect, ...props }: TaskProps & { selected: boolean; 
 function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...props }: TaskProps & Pick<Props, "colors"> & { subtasks: Task[]; editing: boolean; onCancel: () => void; onTitle: (title: string) => void; onNote: (text: string) => Promise<unknown> }) {
   const { task: t, labels, draft, ctx, onChange, onEdit } = props;
   const p = taskParts(props);
-  const all = [...labels, ...p.mine.filter((l) => !labels.includes(l))];
+  const all = byColor([...labels, ...p.mine.filter((l) => !labels.includes(l))], colors);
   return (
     <div className="tidy-detail">
       <div className="mb-6 flex min-h-8 flex-wrap items-center justify-between gap-2">
