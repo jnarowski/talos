@@ -21,17 +21,10 @@ type LoadState =
   | { kind: "error"; message: string }
   | { kind: "ready"; week: WeekData };
 
-function readInitialTab(): "recap" | "plan" {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("tab") === "plan" ? "plan" : "recap";
-  } catch {
-    return "recap";
-  }
-}
-
-/** "Tidy Up Todoist" in the menu bar opens the window with this. */
-const opensTidy = () => new URLSearchParams(window.location.search).get("view") === "tidy";
+/** What the menu bar item you picked asks for: `tidy` is Plan's Tidy up list. */
+type View = "recap" | "plan" | "tidy";
+const viewAsked = () => new URLSearchParams(window.location.search).get("view") as View | null;
+const tabFor = (view: View | null) => (view === "plan" || view === "tidy" ? "plan" : "recap");
 
 export type WeeklyStudioAppProps = {
   initialTab?: "recap" | "plan";
@@ -41,17 +34,17 @@ export default function WeeklyStudioApp({
   initialTab,
 }: WeeklyStudioAppProps = {}) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? (opensTidy() ? "plan" : readInitialTab()));
+  const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? tabFor(viewAsked()));
   // Once opened, Plan stays mounted so Claude's reply and your changes survive a look at Recap.
   const [planOpened, setPlanOpened] = useState(tab === "plan");
-  const [tidyRequests, setTidyRequests] = useState(() => (opensTidy() ? 1 : 0));
-  // The same menu item, when the window is already open.
+  const [tidyRequests, setTidyRequests] = useState(() => (viewAsked() === "tidy" ? 1 : 0));
+  // The same menu items, when the window is already open.
   useEffect(
     () =>
-      subscribe("weekly-studio-tidy", () => {
-        setTab("plan");
-        setPlanOpened(true);
-        setTidyRequests((n) => n + 1);
+      subscribe<View>("weekly-studio-view", (view) => {
+        setTab(tabFor(view));
+        if (tabFor(view) === "plan") setPlanOpened(true);
+        if (view === "tidy") setTidyRequests((n) => n + 1);
       }),
     [],
   );

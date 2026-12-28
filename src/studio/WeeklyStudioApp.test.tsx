@@ -100,11 +100,35 @@ describe("WeeklyStudioApp", () => {
     }
   });
 
+  it("goes to Recap or Plan from the menu bar, whether or not the window is open", async () => {
+    const shown = (el: HTMLElement) => el.querySelector('[role="tab"][data-state="active"]')!.textContent;
+    const { el, unmount } = await renderStudio();
+    try {
+      for (const [view, label] of [["plan", "Plan"], ["recap", "Recap"]]) {
+        await act(async () => listeners["weekly-studio-view"]({ payload: view }));
+        expect(shown(el)).toBe(label);
+      }
+    } finally {
+      unmount();
+    }
+    for (const [view, label] of [["plan", "Plan"], ["recap", "Recap"]]) {
+      window.history.replaceState(null, "", `?view=${view}`);
+      const opened = await renderStudio();
+      try {
+        expect(shown(opened.el)).toBe(label);
+        expect(opened.el.querySelector(".tidy-view")).toBeNull();
+      } finally {
+        opened.unmount();
+        window.history.replaceState(null, "", "?");
+      }
+    }
+  });
+
   it("goes to Tidy up from the menu bar, whether or not the window is open", async () => {
     const { el, unmount } = await renderStudio();
     try {
       for (let i = 0; i < 2; i++) {
-        await act(async () => listeners["weekly-studio-tidy"]({ payload: null }));
+        await act(async () => listeners["weekly-studio-view"]({ payload: "tidy" }));
         await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
         expect(el.querySelector(".tidy-view")).not.toBeNull();
         await act(async () => el.querySelector<HTMLElement>(".tidy-skip")!.click());
