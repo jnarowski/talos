@@ -76,9 +76,9 @@ export function DayStrip({ items, view, dragging, onOpen, onDrop }: { items: Str
   );
 }
 
-type CardProps = { task: PlanTask; selected: string | null; look: TaskLook; actions: TaskActions; hideDue?: boolean; clash?: string | null; onDropHere?: (id: string) => void };
+type CardProps = { task: PlanTask; look: TaskLook; actions: TaskActions; hideDue?: boolean; clash?: string | null; onDropHere?: (id: string) => void };
 
-function Card({ task: t, selected, look, actions, hideDue, clash, onDropHere }: CardProps) {
+function Card({ task: t, look, actions, hideDue, clash, onDropHere }: CardProps) {
   const drop = useDrop((id) => id !== t.id && onDropHere?.(id), Boolean(onDropHere));
   return (
     <div
@@ -93,7 +93,6 @@ function Card({ task: t, selected, look, actions, hideDue, clash, onDropHere }: 
       {...drop.props}
       className={cn(
         "group/card my-1 flex cursor-grab items-start gap-2.5 rounded-lg bg-[#3a3020] px-3 py-2 text-[#f8edd6]",
-        selected === t.id && "outline-1 outline-solid outline-[#c9a45c]",
         drop.over && "shadow-[0_-2px_0_#c9a45c]",
       )}
     >
@@ -138,13 +137,13 @@ const TimeRow = ({ at, children }: { at: string; children: ReactNode }) => (
   </div>
 );
 
-type Shared = { selected: string | null; look: TaskLook; actions: TaskActions; dragging: boolean };
+type Shared = { look: TaskLook; actions: TaskActions; dragging: boolean };
 
-export function DayView({ plan, calendar, past, onDrop, selected, look, actions, dragging }: Shared & { plan: DayPlan; calendar: "ready" | "loading" | "failed"; past: boolean; onDrop: (id: string, at?: number) => void }) {
+export function DayView({ plan, calendar, past, onDrop, look, actions, dragging }: Shared & { plan: DayPlan; calendar: "ready" | "loading" | "failed"; past: boolean; onDrop: (id: string, at?: number) => void }) {
   const drop = useDrop((id) => onDrop(id), !past);
   const meetings = calendar !== "ready" ? (calendar === "failed" ? "Meetings didn’t load." : "Loading meetings…") : plan.meetings ? `${plan.meetings} meeting${plan.meetings === 1 ? "" : "s"}, ${duration(plan.meetingMinutes)}.` : "No meetings.";
   const tasks = plan.taskMinutes ? `Tasks, ${duration(plan.taskMinutes)}.` : "No tasks yet.";
-  const card = { selected, look, actions };
+  const card = { look, actions };
   return (
     <div {...drop.props} data-day={plan.day}>
       <p className="m-0 mb-5 text-[#a09e97]">
@@ -200,7 +199,7 @@ export function DayView({ plan, calendar, past, onDrop, selected, look, actions,
 }
 
 /** Next week: tasks without a place in a day. */
-export function LooseView({ title, hint, tasks, onDrop, selected, look, actions, dragging }: Shared & { title: string; hint: string; tasks: PlanTask[]; onDrop: (id: string) => void }) {
+export function LooseView({ title, hint, tasks, onDrop, look, actions, dragging }: Shared & { title: string; hint: string; tasks: PlanTask[]; onDrop: (id: string) => void }) {
   const drop = useDrop(onDrop);
   return (
     <div {...drop.props} className="rounded-lg">
@@ -209,7 +208,7 @@ export function LooseView({ title, hint, tasks, onDrop, selected, look, actions,
         {hint}
       </p>
       {tasks.map((t) => (
-        <Card key={t.id} task={t} selected={selected} look={look} actions={actions} />
+        <Card key={t.id} task={t} look={look} actions={actions} />
       ))}
       {(tasks.length === 0 || dragging) && (
         <div

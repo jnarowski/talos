@@ -18,6 +18,8 @@ export type TaskActions = {
 type Props = TaskLook & {
   groups: TaskGroup[];
   empty: string;
+  /** The task open on the right. */
+  selected: string | null;
   isPlanned: (t: PlanTask) => boolean;
   /** Where + puts a task, e.g. "Mon". */
   addTo: string;
@@ -40,7 +42,7 @@ export function TaskList({ groups, empty, ...row }: Props) {
   );
 }
 
-function Row({ task: t, heading, isPlanned, addTo, actions, ...look }: Omit<Props, "groups" | "empty"> & { task: PlanTask; heading: string | null }) {
+function Row({ task: t, heading, selected, isPlanned, addTo, actions, ...look }: Omit<Props, "groups" | "empty"> & { task: PlanTask; heading: string | null }) {
   // Its day went by without it getting done, so it needs a new one.
   const missed = t.place.day !== null && t.place.day < look.today;
   const planned = isPlanned(t) && !missed;
@@ -50,6 +52,7 @@ function Row({ task: t, heading, isPlanned, addTo, actions, ...look }: Omit<Prop
     <div
       data-task={t.id}
       data-planned={planned}
+      data-selected={selected === t.id}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData("text/plain", t.id);
@@ -57,7 +60,7 @@ function Row({ task: t, heading, isPlanned, addTo, actions, ...look }: Omit<Prop
         actions.drag(t.id);
       }}
       onDragEnd={() => actions.drag(null)}
-      className="group/row -mx-2 flex cursor-grab items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-white/[0.04]"
+      className={cn("group/row -mx-2 flex cursor-grab items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-white/[0.04]", selected === t.id && "bg-white/[0.06]!")}
     >
       <TaskCheck task={t} onComplete={actions.complete} />
       <TaskBody task={t} heading={heading} planned={here} place={here ? placeLabel(t, planned) : null} onOpen={() => actions.open(t.id)} {...look} />

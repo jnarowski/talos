@@ -124,10 +124,10 @@ export function TaskDetail({ task: t, goal, colors, subtasks, places, current, c
   const known = facts.filter(([, value]) => value);
 
   return (
-    <div className="plan-detail max-w-2xl">
+    <div className="plan-detail mt-6">
       <div className="mb-6 flex h-8 items-center justify-between">
         <button type="button" className={cn(plainButton, "flex items-center gap-1.5 text-[#a09e97] hover:text-[#f4f2ec]")} onClick={onBack}>
-          <ArrowLeft className="size-3.5" /> Back to tasks
+          <ArrowLeft className="size-3.5" /> Back to calendar
         </button>
         {t.task && (
           <Button size="sm" variant="secondary" className={barButton} onClick={() => openLink(taskUrl(t.id))}>

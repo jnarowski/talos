@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, Search, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AssistantChat } from "../ai/AssistantChat";
@@ -490,6 +490,13 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     return () => window.removeEventListener("keydown", onKey, true);
   }, [active, detail, chatOpen]);
 
+  // A task opens at its top, and the week comes back where you left it.
+  const rightPane = useRef<HTMLElement>(null);
+  const weekScroll = useRef(0);
+  useLayoutEffect(() => {
+    if (rightPane.current) rightPane.current.scrollTop = detail ? 0 : weekScroll.current;
+  }, [detail]);
+
   // --- What's on screen ---
 
   const goalTitle = (id: string) => data.goals.find((g) => g.id === id)?.title;
@@ -798,6 +805,36 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
             if (t && viewOf(t)) remove(t.id);
           }}
         >
+          <div className="relative mb-6">
+            <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[#807e77]" />
+            <input
+              type="search"
+              aria-label="Search tasks"
+              placeholder="Search all tasks"
+              className={cn(textField, "w-full pl-8")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          {source.startsWith("project:") && !query && groups.length > 0 && (
+            <button type="button" className={cn(linkButton, "tidy-project mb-3")} onClick={() => showSource("tidy", source.slice(8))}>
+              Tidy up this project
+            </button>
+          )}
+          <TaskList
+            groups={groups}
+            empty={query ? "No open task matches." : source === "recommended" ? "Nothing is due this week. Pick from a project, or ask Claude." : "Nothing here."}
+            {...look}
+            selected={detail}
+            isPlanned={planned}
+            addTo={addName}
+            actions={actions}
+          />
+        </section>
+
+        <section ref={rightPane} data-pane aria-label={selected ? "Task details" : "Week"} onScroll={(e) => !selected && (weekScroll.current = e.currentTarget.scrollTop)} className="min-h-0 overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-4 pb-10">
+          <div className="@container">
+          <DayStrip items={strip} view={view} dragging={dragging !== null} onOpen={(v) => { setView(v); setDetail(null); }} onDrop={move} />
           {selected ? (
             <TaskDetail
               key={selected.id}
@@ -823,46 +860,15 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
               onNote={(text) => saveNote(selected.id, text)}
             />
           ) : (
-            <>
-              <div className="relative mb-6">
-                <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[#807e77]" />
-                <input
-                  type="search"
-                  aria-label="Search tasks"
-                  placeholder="Search all tasks"
-                  className={cn(textField, "w-full pl-8")}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
-              {source.startsWith("project:") && !query && groups.length > 0 && (
-                <button type="button" className={cn(linkButton, "tidy-project mb-3")} onClick={() => showSource("tidy", source.slice(8))}>
-                  Tidy up this project
-                </button>
+            <div className="mt-6">
+              {dayPlan ? (
+                <DayView plan={dayPlan} calendar={events ? "ready" : calendarError ? "failed" : "loading"} past={view < today} look={look} actions={actions} dragging={dragging !== null} onDrop={(id, at) => move(id, view, at)} />
+              ) : (
+                <LooseView title={weekLabel(nextMonday)} hint="Give these a day when you plan that week." tasks={nextWeek} look={look} actions={actions} dragging={dragging !== null} onDrop={(id) => move(id, "next")} />
               )}
-              <TaskList
-                groups={groups}
-                empty={query ? "No open task matches." : source === "recommended" ? "Nothing is due this week. Pick from a project, or ask Claude." : "Nothing here."}
-                {...look}
-                isPlanned={planned}
-                addTo={addName}
-                actions={actions}
-              />
-            </>
+              <NewTaskField where={addName} className={dayPlan && "ml-[52px]"} onAdd={addTask} />
+            </div>
           )}
-        </section>
-
-        <section data-pane aria-label="Week" className="min-h-0 overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-4 pb-10">
-          <div className="@container">
-          <DayStrip items={strip} view={view} dragging={dragging !== null} onOpen={setView} onDrop={move} />
-          <div className="mt-6">
-            {dayPlan ? (
-              <DayView plan={dayPlan} calendar={events ? "ready" : calendarError ? "failed" : "loading"} past={view < today} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id, at) => move(id, view, at)} />
-            ) : (
-              <LooseView title={weekLabel(nextMonday)} hint="Give these a day when you plan that week." tasks={nextWeek} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id) => move(id, "next")} />
-            )}
-            <NewTaskField where={addName} className={dayPlan && "ml-[52px]"} onAdd={addTask} />
-          </div>
           </div>
         </section>
           </>
