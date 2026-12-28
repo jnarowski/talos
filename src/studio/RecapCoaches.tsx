@@ -1,5 +1,6 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Minus } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, Info } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { WeekCoach, WeekCoachWeek, WeekProtectedTime } from "../widgets/week";
 import { plainButton } from "./planUi";
@@ -180,8 +181,20 @@ function HistoryRow({ label, about, value, detail, bars }: { label: string; abou
   return (
     <li className="recap-coach-measure flex items-end gap-5">
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] text-[#eeece6]/85">{label}</div>
-        {about && <div className="recap-coach-about mt-0.5 text-[12.5px] leading-snug text-[#eeece6]/68">{about}</div>}
+        <div className="flex items-center gap-1.5 text-[13px] text-[#eeece6]/85">
+          {label}
+          {about && (
+            <Tooltip>
+              <TooltipTrigger
+                aria-label={`What ${label} means`}
+                className={cn(plainButton, "recap-coach-about inline-flex text-[#eeece6]/40 hover:text-[#eeece6]/85 focus-visible:text-[#eeece6]/85")}
+              >
+                <Info className="size-3.5" aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent side="right">{about}</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
         {detail && <div className="mt-0.5 text-[12px] leading-snug text-[#eeece6]/55 tabular-nums">{detail}</div>}
       </div>
       <div className="flex h-9 shrink-0 items-end gap-1">
@@ -277,6 +290,12 @@ function groupMoments(moments: Moment[]) {
   return [...groups.values()].sort((a, b) => Number(missed(b)) - Number(missed(a)));
 }
 
+/** "Missed: Reused setup · Hit: Clear brief" */
+function resultText(scores: Moment[]): string {
+  const names = (hit: boolean) => [...new Set(scores.filter((s) => s.hit === hit).map((s) => s.measure))].join(", ");
+  return [names(false) && `Missed: ${names(false)}`, names(true) && `Hit: ${names(true)}`].filter(Boolean).join(" · ");
+}
+
 function CoachDetail({ coach }: { coach: WeekCoach }) {
   const [showAllMoments, setShowAllMoments] = useState(false);
   const moments = groupMoments(coach.moments ?? []);
@@ -295,28 +314,17 @@ function CoachDetail({ coach }: { coach: WeekCoach }) {
       {moments.length > 0 && (
         <div className="mt-5 border-0 border-t border-solid border-white/[0.065] pt-3.5">
           <div className={cn(eyebrow, "text-[#eeece6]/48")}>Moments ({moments.length})</div>
-          <ul className="m-0 mt-2.5 list-none space-y-2.5 p-0">
-            {visibleMoments.map((m) => (
-              <li key={`${m.date}-${m.whatHappened}`} className="recap-coach-moment text-[12.5px] leading-snug">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="text-[11px] text-[#eeece6]/48 tabular-nums">{dayOf(m.date)}</span>
-                  {m.scores.map((score, idx) => (
-                    <span key={`${score.measure}-${idx}`} className="inline-flex items-center gap-1.5 text-[#eeece6]/82">
-                      <span
-                        className={cn(
-                          "flex size-4 shrink-0 items-center justify-center rounded-full",
-                          score.hit ? "bg-[#c9a45c]/15 text-[#c9a45c]" : "bg-white/[0.06] text-[#eeece6]/45",
-                        )}
-                        role="img"
-                        aria-label={score.hit ? "Hit" : "Miss"}
-                      >
-                        {score.hit ? <Check className="size-2.5" /> : <Minus className="size-2.5" />}
-                      </span>
-                      {score.measure}
-                    </span>
-                  ))}
+          <ul className="m-0 mt-3 list-none space-y-3.5 p-0">
+            {visibleMoments.map((m, idx) => (
+              <li key={`${m.date}-${m.whatHappened}`} className="recap-coach-moment flex gap-4 text-[13px] leading-relaxed">
+                <span className="w-12 shrink-0 whitespace-nowrap text-[12px] leading-[1.75] text-[#eeece6]/48 tabular-nums">
+                  {/* A run of moments from one day says the day once. */}
+                  <span className={cn(visibleMoments[idx - 1]?.date === m.date && "sr-only")}>{dayOf(m.date)}</span>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 text-[#eeece6]/82">{m.whatHappened.replace(/`/g, "")}</p>
+                  <div className="mt-0.5 text-[12px] text-[#eeece6]/48">{resultText(m.scores)}</div>
                 </div>
-                <p className="m-0 mt-1 text-[#eeece6]/68">{m.whatHappened}</p>
               </li>
             ))}
           </ul>

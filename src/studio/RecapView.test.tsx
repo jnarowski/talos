@@ -217,9 +217,15 @@ describe("coaches", () => {
   it("explains the level and each measure once open", async () => {
     await show(week());
     await open(base().slug);
-    const about = [...card(base().slug).querySelectorAll(".recap-coach-about")].map((p) => p.textContent);
-    expect(about).toEqual([base().level!.about, base().history!.slice(-1)[0].measures[0].about]);
-    expect(about.every(Boolean)).toBe(true);
+    const icons = [...card(base().slug).querySelectorAll<HTMLElement>(".recap-coach-about")];
+    const about = [base().level!.about!, base().history!.slice(-1)[0].measures[0].about!];
+    expect(icons).toHaveLength(2);
+    for (const [i, text] of about.entries()) {
+      expect(document.body.textContent).not.toContain(text);
+      await act(async () => icons[i].focus());
+      expect(document.querySelector('[role="tooltip"]')!.textContent).toBe(text);
+      await act(async () => icons[i].blur());
+    }
   });
   it("shows the moments with a miss first", async () => {
     const m = (date: string, hit: boolean) => ({ date, measure: "Clear brief", hit, whatHappened: `On ${date}` });
@@ -241,8 +247,7 @@ describe("coaches", () => {
     await open(base().slug);
     const moments = card(base().slug).querySelectorAll(".recap-coach-moment");
     expect(moments).toHaveLength(1);
-    expect(moments[0].textContent).toContain("Clear briefChecked result");
-    expect(moments[0].querySelectorAll('[aria-label="Miss"]')).toHaveLength(1);
+    expect(moments[0].textContent).toContain("Missed: Checked result · Hit: Clear brief");
   });
   it("calls a change only with 25 chances on both sides and a 25 point gap", () => {
     const run = (hits: number[], chances: number) => hits.map((h, i) => ({ week: `2026-W${40 + i}`, measures: [{ label: "x", hits: h, chances }] }));
