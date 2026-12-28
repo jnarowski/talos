@@ -100,10 +100,11 @@ export function accept(draft: PlanDraft, data: PlanData, t: PlanTask, monday: st
   const { minutes, when, ...edit } = filledIn(t, draft, data);
   let next = Object.keys(edit).length ? setEdit(draft, t.id, edit) : draft;
   if (t.suggested) {
-    const { day, ...mine } = next.edits[t.id] ?? {};
+    const { day, description, ...mine } = next.edits[t.id] ?? {};
     const saved = data.tasks.find((x) => x.id === t.id)!;
     // Without a date, the one it was suggested for goes too.
-    const suggestion = day === null ? { ...saved, description: saved.description?.replace(/^Due: .*\n?/m, "") } : saved;
+    const described = { ...saved, description: description ?? saved.description };
+    const suggestion = day === null ? { ...described, description: described.description?.replace(/^Due: .*\n?/m, "") } : described;
     const added = addNew(next, { title: mine.title ?? t.title, goalId: t.goalId, suggestion, edit: mine });
     next = markTidied({ ...added.draft, places: { ...added.draft.places, [added.id]: { day: day ?? null, start: null } } }, added.id);
     const value = minutes ?? t.minutes;

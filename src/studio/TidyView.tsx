@@ -1,10 +1,11 @@
-import { invoke } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight, Ellipsis, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis, ExternalLink, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fromTask } from "../widgets/pendingTasks";
-import { taskUrl } from "../widgets/todoist";
+import { type Task, taskUrl } from "../widgets/todoist";
+import { Labels } from "../widgets/TaskList";
+import { Field, NotesField, TimeField, choice, openLink } from "./TaskDetail";
 import { TaskCheck, shownLabels } from "./TaskItem";
 import { Estimate, IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { mergePair, mergeTasks } from "./merge";
@@ -34,11 +35,15 @@ const ideaChip = "border-dashed! border-[#c9a45c]/50! bg-[#c9a45c]/10! text-[#e8
 const emptyChip = "border-white/10! bg-transparent! text-[#807e77]! hover:bg-white/[0.06]!";
 const PRIORITY = ["", "#8f8d86", "#6b9be8", "#e09a3e", "#e5674e"];
 
+const MENU_WIDTH = 288;
+
 /** A button with a list under it. `find` adds a search field, `keepOpen` lets you pick several, `footer` goes under the list. */
-function Menu({ label, className, options, find, keepOpen, alignRight, footer, children }: { label: string; className?: string; options: Option[]; find?: string; keepOpen?: boolean; alignRight?: boolean; footer?: (close: () => void) => ReactNode; children: ReactNode }) {
+function Menu({ label, className, options, find, keepOpen, footer, children }: { label: string; className?: string; options: Option[]; find?: string; keepOpen?: boolean; footer?: (close: () => void) => ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
+  /** How far left of the button it opens, to stay inside its pane. */
+  const [shift, setShift] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -96,13 +101,15 @@ function Menu({ label, className, options, find, keepOpen, alignRight, footer, c
         onClick={() => {
           setQuery("");
           setAt(Math.max(0, options.findIndex((o) => o.on)));
+          const pane = box.current?.closest("[data-pane]")?.getBoundingClientRect();
+          if (pane) setShift(Math.min(0, pane.right - 16 - MENU_WIDTH - box.current!.getBoundingClientRect().left));
           setOpen((o) => !o);
         }}
       >
         {children}
       </button>
       {open && (
-        <div ref={list} role="listbox" aria-label={label} tabIndex={-1} className={cn("tidy-menu absolute top-full z-20 mt-1.5 w-72 rounded-lg border border-solid border-white/10 bg-[#22211d] p-1.5 shadow-xl outline-none", alignRight ? "right-0" : "left-0")}>
+        <div ref={list} role="listbox" aria-label={label} tabIndex={-1} style={{ left: shift, width: MENU_WIDTH }} className="tidy-menu absolute top-full z-20 mt-1.5 box-border rounded-lg border border-solid border-white/10 bg-[#22211d] p-1.5 shadow-xl outline-none">
           {find && (
             <input
               autoFocus
@@ -209,17 +216,22 @@ type Props = {
   today: string;
   /** Your Todoist labels. */
   labels: string[];
+  /** Label name to its Todoist color. */
+  colors: Record<string, string>;
+  /** The task open on the right. */
+  selected: string | null;
+  onSelect: (id: string | null) => void;
   active: boolean;
   /** Change the draft. With `say`, tell what happened and offer Undo. */
   onChange: (next: PlanDraft, say?: string) => void;
   /** You answered what Claude needed to know about a task. */
   onAnswered: (id: string) => void;
   onLeave: () => void;
+  onNote: (id: string, text: string) => Promise<unknown>;
 };
 
-export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, today, labels, active, onChange, onAnswered, onLeave }: Props) {
+export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, today, labels, colors, selected, onSelect, active, onChange, onAnswered, onLeave, onNote }: Props) {
   const { data } = ctx;
-  const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const rows = groups.flatMap((g) => g.tasks.map((task) => ({ task, group: g.id })));
 
@@ -227,7 +239,7 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     // On to the next one, so you can go down the list with the keyboard.
     if (selected === t.id) {
       const i = rows.findIndex((r) => r.task.id === t.id);
-      setSelected((rows[i + 1] ?? rows[i - 1])?.task.id ?? null);
+      onSelect((rows[i + 1] ?? rows[i - 1])?.task.id ?? null);
     }
     setEditing(null);
     onChange(next, say);
@@ -266,11 +278,11 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || target?.closest("input, textarea, [contenteditable=true], [role=listbox]")) return;
     const i = rows.findIndex((r) => r.task.id === selected);
     const t = rows[i]?.task;
-    if (e.key === "ArrowDown") setSelected(rows[Math.min(i + 1, rows.length - 1)]?.task.id ?? null);
-    else if (e.key === "ArrowUp") setSelected(rows[Math.max(i - 1, 0)]?.task.id ?? null);
+    if (e.key === "ArrowDown") onSelect(rows[Math.min(i + 1, rows.length - 1)]?.task.id ?? null);
+    else if (e.key === "ArrowUp") onSelect(rows[Math.max(i - 1, 0)]?.task.id ?? null);
     else if (!t) return;
     // Enter on a button presses that button.
-    else if (e.key === "Enter" && !target?.closest("button")) act.accept(t);
+    else if (e.key === "Enter" && !target?.closest("button:not(.tidy-title[aria-pressed=true])")) act.accept(t);
     else if (e.key.toLowerCase() === "e") setEditing(t.id);
     else if (e.key === "Backspace" || e.key === "Delete") act.remove(t);
     else return;
@@ -304,86 +316,121 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     ...changed.filter((t) => t.id in draft.tidied).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.place.day === t.dueDay ? "" : t.place.day ? `, ${dateLabel(t.place.day)}` : ", no date") })),
   ];
 
+  const shared = { ctx, draft, monday, today, labels, act, onChange };
+  const repeatOf = (t: PlanTask) => repeats.get(t.id) ?? tasks.get(draft.ideas[t.id]?.duplicateId ?? "");
+  const open = rows.find((r) => r.task.id === selected);
+  const edit = (id: string) => {
+    onSelect(id);
+    setEditing(id);
+  };
+
   return (
-    <div ref={root} className="tidy-view mx-auto max-w-[1000px]">
-      {!rows.length && (
-        <div className="py-10 text-center">
-          <p className="m-0 mb-4 text-[15px] text-[#c9c6be]">Everything is tidy.</p>
-          <Button size="sm" variant="secondary" className={barButton} onClick={onLeave}>
-            Plan the week
-          </Button>
-        </div>
-      )}
-      {groups.map((g) => {
-        const sorted = g.id === "inbox" || g.id === "project" ? g.tasks.filter((t) => isSorted(t, draft, data) && !repeats.has(t.id)) : [];
-        return (
-          <section key={g.id} aria-label={g.title} className="mb-8">
-            <div className="mb-2 flex h-7 items-center justify-between">
-              <h3 className="m-0 text-[13px] font-semibold text-[#f4f2ec]">
-                {g.title} <span className="ml-1 font-normal text-[#807e77] tabular-nums">{g.tasks.length}</span>
+    <>
+      <section aria-label="Tidy up" data-pane className="min-h-0 overflow-x-hidden overflow-y-auto px-6 pb-72">
+        <div ref={root} className="tidy-view">
+          {!rows.length && (
+            <div className="py-10 text-center">
+              <p className="m-0 mb-4 text-[15px] text-[#c9c6be]">Everything is tidy.</p>
+              <Button size="sm" variant="secondary" className={barButton} onClick={onLeave}>
+                Plan the week
+              </Button>
+            </div>
+          )}
+          {groups.map((g) => {
+            const sorted = g.id === "inbox" || g.id === "project" ? g.tasks.filter((t) => isSorted(t, draft, data) && !repeats.has(t.id)) : [];
+            return (
+              <section key={g.id} aria-label={g.title} className="mb-8">
+                <div className="mb-2 flex h-7 items-center justify-between">
+                  <h3 className="m-0 text-[13px] font-semibold text-[#f4f2ec]">
+                    {g.title} <span className="ml-1 font-normal text-[#807e77] tabular-nums">{g.tasks.length}</span>
+                  </h3>
+                  {sorted.length > 1 && (
+                    <button
+                      type="button"
+                      className={cn(linkButton, "tidy-all")}
+                      onClick={() => onChange(sorted.reduce((d, t) => accept(d, data, t, monday), draft), `Accepted ${sorted.length} tasks.`)}
+                    >
+                      Accept all sorted ({sorted.length})
+                    </button>
+                  )}
+                </div>
+                {g.tasks.map((t) => (
+                  <Row
+                    key={t.id}
+                    task={t}
+                    group={g.id}
+                    repeat={repeatOf(t)}
+                    {...shared}
+                    selected={selected === t.id}
+                    onSelect={() => {
+                      byKey.current = false;
+                      onSelect(t.id);
+                    }}
+                    onEdit={() => edit(t.id)}
+                  />
+                ))}
+              </section>
+            );
+          })}
+          {decided.length > 0 && (
+            <section aria-label="Not saved yet" className="mb-8">
+              <h3 className="m-0 mb-2 text-[13px] font-semibold text-[#f4f2ec]">
+                Not saved yet <span className="ml-1 font-normal text-[#807e77] tabular-nums">{decided.length}</span>
               </h3>
-              {sorted.length > 1 && (
-                <button
-                  type="button"
-                  className={cn(linkButton, "tidy-all")}
-                  onClick={() => onChange(sorted.reduce((d, t) => accept(d, data, t, monday), draft), `Accepted ${sorted.length} tasks.`)}
-                >
-                  Accept all sorted ({sorted.length})
-                </button>
-              )}
+              {decided.map((d) => (
+                <div key={d.id} data-decided={d.id} className="flex items-center gap-4 py-1 text-[#a09e97]">
+                  <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                  <span className={cn("max-w-[40%] shrink-0 truncate", d.what === "Delete" && "text-[#ec8678]")}>{d.what}</span>
+                  <button type="button" aria-label={`Undo ${d.title}`} className={linkButton} onClick={() => onChange(undoTidy(draft, d.id))}>
+                    Undo
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+      </section>
+      <section aria-label="Task details" data-pane className="min-h-0 overflow-x-hidden overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-4 pb-72">
+        {open ? (
+          <TidyDetail
+            key={open.task.id}
+            task={open.task}
+            group={open.group}
+            repeat={repeatOf(open.task)}
+            {...shared}
+            colors={colors}
+            subtasks={data.tasks.filter((t) => t.parent_id === open.task.id)}
+            editing={editing === open.task.id}
+            onEdit={() => edit(open.task.id)}
+            onCancel={() => setEditing(null)}
+            onTitle={(title) => saveTitle(open.task, open.group, title)}
+            onNote={(text) => onNote(open.task.id, text)}
+          />
+        ) : (
+          rows.length > 0 && (
+            <div className="py-10 text-center text-[#807e77]">
+              <p className="m-0 mb-3 text-[15px] text-[#a09e97]">Click a task to see and edit everything about it.</p>
+              <p className="m-0 mb-3 text-[12px]">Dashed values are Claude’s suggestions.</p>
+              <p className="m-0 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[12px]">
+                <span>↑ ↓ move</span>
+                <span>↵ accept</span>
+                <span>E edit title</span>
+                <span>⌫ delete</span>
+              </p>
             </div>
-            {g.tasks.map((t) => (
-              <Row
-                key={t.id}
-                task={t}
-                group={g.id}
-                repeat={repeats.get(t.id) ?? tasks.get(draft.ideas[t.id]?.duplicateId ?? "")}
-                {...{ ctx, draft, monday, today, labels, act, onChange }}
-                selected={selected === t.id}
-                editing={editing === t.id}
-                onSelect={() => {
-                  byKey.current = false;
-                  setSelected(t.id);
-                }}
-                onEdit={(on) => setEditing(on ? t.id : null)}
-                onTitle={(title) => saveTitle(t, g.id, title)}
-              />
-            ))}
-          </section>
-        );
-      })}
-      {decided.length > 0 && (
-        <section aria-label="Not saved yet" className="mb-8">
-          <h3 className="m-0 mb-2 text-[13px] font-semibold text-[#f4f2ec]">
-            Not saved yet <span className="ml-1 font-normal text-[#807e77] tabular-nums">{decided.length}</span>
-          </h3>
-          {decided.map((d) => (
-            <div key={d.id} data-decided={d.id} className="flex items-center gap-4 py-1 text-[#a09e97]">
-              <span className="min-w-0 flex-1 truncate">{d.title}</span>
-              <span className={cn("max-w-[40%] shrink-0 truncate", d.what === "Delete" && "text-[#ec8678]")}>{d.what}</span>
-              <button type="button" aria-label={`Undo ${d.title}`} className={linkButton} onClick={() => onChange(undoTidy(draft, d.id))}>
-                Undo
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
-      {rows.length > 0 && (
-        <p className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[#807e77]">
-          <span>Dashed values are Claude’s suggestions. Click any value to change it.</span>
-          <span>↑ ↓ move</span>
-          <span>↵ accept</span>
-          <span>E edit title</span>
-          <span>⌫ delete</span>
-        </p>
-      )}
-    </div>
+          )
+        )}
+      </section>
+    </>
   );
 }
 
 type Actions = Record<"accept" | "done" | "someday" | "remove", (t: PlanTask) => void> & { date: (t: PlanTask, day: string) => void; merge: (t: PlanTask, pair: { keep: PlanTask; drop: PlanTask }) => void };
 
-function Row({ task: t, group, repeat, ctx, draft, monday, today, labels, act, selected, editing, onChange, onSelect, onEdit, onTitle }: Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange"> & { task: PlanTask; group: TidyGroup["id"]; repeat?: PlanTask; act: Actions; selected: boolean; editing: boolean; onSelect: () => void; onEdit: (on: boolean) => void; onTitle: (title: string) => void }) {
+type TaskProps = Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange"> & { task: PlanTask; group: TidyGroup["id"]; repeat?: PlanTask; act: Actions; onEdit: () => void };
+
+/** What the list and the open task both show about a task, and the controls to change it. */
+function taskParts({ task: t, group, repeat, ctx, draft, monday, today, labels, act, onChange, onEdit }: TaskProps) {
   const { data } = ctx;
   const raw = t.task!;
   const idea = draft.ideas[t.id];
@@ -469,7 +516,7 @@ function Row({ task: t, group, repeat, ctx, draft, monday, today, labels, act, s
         : idea?.remove
           ? [removeName, () => act.remove(t)]
           : idea?.ask
-            ? ["Edit title", () => onEdit(true)]
+            ? ["Edit title", () => onEdit()]
             : null;
   // When it isn't sure it's a repeat, keeping the task comes first.
   const unsure = Boolean(repeat && idea?.ask);
@@ -479,99 +526,216 @@ function Row({ task: t, group, repeat, ctx, draft, monday, today, labels, act, s
     </button>
   );
 
-  return (
-    <div data-task={t.id} data-selected={selected} onMouseDown={onSelect} className={cn("tidy-row -mx-3 flex items-start gap-3 rounded-lg px-3 py-3", selected && "bg-white/[0.04]")}>
-      <TaskCheck task={t} waits onComplete={() => act.done(t)} />
-      <div className="min-w-0 flex-1">
-        {editing ? (
-          <TitleField title={fill.title ?? raw.content} onSave={onTitle} onCancel={() => onEdit(false)} />
-        ) : (
-          <button type="button" title="Edit title" className={cn(plainButton, "tidy-title block w-full wrap-anywhere", fill.title && "text-[#e8d3a4]")} onClick={() => onEdit(true)}>
-            {fill.title ?? t.title}
-          </button>
-        )}
-        {meta.length > 0 && (
-          <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-[#a09e97]">
-            {meta.map((m, i) => (
-              <span key={i} className="wrap-anywhere">{m}</span>
-            ))}
-          </div>
-        )}
-        {(from?.context ?? (!from && raw.description)) && <p className="m-0 mt-0.5 line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(from?.context ?? raw.description ?? "")}</p>}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Menu label={`Project for ${t.title}`} find="Find a project or section" options={placeOptions} className={cn(chip, fill.projectId ? ideaChip : !chosen && emptyChip)}>
+  const setPriority = (p: number) => onChange(setEdit(draft, t.id, { priority: p }));
+  const toggleLabel = (l: string) => onChange(setEdit(draft, t.id, { labels: mine.includes(l) ? mine.filter((x) => x !== l) : [...mine, l] }));
+  const projectMenu = (
+    <Menu label={`Project for ${t.title}`} find="Find a project or section" options={placeOptions} className={cn(chip, fill.projectId ? ideaChip : !chosen && emptyChip)}>
             <span className="truncate">{placeName(chosen) ?? "Choose a project"}</span>
           </Menu>
-          <Menu
-            label={`Priority for ${t.title}`}
-            className={cn(chip, fill.priority ? ideaChip : priority === 1 && emptyChip)}
-            options={[4, 3, 2, 1].map((p) => ({ key: String(p), name: `P${5 - p}`, on: p === priority, idea: idea?.priority === p, pick: () => onChange(setEdit(draft, t.id, { priority: p })) }))}
-          >
-            <span className="size-1.5 rounded-full" style={{ background: PRIORITY[priority] }} />P{5 - priority}
-          </Menu>
-          <Estimate
-            title={t.title}
-            minutes={minutes}
-            guessed={fill.minutes !== undefined}
-            className={cn(chip, "px-2", fill.minutes !== undefined ? ideaChip : minutes === null && emptyChip)}
-            onChange={(m) => onChange(setMinutes(draft, ctx, t.id, m))}
-          />
-          <Menu
-            label={`Labels for ${t.title}`}
-            find="Find a label"
-            keepOpen
-            className={cn(chip, fill.labels ? ideaChip : !mine.length && emptyChip)}
-            options={labels.map((l) => ({ key: l, name: l, on: mine.includes(l), idea: idea?.labels?.includes(l), pick: () => onChange(setEdit(draft, t.id, { labels: mine.includes(l) ? mine.filter((x) => x !== l) : [...mine, l] })) }))}
-          >
-            <span className="truncate">{mine.join(", ") || "+ label"}</span>
-          </Menu>
-          <Menu
-            label={`Date for ${t.title}`}
-            className={cn(chip, fill.when ? ideaChip : !day && !words && emptyChip)}
-            options={dateChoices.map((c) => ({ key: c.key, name: c.name, on: c === on, idea: idea?.when === c.key, pick: c.pick ?? (() => pickDay(c.day ?? null)) }))}
-            footer={(close) => (
-              <Month
-                day={day}
-                today={today}
-                onPick={(d) => {
-                  close();
-                  pickDay(d);
-                }}
-              />
-            )}
-          >
-            {dateText}
-          </Menu>
+  );
+  const priorityMenu = (
+    <Menu
+      label={`Priority for ${t.title}`}
+      className={cn(chip, fill.priority ? ideaChip : priority === 1 && emptyChip)}
+      options={[4, 3, 2, 1].map((p) => ({ key: String(p), name: `P${5 - p}`, on: p === priority, idea: idea?.priority === p, pick: () => setPriority(p) }))}
+    >
+      <span className="size-1.5 rounded-full" style={{ background: PRIORITY[priority] }} />P{5 - priority}
+    </Menu>
+  );
+  const estimate = (
+    <Estimate
+      title={t.title}
+      minutes={minutes}
+      guessed={fill.minutes !== undefined}
+      className={cn(chip, "px-2", fill.minutes !== undefined ? ideaChip : minutes === null && emptyChip)}
+      onChange={(m) => onChange(setMinutes(draft, ctx, t.id, m))}
+    />
+  );
+  const labelMenu = (
+    <Menu
+      label={`Labels for ${t.title}`}
+      find="Find a label"
+      keepOpen
+      className={cn(chip, fill.labels ? ideaChip : !mine.length && emptyChip)}
+      options={labels.map((l) => ({ key: l, name: l, on: mine.includes(l), idea: idea?.labels?.includes(l), pick: () => toggleLabel(l) }))}
+    >
+      <span className="truncate">{mine.join(", ") || "+ label"}</span>
+    </Menu>
+  );
+  const dateMenu = (
+    <Menu
+      label={`Date for ${t.title}`}
+      className={cn(chip, fill.when ? ideaChip : !day && !words && emptyChip)}
+      options={dateChoices.map((c) => ({ key: c.key, name: c.name, on: c === on, idea: idea?.when === c.key, pick: c.pick ?? (() => pickDay(c.day ?? null)) }))}
+      footer={(close) => (
+        <Month
+          day={day}
+          today={today}
+          onPick={(d) => {
+            close();
+            pickDay(d);
+          }}
+        />
+      )}
+    >
+      {dateText}
+    </Menu>
+  );
+  const buttons = (
+    <>
+      {/* The main one comes last, as in the bar above, so it's in the same place on every task. */}
+      {!advice && t.suggested && button("Dismiss", () => act.remove(t), false)}
+      {advice && unsure && button(advice[0], advice[1], false)}
+      {button(acceptName, () => act.accept(t), !advice || unsure)}
+      {advice && !unsure && button(advice[0], advice[1], true)}
+    </>
+  );
+  const moreMenu = (
+    <Menu
+      label={`More for ${t.title}`}
+      className="inline-flex size-7 items-center justify-center rounded text-[#a09e97] hover:bg-white/10 [&_svg]:size-3.5"
+      options={[
+        { key: "edit", name: "Edit title", pick: () => onEdit() },
+        { key: "done", name: "Already done", pick: () => act.done(t) },
+        { key: "someday", name: "Move to Someday", pick: () => act.someday(t) },
+        { key: "open", name: "Open in Todoist", pick: () => openLink(taskUrl(t.id)) },
+        { key: "remove", name: removeName, danger: true, pick: () => act.remove(t) },
+      ]}
+    >
+      <Ellipsis />
+    </Menu>
+  );
+  const facts = meta.length > 0 && (
+    <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-[#a09e97]">
+      {meta.map((m, i) => (
+        <span key={i} className="wrap-anywhere">{m}</span>
+      ))}
+    </div>
+  );
+  const why = notes && (
+    <p className="tidy-why m-0 mt-2 flex items-start gap-1.5 text-[12px] text-[#a09e97] italic">
+      <Sparkles aria-label="Claude" className="mt-[3px] size-3 shrink-0 text-[#c9a45c]" />
+      <span className="min-w-0 wrap-anywhere">{notes}</span>
+    </p>
+  );
+  return { fill, from, priority, setPriority, mine, toggleLabel, minutes, projectMenu, priorityMenu, estimate, labelMenu, dateMenu, buttons, moreMenu, facts, why };
+}
+
+function Row({ selected, onSelect, ...props }: TaskProps & { selected: boolean; onSelect: () => void }) {
+  const { task: t, act } = props;
+  const p = taskParts(props);
+  const description = p.from ? p.from.context : t.task!.description;
+  return (
+    <div
+      data-task={t.id}
+      data-selected={selected}
+      onClick={(e) => !(e.target as HTMLElement).closest("input, [data-controls]") && onSelect()}
+      className={cn("tidy-row -mx-3 flex cursor-pointer items-start gap-3 rounded-lg px-3 py-3 hover:bg-white/[0.03]", selected && "bg-white/[0.06]!")}
+    >
+      <TaskCheck task={t} waits onComplete={() => act.done(t)} />
+      <div className="min-w-0 flex-1">
+        <button type="button" aria-pressed={selected} className={cn(plainButton, "tidy-title block w-full wrap-anywhere", p.fill.title && "text-[#e8d3a4]")}>
+          {p.fill.title ?? t.title}
+        </button>
+        {p.facts}
+        {description && <p className="m-0 mt-0.5 line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(description)}</p>}
+        <div data-controls className="mt-2 flex cursor-default flex-wrap items-center gap-1.5">
+          {p.projectMenu}
+          {p.priorityMenu}
+          {p.estimate}
+          {p.labelMenu}
+          {p.dateMenu}
         </div>
-        {notes && (
-          <p className="tidy-why m-0 mt-2 flex items-start gap-1.5 text-[12px] text-[#a09e97] italic">
-            <Sparkles aria-label="Claude" className="mt-[3px] size-3 shrink-0 text-[#c9a45c]" />
-            <span className="min-w-0 wrap-anywhere">{notes}</span>
-          </p>
-        )}
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {/* The main one comes last, as in the bar above, so it's in the same place on every row. */}
-        {!advice && t.suggested && button("Dismiss", () => act.remove(t), false)}
-        {advice && unsure && button(advice[0], advice[1], false)}
-        {button(acceptName, () => act.accept(t), !advice || unsure)}
-        {advice && !unsure && button(advice[0], advice[1], true)}
-        <Menu
-          label={`More for ${t.title}`}
-          alignRight
-          className="inline-flex size-7 items-center justify-center rounded text-[#a09e97] hover:bg-white/10 [&_svg]:size-3.5"
-          options={[
-            { key: "edit", name: "Edit title", pick: () => onEdit(true) },
-            { key: "done", name: "Already done", pick: () => act.done(t) },
-            { key: "someday", name: "Move to Someday", pick: () => act.someday(t) },
-            { key: "open", name: "Open in Todoist", pick: () => void invoke("open_external", { url: taskUrl(t.id) }).catch((e) => console.error("open_external:", e)) },
-            { key: "remove", name: removeName, danger: true, pick: () => act.remove(t) },
-          ]}
-        >
-          <Ellipsis />
-        </Menu>
+        {p.why}
+        <div data-controls className="mt-2 flex cursor-default flex-wrap items-center justify-end gap-1">
+          {p.buttons}
+          {p.moreMenu}
+        </div>
       </div>
     </div>
+  );
+}
+
+/** One task with everything about it editable. Changes wait in the draft, except notes. */
+function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...props }: TaskProps & Pick<Props, "colors"> & { subtasks: Task[]; editing: boolean; onCancel: () => void; onTitle: (title: string) => void; onNote: (text: string) => Promise<unknown> }) {
+  const { task: t, labels, draft, ctx, onChange, onEdit } = props;
+  const p = taskParts(props);
+  const all = [...labels, ...p.mine.filter((l) => !labels.includes(l))];
+  return (
+    <div className="tidy-detail">
+      <div className="mb-6 flex min-h-8 flex-wrap items-center justify-between gap-2">
+        <Button size="sm" variant="secondary" className={barButton} onClick={() => openLink(taskUrl(t.id))}>
+          Open in Todoist <ExternalLink />
+        </Button>
+        <div className="flex items-center gap-1">
+          {p.buttons}
+          {p.moreMenu}
+        </div>
+      </div>
+      <div className="mb-6">
+        {editing ? (
+          <TitleField title={p.fill.title ?? t.task!.content} onSave={onTitle} onCancel={onCancel} />
+        ) : (
+          <button type="button" title="Edit title" className={cn(plainButton, "block w-full text-[17px] leading-snug font-semibold wrap-anywhere text-[#f4f2ec]", p.fill.title && "text-[#e8d3a4]")} onClick={onEdit}>
+            {p.fill.title ?? t.title}
+          </button>
+        )}
+        {p.facts}
+        {p.why}
+      </div>
+
+      <div className="flex flex-wrap gap-x-10">
+        <Field label="Project">{p.projectMenu}</Field>
+        <Field label="Due">{p.dateMenu}</Field>
+      </div>
+      <Field label="Priority">
+        <div className="flex flex-wrap gap-1.5">
+          {[4, 3, 2, 1].map((n) => (
+            <button key={n} type="button" aria-pressed={p.priority === n} className={cn(choice(p.priority === n), "inline-flex items-center gap-1.5")} onClick={() => p.setPriority(n)}>
+              <span className="size-1.5 rounded-full" style={{ background: PRIORITY[n] }} />P{5 - n}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <TimeField minutes={p.minutes} guessed={p.fill.minutes !== undefined} onMinutes={(m) => onChange(setMinutes(draft, ctx, t.id, m))} />
+      <Field label={p.fill.labels ? "Labels (Claude’s suggestion)" : "Labels"}>
+        <div role="group" aria-label="Labels" className="flex flex-wrap gap-1.5">
+          {all.map((l) => (
+            <button key={l} type="button" aria-pressed={p.mine.includes(l)} className={choice(p.mine.includes(l))} onClick={() => p.toggleLabel(l)}>
+              <Labels labels={[l]} colors={colors} />
+            </button>
+          ))}
+          {!all.length && <span className="text-[#a09e97]">You have no labels in Todoist yet.</span>}
+        </div>
+      </Field>
+      <Field label="Description">
+        <DescriptionField text={t.task!.description ?? ""} onSave={(description) => onChange(setEdit(draft, t.id, { description }))} />
+      </Field>
+      {subtasks.length > 0 && (
+        <Field label="Subtasks">
+          {subtasks.map((s) => (
+            <div key={s.id} className="py-1 wrap-anywhere text-[#c9c6be]">{plainTitle(s.content)}</div>
+          ))}
+        </Field>
+      )}
+      <NotesField task={t} onNote={onNote} />
+    </div>
+  );
+}
+
+function DescriptionField({ text, onSave }: { text: string; onSave: (text: string) => void }) {
+  const [value, setValue] = useState(text);
+  useEffect(() => setValue(text), [text]);
+  return (
+    <textarea
+      aria-label="Description"
+      rows={Math.min(12, Math.max(3, value.split("\n").length + 1))}
+      placeholder="Add a description"
+      className={cn(textField, "w-full resize-y leading-relaxed")}
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => value !== text && onSave(value)}
+    />
   );
 }
 

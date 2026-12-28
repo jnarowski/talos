@@ -470,6 +470,36 @@ describe("PlanScreen", () => {
       expect($(`${row("j")} [aria-label^="Date for"]`).textContent).toBe(chosen);
     });
 
+    it("opens a task on the right, where everything about it can change, and Esc closes it", async () => {
+      await render();
+      expect($(".tidy-detail")).toBeNull();
+      await click(`${row("i")} .tidy-title`);
+      expect($("[aria-label='Task details']").textContent).toContain("Buy a rack");
+      expect($(row("i"))).not.toBeNull();
+      await click(".tidy-detail [aria-label=Labels] button");
+      expect($(".tidy-detail [aria-label=Labels] button").getAttribute("aria-pressed")).toBe("true");
+      const field = $<HTMLTextAreaElement>(".tidy-detail [aria-label=Description]");
+      await act(async () => {
+        field.focus();
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "For the garage");
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => field.blur());
+      await key("Escape");
+      expect($(".tidy-detail")).toBeNull();
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => c.args)).toEqual([{ id: "i", labels: ["quick"], description: "For the garage" }]);
+    });
+
+    it("accepts from the list without opening the task, and keeps the open one", async () => {
+      await render();
+      await click(`${row("j")} .tidy-title`);
+      await act(async () => [...$(row("i")).querySelectorAll("button")].find((b) => b.textContent === "Keep in Inbox")!.click());
+      expect($(row("i"))).toBeNull();
+      expect($(".tidy-detail").textContent).toContain("That thing");
+    });
+
     it("finds a task you have twice without Claude, and merges it when you save", async () => {
       tasks.push(task("twin", "Review the brief!", { description: "Page 3 first", priority: 3 }));
       await render();

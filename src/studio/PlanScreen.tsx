@@ -319,6 +319,11 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     void refreshTasks();
   };
 
+  const saveNote = async (id: string, text: string) => {
+    const c = await addComment(id, text);
+    setComments((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), c] }));
+  };
+
   const addTask = (title: string) => {
     const added = addNew(live, { title, goalId: null });
     let next = added.draft;
@@ -703,7 +708,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         </div>
       )}
 
-      <div className={cn("grid min-h-0 flex-1", tidying ? (chatOpen ? "grid-cols-[minmax(280px,340px)_minmax(0,1fr)]" : "grid-cols-[200px_minmax(0,1fr)]") : chatOpen ? "grid-cols-[minmax(280px,340px)_minmax(300px,2fr)_minmax(480px,3fr)]" : "grid-cols-[200px_minmax(320px,2fr)_minmax(480px,3fr)]")}>
+      <div className={cn("grid min-h-0 flex-1", chatOpen ? "grid-cols-[minmax(280px,340px)_minmax(300px,2fr)_minmax(480px,3fr)]" : "grid-cols-[200px_minmax(320px,2fr)_minmax(480px,3fr)]")}>
         <aside className="flex min-h-0 flex-col overflow-hidden">
           <nav aria-label="Task lists" className={cn("min-h-0 flex-1 overflow-y-auto pr-2 pb-8 pl-3.5", chatOpen && "hidden")}>
             {navItem("tidy", "Tidy up", left || undefined)}
@@ -755,27 +760,29 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         </aside>
 
         {tidying ? (
-          <section aria-label="Tidy up" className="min-h-0 overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-5 pb-72">
-            <TidyView
-              groups={tidy}
-              repeats={repeats}
-              tasks={byId}
-              changed={changes}
-              ctx={ctx}
-              draft={live}
-              monday={planWeek}
-              today={today}
-              labels={labels}
-              active={active}
-              onChange={(next, say) => {
-                if (saving) return;
-                setDraft(next);
-                if (say) setNotice({ text: say, undo: undoTo(live) });
-              }}
-              onAnswered={(id) => askedToSort.current.delete(id)}
-              onLeave={() => showSource("recommended")}
-            />
-          </section>
+          <TidyView
+            groups={tidy}
+            selected={detail}
+            onSelect={setDetail}
+            colors={colors}
+            repeats={repeats}
+            tasks={byId}
+            changed={changes}
+            ctx={ctx}
+            draft={live}
+            monday={planWeek}
+            today={today}
+            labels={labels}
+            active={active}
+            onChange={(next, say) => {
+              if (saving) return;
+              setDraft(next);
+              if (say) setNotice({ text: say, undo: undoTo(live) });
+            }}
+            onAnswered={(id) => askedToSort.current.delete(id)}
+            onLeave={() => showSource("recommended")}
+            onNote={saveNote}
+          />
         ) : (
           <>
         <section
@@ -812,10 +819,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
                 change(settle({ ...live, places: { ...live.places, [selected.id]: place } }, ctx, place.day!, selected.id), selected.id);
               }}
               onRemove={() => remove(selected.id)}
-              onNote={async (text) => {
-                const c = await addComment(selected.id, text);
-                setComments((prev) => ({ ...prev, [selected.id]: [...(prev[selected.id] ?? []), c] }));
-              }}
+              onNote={(text) => saveNote(selected.id, text)}
             />
           ) : (
             <>
@@ -848,7 +852,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         </section>
 
         <section aria-label="Week" className="min-h-0 overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-4 pb-10">
-          <div className="@container mx-auto max-w-[1000px]">
+          <div className="@container">
           <DayStrip items={strip} view={view} dragging={dragging !== null} onOpen={setView} onDrop={move} />
           <div className="mt-6">
             {dayPlan ? (

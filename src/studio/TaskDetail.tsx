@@ -11,17 +11,107 @@ import { shownLabels } from "./TaskItem";
 import { barButton, plainButton, quietButton, textField } from "./planUi";
 import { type PlanTask, duration, isRecurring, parseDuration, shortDay } from "./weekPlan";
 
-const openLink = (url: string) => void invoke("open_external", { url }).catch((e) => console.error("open_external:", e));
+export const openLink = (url: string) => void invoke("open_external", { url }).catch((e) => console.error("open_external:", e));
 const PRESETS = [15, 30, 45, 60, 90, 120];
-const chip = (on: boolean) =>
+export const choice = (on: boolean) =>
   cn(plainButton, "rounded-md bg-white/[0.06] px-2.5 py-1 whitespace-nowrap text-[#c9c6be] hover:bg-white/[0.12]", on && "bg-[#3a3020] font-semibold text-[#f8edd6]");
 
-const Field = ({ label, children }: { label: string; children: ReactNode }) => (
+export const Field = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="mb-6">
     <div className="mb-2 text-[12px] text-[#807e77]">{label}</div>
     {children}
   </div>
 );
+
+/** How long it takes: the usual lengths, or one you type. */
+export function TimeField({ minutes, guessed, onMinutes }: { minutes: number | null; guessed: boolean; onMinutes: (minutes: number) => void }) {
+  const [custom, setCustom] = useState("");
+  const [badTime, setBadTime] = useState(false);
+  return (
+    <Field label={guessed ? "Time needed (Claude’s estimate, pick one to confirm)" : "Time needed"}>
+      <div className="flex flex-wrap gap-1.5">
+        {PRESETS.map((m) => (
+          <button key={m} type="button" aria-pressed={minutes === m} className={choice(minutes === m)} onClick={() => onMinutes(m)}>
+            {guessed && minutes === m && "~"}
+            {duration(m)}
+          </button>
+        ))}
+        <input
+          aria-label="Other time"
+          title="For example 20m, 1h 15m or 2.5h"
+          aria-invalid={badTime}
+          placeholder={minutes && !PRESETS.includes(minutes) ? duration(minutes) : "Other"}
+          className={cn(textField, "w-20 py-1", badTime && "border-[#e5674e]!")}
+          value={custom}
+          onChange={(e) => {
+            setCustom(e.target.value);
+            setBadTime(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            const m = parseDuration(custom);
+            if (m === null) return setBadTime(true);
+            onMinutes(m);
+            setCustom("");
+          }}
+        />
+      </div>
+    </Field>
+  );
+}
+
+/** The task's Todoist comments, and a field that adds one right away. */
+export function NotesField({ task: t, onNote }: { task: PlanTask; onNote: (text: string) => Promise<unknown> }) {
+  const [note, setNote] = useState("");
+  const [noteState, setNoteState] = useState<"saving" | string | null>(null);
+  const saveNote = async () => {
+    if (!note.trim() || noteState === "saving") return;
+    setNoteState("saving");
+    try {
+      await onNote(note.trim());
+      setNote("");
+      setNoteState(null);
+    } catch (e) {
+      setNoteState(`Couldn’t save the note: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  return (
+    <Field label="Notes">
+      {t.comments.map((c) => (
+        <div key={c.id} className="mb-3">
+          <div className="wrap-anywhere whitespace-pre-wrap text-[#c9b27f] select-text [&_a]:text-[#c9a45c]">{inlineMarkdown(c.content, openLink)}</div>
+          <div className="mt-0.5 text-[12px] text-[#807e77]">{new Date(c.posted_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+        </div>
+      ))}
+      {t.task ? (
+        <>
+          <textarea
+            aria-label="Add a note"
+            rows={2}
+            placeholder="Add a note. It’s saved as a Todoist comment, and Claude reads it."
+            className={cn(textField, "w-full resize-y leading-normal")}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void saveNote();
+            }}
+          />
+          {noteState === "saving" && <div className="text-xs text-[#a09e97]">Saving…</div>}
+          {noteState && noteState !== "saving" && (
+            <div role="alert" className="text-xs text-[#e5674e]">
+              {noteState}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="text-[#a09e97]">Save the plan first. Then this task is in Todoist and can have notes.</div>
+      )}
+    </Field>
+  );
+}
 
 type Props = {
   task: PlanTask;
@@ -44,10 +134,6 @@ type Props = {
 
 /** Everything Todoist knows about one task, with what matters for planning editable here. */
 export function TaskDetail({ task: t, goal, colors, subtasks, places, current, canRemove, onBack, onOpenTask, onMinutes, onMove, onTime, onRemove, onNote }: Props) {
-  const [custom, setCustom] = useState("");
-  const [badTime, setBadTime] = useState(false);
-  const [note, setNote] = useState("");
-  const [noteState, setNoteState] = useState<"saving" | string | null>(null);
   const start = t.place.start;
   const timeValue = start === null ? "" : `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
   const [time, setTime] = useState(timeValue);
@@ -56,17 +142,6 @@ export function TaskDetail({ task: t, goal, colors, subtasks, places, current, c
   const saveTime = () => {
     const [h, m] = time.split(":").map(Number);
     if (time && time !== timeValue && Number.isFinite(h) && Number.isFinite(m)) onTime(h * 60 + m);
-  };
-  const saveNote = async () => {
-    if (!note.trim() || noteState === "saving") return;
-    setNoteState("saving");
-    try {
-      await onNote(note.trim());
-      setNote("");
-      setNoteState(null);
-    } catch (e) {
-      setNoteState(`Couldn’t save the note: ${e instanceof Error ? e.message : String(e)}`);
-    }
   };
 
   const labels = shownLabels(t);
@@ -97,40 +172,12 @@ export function TaskDetail({ task: t, goal, colors, subtasks, places, current, c
       </div>
       <h2 className="m-0 mb-6 text-[17px] leading-snug font-semibold wrap-anywhere text-[#f4f2ec]">{t.title}</h2>
 
-      <Field label={t.guessed ? "Time needed (Claude’s estimate, pick one to confirm)" : "Time needed"}>
-        <div className="flex flex-wrap gap-1.5">
-          {PRESETS.map((m) => (
-            <button key={m} type="button" aria-pressed={t.minutes === m} className={chip(t.minutes === m)} onClick={() => onMinutes(m)}>
-              {t.guessed && t.minutes === m && "~"}
-              {duration(m)}
-            </button>
-          ))}
-          <input
-            aria-label="Other time"
-            title="For example 20m, 1h 15m or 2.5h"
-            aria-invalid={badTime}
-            placeholder={t.minutes && !PRESETS.includes(t.minutes) ? duration(t.minutes) : "Other"}
-            className={cn(textField, "w-20 py-1", badTime && "border-[#e5674e]!")}
-            value={custom}
-            onChange={(e) => {
-              setCustom(e.target.value);
-              setBadTime(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              const m = parseDuration(custom);
-              if (m === null) return setBadTime(true);
-              onMinutes(m);
-              setCustom("");
-            }}
-          />
-        </div>
-      </Field>
+      <TimeField minutes={t.minutes} guessed={t.guessed} onMinutes={onMinutes} />
 
       <Field label="When">
         <div className="flex flex-wrap items-center gap-1.5">
           {places.map((p) => (
-            <button key={p.view} type="button" aria-pressed={current === p.view} className={chip(current === p.view)} onClick={() => onMove(p.view)}>
+            <button key={p.view} type="button" aria-pressed={current === p.view} className={choice(current === p.view)} onClick={() => onMove(p.view)}>
               {p.name}
             </button>
           ))}
@@ -183,39 +230,7 @@ export function TaskDetail({ task: t, goal, colors, subtasks, places, current, c
         </Field>
       )}
 
-      <Field label="Notes">
-        {t.comments.map((c) => (
-          <div key={c.id} className="mb-3">
-            <div className="wrap-anywhere whitespace-pre-wrap text-[#c9b27f] select-text [&_a]:text-[#c9a45c]">{inlineMarkdown(c.content, openLink)}</div>
-            <div className="mt-0.5 text-[12px] text-[#807e77]">{new Date(c.posted_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
-          </div>
-        ))}
-        {t.task ? (
-          <>
-            <textarea
-              aria-label="Add a note"
-              rows={2}
-              placeholder="Add a note. It’s saved as a Todoist comment, and Claude reads it."
-              className={cn(textField, "w-full resize-y leading-normal")}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-                e.preventDefault();
-                void saveNote();
-              }}
-            />
-            {noteState === "saving" && <div className="text-xs text-[#a09e97]">Saving…</div>}
-            {noteState && noteState !== "saving" && (
-              <div role="alert" className="text-xs text-[#e5674e]">
-                {noteState}
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="text-[#a09e97]">Save the plan first. Then this task is in Todoist and can have notes.</div>
-        )}
-      </Field>
+      <NotesField task={t} onNote={onNote} />
     </div>
   );
 }
