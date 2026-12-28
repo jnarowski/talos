@@ -288,10 +288,26 @@ describe("PlanScreen", () => {
     await wait();
     expect($(".plan-detail").textContent).toContain("Tom said yes");
     await act(async () => button("Wed").click());
-    expect($(`[data-day="${WED}"] [data-card="a"]`)).not.toBeNull();
+    expect($(".plan-detail")).not.toBeNull();
     await act(async () => void (document.activeElement as HTMLElement | null)?.blur());
     await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
     expect($(".plan-detail")).toBeNull();
+    expect($(`[data-day="${WED}"] [data-card="a"]`)).not.toBeNull();
+  });
+
+  it("opens a task beside the list and the calendar", async () => {
+    await render();
+    await click(`${row("a")} .task-body`);
+    expect($('[aria-label="Task details"] .plan-detail h2').textContent).toBe("Review the brief");
+    expect($(row("a")).dataset.selected).toBe("true");
+    await click(`${row("b")} .task-body`);
+    expect($(row("a")).dataset.selected).toBe("false");
+    expect($(row("b")).dataset.selected).toBe("true");
+    await click(`[data-view="${WED}"]`);
+    expect($(`[aria-label="Week"] [data-day="${WED}"]`)).not.toBeNull();
+    expect($(".plan-detail h2").textContent).not.toBe("Review the brief");
+    await click('.plan-detail [aria-label="Close"]');
+    expect(el.querySelector(".plan-detail")).toBeNull();
   });
 
   it("drafts an empty week once, and clears the draft in one click", async () => {

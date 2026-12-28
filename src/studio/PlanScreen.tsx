@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, Search, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AssistantChat } from "../ai/AssistantChat";
@@ -492,6 +492,19 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     return () => window.removeEventListener("keydown", onKey, true);
   }, [active, detail, chatOpen]);
 
+  // The schedule is hidden while a task is open and there's no room for both. It comes back where you left it.
+  const weekPane = useRef<HTMLElement>(null);
+  const schedule = useRef<HTMLDivElement>(null);
+  const weekScroll = useRef(0);
+  const scheduleShown = () => schedule.current !== null && getComputedStyle(schedule.current).display !== "none";
+  useLayoutEffect(() => {
+    if (!detail && weekPane.current) weekPane.current.scrollTop = weekScroll.current;
+  }, [detail]);
+  const openDay = (v: View) => {
+    setView(v);
+    if (!scheduleShown()) setDetail(null);
+  };
+
   // --- What's on screen ---
 
   const goalTitle = (id: string) => data.goals.find((g) => g.id === id)?.title;
@@ -800,73 +813,83 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
             if (t && viewOf(t)) remove(t.id);
           }}
         >
-          {selected ? (
-            <TaskDetail
-              key={selected.id}
-              colors={colors}
-              task={selected}
-              goal={selected.goalId ? goalTitle(selected.goalId) : undefined}
-              subtasks={tasks.filter((t) => t.task?.parent_id === selected.id)}
-              places={strip.filter((s) => s.droppable).flatMap(({ view: v, name }) => (v === "next" && fridayOf(monday) >= today ? [{ view: "friday", name: "By Friday" }, { view: v, name }] : [{ view: v, name }]))}
-              current={selected.place.day === fridayOf(monday) && selected.place.start === null ? "friday" : viewOf(selected)}
-              canRemove={canUnplan(selected, live)}
-              onBack={() => setDetail(null)}
-              onOpenTask={setDetail}
-              onMinutes={(m) => actions.setMinutes(selected.id, m)}
-              onMove={(to) => {
-                move(selected.id, to);
-                setView(to === "friday" ? fridayOf(monday) : to);
-              }}
-              onTime={(at) => {
-                const place = { ...selected.place, start: at };
-                change(settle({ ...live, places: { ...live.places, [selected.id]: place } }, ctx, place.day!, selected.id), selected.id);
-              }}
-              onRemove={() => remove(selected.id)}
-              onNote={(text) => saveNote(selected.id, text)}
+          <div className="relative mb-6">
+            <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[#807e77]" />
+            <input
+              type="search"
+              aria-label="Search tasks"
+              placeholder="Search all tasks"
+              className={cn(textField, "w-full pl-8")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
             />
-          ) : (
-            <>
-              <div className="relative mb-6">
-                <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[#807e77]" />
-                <input
-                  type="search"
-                  aria-label="Search tasks"
-                  placeholder="Search all tasks"
-                  className={cn(textField, "w-full pl-8")}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
-              {source.startsWith("project:") && !query && groups.length > 0 && (
-                <button type="button" className={cn(linkButton, "tidy-project mb-3")} onClick={() => showSource("tidy", source.slice(8))}>
-                  Tidy up this project
-                </button>
-              )}
-              <TaskList
-                groups={groups}
-                empty={query ? "No open task matches." : source === "recommended" ? "Nothing is due this week. Pick from a project, or ask Claude." : "Nothing here."}
-                {...look}
-                isPlanned={planned}
-                addTo={addName}
-                actions={actions}
-              />
-            </>
+          </div>
+          {source.startsWith("project:") && !query && groups.length > 0 && (
+            <button type="button" className={cn(linkButton, "tidy-project mb-3")} onClick={() => showSource("tidy", source.slice(8))}>
+              Tidy up this project
+            </button>
           )}
+          <TaskList
+            groups={groups}
+            empty={query ? "No open task matches." : source === "recommended" ? "Nothing is due this week. Pick from a project, or ask Claude." : "Nothing here."}
+            {...look}
+            selected={detail}
+            isPlanned={planned}
+            addTo={addName}
+            actions={actions}
+          />
         </section>
 
-        <section data-pane aria-label="Week" className="min-h-0 overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-4 pb-10">
-          <div className="@container">
-          <DayStrip items={strip} view={view} dragging={dragging !== null} onOpen={setView} onDrop={move} />
-          <div className="mt-6">
-            {dayPlan ? (
-              <DayView plan={dayPlan} calendar={events ? "ready" : calendarError ? "failed" : "loading"} past={view < today} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id, at) => move(id, view, at)} />
-            ) : (
-              <LooseView title={weekLabel(nextMonday)} hint="Give these a day when you plan that week." tasks={nextWeek} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id) => move(id, "next")} />
+        {/* An open task goes beside the calendar, or when that's too narrow, under the days in place of the schedule. */}
+        <div className="@container/right min-h-0 overflow-hidden rounded-tl-xl bg-[#171614]">
+          <div className="flex h-full flex-col @min-[920px]/right:flex-row">
+            <section
+              ref={weekPane}
+              data-pane
+              aria-label="Week"
+              onScroll={(e) => scheduleShown() && (weekScroll.current = e.currentTarget.scrollTop)}
+              className={cn("min-h-0 min-w-0 overflow-y-auto px-8 pt-4", selected ? "shrink-0 pb-2 @min-[920px]/right:flex-1 @min-[920px]/right:shrink @min-[920px]/right:pb-10" : "flex-1 pb-10")}
+            >
+              <div className="@container">
+                <DayStrip items={strip} view={view} dragging={dragging !== null} onOpen={openDay} onDrop={move} />
+                <div ref={schedule} className={cn("mt-6", selected && "hidden @min-[920px]/right:block")}>
+                  {dayPlan ? (
+                    <DayView plan={dayPlan} calendar={events ? "ready" : calendarError ? "failed" : "loading"} past={view < today} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id, at) => move(id, view, at)} />
+                  ) : (
+                    <LooseView title={weekLabel(nextMonday)} hint="Give these a day when you plan that week." tasks={nextWeek} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id) => move(id, "next")} />
+                  )}
+                  <NewTaskField where={addName} className={dayPlan && "ml-[52px]"} onAdd={addTask} />
+                </div>
+              </div>
+            </section>
+            {selected && (
+              <section key={selected.id} data-pane aria-label="Task details" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-8 pt-4 pb-10 @min-[920px]/right:border-0 @min-[920px]/right:border-l @min-[920px]/right:border-solid @min-[920px]/right:border-white/[0.08]">
+                <TaskDetail
+                  colors={colors}
+                  task={selected}
+                  goal={selected.goalId ? goalTitle(selected.goalId) : undefined}
+                  subtasks={tasks.filter((t) => t.task?.parent_id === selected.id)}
+                  places={strip.filter((s) => s.droppable).flatMap(({ view: v, name }) => (v === "next" && fridayOf(monday) >= today ? [{ view: "friday", name: "By Friday" }, { view: v, name }] : [{ view: v, name }]))}
+                  current={selected.place.day === fridayOf(monday) && selected.place.start === null ? "friday" : viewOf(selected)}
+                  canRemove={canUnplan(selected, live)}
+                  onClose={() => setDetail(null)}
+                  onOpenTask={setDetail}
+                  onMinutes={(m) => actions.setMinutes(selected.id, m)}
+                  onMove={(to) => {
+                    move(selected.id, to);
+                    setView(to === "friday" ? fridayOf(monday) : to);
+                  }}
+                  onTime={(at) => {
+                    const place = { ...selected.place, start: at };
+                    change(settle({ ...live, places: { ...live.places, [selected.id]: place } }, ctx, place.day!, selected.id), selected.id);
+                  }}
+                  onRemove={() => remove(selected.id)}
+                  onNote={(text) => saveNote(selected.id, text)}
+                />
+              </section>
             )}
-            <NewTaskField where={addName} className={dayPlan && "ml-[52px]"} onAdd={addTask} />
           </div>
-          </div>
-        </section>
+        </div>
           </>
         )}
       </div>
