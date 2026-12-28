@@ -137,6 +137,9 @@ if (kind === "week" && problems.length === 0) {
   });
   (data.coaches ?? []).forEach((c, i) => {
     if (c.hits > c.chances) problems.push(`/coaches/${i}/hits (${c.hits}) cannot exceed chances (${c.chances})`);
+    (c.history ?? []).forEach((h, j) => {
+      if (h.measures.some((m) => m.hits > m.chances)) problems.push(`/coaches/${i}/history/${j} has hits that exceed chances`);
+    });
     (c.moments ?? []).forEach((m, j) => {
       if (!isDate(m.date)) problems.push(`/coaches/${i}/moments/${j}/date is not a YYYY-MM-DD date`);
     });

@@ -216,6 +216,10 @@ function http(url: string, method = "GET", body?: string): unknown {
   if (url.includes("todoist")) {
     const decoded = decodeURIComponent(url);
     const activeTasks = () => [...demoTasks.values()].filter((t) => !t.checked);
+    if (url.includes("/completed/")) {
+      const done = ["Fix the staging login for Sam", "Book the dentist", "Reply to the conference organizers"];
+      return { items: done.map((content, i) => task(`done-${i}`, content, null, { checked: true })) };
+    }
     if (url.includes("/comments")) {
       if (method === "POST") {
         const { task_id, content } = JSON.parse(body ?? "{}") as { task_id: string; content: string };

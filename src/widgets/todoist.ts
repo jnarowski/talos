@@ -131,6 +131,21 @@ export async function searchTasks(query: string, limit = 6): Promise<Task[]> {
   return res.results;
 }
 
+/** Tasks completed from `since` up to `until` (local days). A repeating task's occurrences aren't included. */
+export async function fetchCompleted(since: string, until: string): Promise<Task[]> {
+  const at = (day: string) => encodeURIComponent(new Date(`${day}T00:00`).toISOString());
+  const url = `${API}/tasks/completed/by_completion_date?limit=200&since=${at(since)}&until=${at(until)}`;
+  const tasks: Task[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = cursor ? `${url}&cursor=${encodeURIComponent(cursor)}` : url;
+    const res = await httpJson<{ items: Task[]; next_cursor?: string | null }>(page, { headers: AUTH, cacheSec: 0 });
+    tasks.push(...res.items);
+    cursor = res.next_cursor;
+  } while (cursor);
+  return tasks;
+}
+
 /** The active tasks among `ids`; completed or deleted ones are left out. */
 export async function fetchTasksById(ids: string[]): Promise<Task[]> {
   const url = `${API}/tasks?limit=200&ids=${ids.map(encodeURIComponent).join(",")}`;

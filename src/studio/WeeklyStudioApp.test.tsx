@@ -2,22 +2,17 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import focusFixture from "../widgets/fixtures/quarterly-focus.json";
 import weekFixture from "../widgets/fixtures/week.json";
 import WeeklyStudioApp from "./WeeklyStudioApp";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let weekResponse: { content: string; mtime: number } | null | Error = null;
-let focusResponse: { content: string; mtime: number } | null = null;
 let assistantTurns: Array<{ message: string; lines: string[]; status: "working" | "replied" }> = [];
 const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
   if (cmd === "read_config_file" && args?.name === "week.json") {
     if (weekResponse instanceof Error) throw weekResponse;
     return weekResponse;
-  }
-  if (cmd === "read_config_file" && args?.name === "quarterly-focus.json") {
-    return focusResponse;
   }
   if (cmd === "write_config_file") return 99;
   if (cmd === "calendar_events") return [];
@@ -60,7 +55,6 @@ vi.mock("@tauri-apps/api/event", () => ({
 beforeEach(() => {
   invokeMock.mockClear();
   weekResponse = { content: JSON.stringify(weekFixture), mtime: 1 };
-  focusResponse = null;
   assistantTurns = [];
   localStorage.clear();
 });
@@ -201,29 +195,14 @@ describe("WeeklyStudioApp", () => {
     }
   });
 
-  it("loads yearly goals from quarterly-focus.json into Recap", async () => {
-    focusResponse = {
-      content: JSON.stringify({
-        ...focusFixture,
-        yearGoals: [{ id: "yg-1", title: "Ship reliable search", success: "Sub-200ms p95", done: false }],
-      }),
-      mtime: 1,
-    };
-
-    const { el, unmount } = await renderStudio();
-    try {
-      expect(el.querySelector(".recap-year-goals")?.textContent).toContain("Ship reliable search");
-    } finally {
-      unmount();
-    }
-  });
-
   it("preserves hidden Personal Context state across Recap <-> Plan tab switches", async () => {
     const { el, unmount } = await renderStudio();
     try {
-      const personalToggle = el.querySelector<HTMLButtonElement>(".recap-personal-toggle")!;
-      await act(async () => void personalToggle.click());
-      expect(el.querySelector(".recap-personal-body")?.getAttribute("data-blurred")).toBe("true");
+      const note = weekFixture.personal.shifts[0].text;
+      const hide = [...el.querySelectorAll<HTMLButtonElement>(".recap-journal button")].find((b) => b.textContent === "Hide")!;
+      expect(el.textContent).toContain(note);
+      await act(async () => void hide.click());
+      expect(el.textContent).not.toContain(note);
 
       // Switch to Plan tab and back to Recap tab
       const planTab = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
@@ -235,13 +214,14 @@ describe("WeeklyStudioApp", () => {
       await act(async () => {
         planTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       });
-      expect(el.querySelector(".recap-personal-card")).toBeNull();
+      expect(el.querySelector(".recap-journal")).toBeNull();
 
       await act(async () => {
         recapTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       });
 
-      expect(el.querySelector(".recap-personal-body")?.getAttribute("data-blurred")).toBe("true");
+      expect(el.querySelector(".recap-journal")).not.toBeNull();
+      expect(el.textContent).not.toContain(note);
     } finally {
       unmount();
     }
@@ -259,24 +239,6 @@ describe("WeeklyStudioApp", () => {
       });
       expect(document.activeElement).not.toBe(box);
       expect(invokeMock).not.toHaveBeenCalledWith("close_weekly_studio", undefined);
-    } finally {
-      unmount();
-    }
-  });
-
-  it("sanitizes malformed optional yearGoals (e.g. [null]) without crashing the weekly recap", async () => {
-    focusResponse = {
-      content: JSON.stringify({
-        ...focusFixture,
-        yearGoals: [null, { title: 123 }, { title: "   " }],
-      }),
-      mtime: 1,
-    };
-
-    const { el, unmount } = await renderStudio();
-    try {
-      expect(el.textContent).toContain(weekFixture.recap.headline);
-      expect(el.querySelector(".recap-year-goals")).toBeNull();
     } finally {
       unmount();
     }
