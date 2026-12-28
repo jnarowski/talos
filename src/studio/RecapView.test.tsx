@@ -182,7 +182,7 @@ describe("coaches", () => {
   const base = () => week().coaches![0];
 
   it("leads with the level out of 10, the hits and the tip, and opens for the rest", async () => {
-    const coach = { ...base(), level: { score: 7.5, name: "Multi-agent", week: 7 } };
+    const coach = { ...base(), level: { score: 7.5, name: "Multi-agent", week: 7 }, history: base().history!.slice(-1) };
     await show(week((x) => (x.coaches = [coach])));
     for (const part of ["7.5/10", "Level 7 · Multi-agent", `scored 7 this week · ${coach.hits}/${coach.chances} hits this week`, coach.tip!]) {
       expect(card(coach.slug).textContent).toContain(part);
@@ -192,6 +192,34 @@ describe("coaches", () => {
     expect(card(coach.slug).textContent).toContain(coach.best!);
     expect(card(coach.slug).textContent).toContain(coach.miss!);
     expect(card(coach.slug).querySelectorAll(".recap-coach-measure")).toHaveLength(2);
+  });
+  it("says how the level moved and what holds it back, weakest first", async () => {
+    const at = (week: string, level: number, strong: number, weak: number) => ({
+      week,
+      level,
+      measures: [{ label: "Reused setup", hits: strong, chances: 10 }, { label: "Out of the middle", hits: weak, chances: 10 }],
+    });
+    // The latest week alone would put them the other way round.
+    const history = [at("2026-W51", 5.3, 9, 0), at("2026-W52", 5.4, 2, 3)];
+    const coach = { ...base(), level: { score: 5.4, name: "last four weeks" }, history, hits: 0, chances: 0 };
+    await show(week((x) => (x.coaches = [coach])));
+    expect(card(coach.slug).textContent).toContain("0.1 higher than the week before · most room: out of the middle");
+    expect(card(coach.slug).textContent).not.toContain("Level 5");
+    await open(coach.slug);
+    const rows = [...card(coach.slug).querySelectorAll(".recap-coach-measure")].map((r) => r.textContent);
+    expect(rows[1]).toContain("Out of the middle");
+    expect(rows[2]).toContain("Reused setup");
+    history[0].week = "2026-W49";
+    history[0].level = 5.6;
+    await show(week((x) => (x.coaches = [coach])));
+    expect(card(coach.slug).textContent).toContain("0.2 lower than the last score");
+  });
+  it("shows the moments with a miss first", async () => {
+    const m = (date: string, hit: boolean) => ({ date, measure: "Clear brief", hit, whatHappened: `On ${date}` });
+    await show(week((x) => (x.coaches = [{ ...base(), moments: [m("2027-02-15", true), m("2027-02-16", false), m("2027-02-17", true), m("2027-02-18", false)] }])));
+    await open(base().slug);
+    const shown = [...card(base().slug).querySelectorAll(".recap-coach-moment p")].map((p) => p.textContent);
+    expect(shown).toEqual(["On 2027-02-16", "On 2027-02-18", "On 2027-02-15"]);
   });
   it("leads with the first measure when there is no level, even in a week off", async () => {
     const history = [1, 1, 2, 3, 4, 3, 2, 5].map((hits, i) => ({ week: `2026-W${42 + i}`, measures: [{ label: "Asked first", hits, chances: 10 }] }));

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { WeekCoach, WeekCoachWeek, WeekProtectedTime } from "../widgets/week";
 import { plainButton } from "./planUi";
 import { faint, heading, textLink } from "./RecapView";
-import { dayOf, formatMinutes, formatPercent, measureStats, mondayOfWeek, monthOf, protectedMinutes, type MeasureStats } from "./recapUtils";
+import { addDaysIso, dayOf, formatMinutes, formatPercent, measureStats, mondayOfWeek, monthOf, protectedMinutes, type MeasureStats } from "./recapUtils";
 
 const eyebrow = "text-[10.5px] tracking-wider uppercase";
 
@@ -94,6 +94,25 @@ const fractionOf = (value: ReactNode, whole: number) => (
 
 const weeksText = (n: number) => (n === 1 ? "in its one scored week" : `over ${n} scored weeks`);
 
+/** The latest week's measures, weakest first over recent weeks. */
+function weakestFirst(history: WeekCoachWeek[]) {
+  const rate = (label: string) => measureStats(history, label)?.rate ?? Infinity;
+  return [...(history[history.length - 1]?.measures ?? [])].sort((a, b) => (rate(a.label) < rate(b.label) ? -1 : rate(a.label) > rate(b.label) ? 1 : 0));
+}
+
+/** How the level moved since the last scored week and what holds it back, or null with no earlier level. */
+function levelFacts(score: number, history: WeekCoachWeek[]): string[] | null {
+  const before = history[history.length - 2];
+  if (before?.level === undefined) return null;
+  const gap = Math.round((score - before.level) * 10) / 10;
+  const since = mondayOfWeek(before.week) === addDaysIso(mondayOfWeek(history[history.length - 1].week), -7) ? "the week before" : "the last score";
+  const weakest = weakestFirst(history).find((m) => measureStats(history, m.label));
+  return [
+    gap === 0 ? `Same as ${since}` : `${Math.abs(gap)} ${gap > 0 ? "higher" : "lower"} than ${since}`,
+    ...(weakest ? [`most room: ${weakest.label.toLowerCase()}`] : []),
+  ];
+}
+
 /** A level leads when there is one, then the coach's first measure over recent weeks, then this week's hits. */
 function coachHeadline(coach: WeekCoach): { score: ReactNode; facts: (string | false)[] } {
   const { level, hits, chances } = coach;
@@ -103,7 +122,7 @@ function coachHeadline(coach: WeekCoach): { score: ReactNode; facts: (string | f
     return {
       score: fractionOf(level.score, 10),
       facts: [
-        `Level ${Math.floor(level.score)}${level.name ? ` · ${level.name}` : ""}`,
+        ...(levelFacts(level.score, history) ?? [`Level ${Math.floor(level.score)}${level.name ? ` · ${level.name}` : ""}`]),
         level.week !== undefined && `scored ${level.week} this week`,
         thisWeek,
       ],
@@ -190,6 +209,8 @@ function HistoryRow({ label, value, detail, bars }: { label: string; value: stri
 function CoachHistory({ history }: { history: WeekCoachWeek[] }) {
   const latest = history[history.length - 1];
   const levels = history.filter((h) => h.level !== undefined);
+  // Without a level the first measure is the headline, so the coach's own order stays.
+  const measures = levels.length > 0 ? weakestFirst(history) : latest.measures;
   return (
     <div className="recap-coach-history">
       <div className={cn(eyebrow, "text-[#eeece6]/48")}>
@@ -207,7 +228,7 @@ function CoachHistory({ history }: { history: WeekCoachWeek[] }) {
             }))}
           />
         )}
-        {latest.measures.map(({ label, hits, chances }) => {
+        {measures.map(({ label, hits, chances }) => {
           const stats = measureStats(history, label);
           return (
             <HistoryRow
@@ -240,7 +261,7 @@ function Point({ label, text, accent = false }: { label: string; text: string; a
 
 type Moment = NonNullable<WeekCoach["moments"]>[number];
 
-/** One event is often scored on several measures; show it once with all of them. */
+/** One event is often scored on several measures; show it once with all of them. Events with a miss come first. */
 function groupMoments(moments: Moment[]) {
   const groups = new Map<string, { date: string; whatHappened: string; scores: Moment[] }>();
   for (const m of moments) {
@@ -249,7 +270,8 @@ function groupMoments(moments: Moment[]) {
     if (group) group.scores.push(m);
     else groups.set(key, { date: m.date, whatHappened: m.whatHappened, scores: [m] });
   }
-  return [...groups.values()];
+  const missed = (g: { scores: Moment[] }) => g.scores.some((s) => !s.hit);
+  return [...groups.values()].sort((a, b) => Number(missed(b)) - Number(missed(a)));
 }
 
 function CoachDetail({ coach }: { coach: WeekCoach }) {

@@ -160,6 +160,30 @@ describe("WeeklyStudioApp", () => {
     }
   });
 
+  it("picks up a new recap when you come back to the window, and keeps the old one if the read fails", async () => {
+    const { el, unmount } = await renderStudio();
+    const comeBack = () =>
+      act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    try {
+      await act(async () => el.querySelector<HTMLElement>(".recap-coach-toggle")!.click());
+      const headline = "A newer recap";
+      weekResponse = { content: JSON.stringify({ ...weekFixture, recap: { ...weekFixture.recap, headline } }), mtime: 2 };
+      await comeBack();
+      expect(el.textContent).toContain(headline);
+      expect(el.querySelector(".recap-coach-panel")).not.toBeNull();
+      for (const bad of [null, new Error("busy"), { content: "{}", mtime: 3 }]) {
+        weekResponse = bad;
+        await comeBack();
+        expect(el.textContent).toContain(headline);
+      }
+    } finally {
+      unmount();
+    }
+  });
+
   it("shows a graceful empty state when week.json does not exist yet", async () => {
     weekResponse = null;
     const { el, unmount } = await renderStudio();

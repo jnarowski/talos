@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Calendar, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { subscribe } from "../sdk/events";
@@ -51,10 +51,12 @@ export default function WeeklyStudioApp({
   const [fullscreen, setFullscreen] = useState(false);
   const [personalHidden, setPersonalHidden] = useState(false);
 
+  const shown = useRef<string | null>(null);
   const load = useCallback(async () => {
     setState({ kind: "loading" });
     try {
       const weekFile = await readConfigFile("week.json");
+      shown.current = weekFile?.content ?? null;
       if (!weekFile) {
         setState({ kind: "empty" });
         return;
@@ -71,6 +73,21 @@ export default function WeeklyStudioApp({
     } catch (err) {
       setState({ kind: "error", message: err instanceof Error ? err.message : String(err) });
     }
+  }, []);
+
+  // Coming back to the window picks up a new recap in place, so open rows and the plan stay as they were.
+  useEffect(() => {
+    const refresh = async () => {
+      const content = (await readConfigFile("week.json").catch(() => null))?.content;
+      if (!content || content === shown.current) return;
+      const week = parseWeek(content);
+      if (!week) return;
+      shown.current = content;
+      setState({ kind: "ready", week });
+    };
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   const closeStudio = useCallback(() => {
