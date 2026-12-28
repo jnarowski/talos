@@ -8,11 +8,12 @@ import {
   type PlanDraft,
   type PlanTask,
   addNew,
+  clearDate,
   firstGap,
   isLeftOver,
   isParked,
   isRecurring,
-  planAnyDay,
+  planByFriday,
   planDay,
   planOnDay,
   planTasks,
@@ -41,7 +42,7 @@ function taskLine(t: PlanTask, monday: string): string {
     isRecurring(t) && `repeats ${t.task!.due!.string ?? ""}`.trim(),
     t.task?.labels?.length && `labels ${t.task.labels.join(", ")}`,
     isLeftOver(t, monday) && "left from last week",
-    t.place.day ? `planned ${t.place.day}${t.place.start === null ? "" : ` ${time(t.place.start)}`}` : t.place.picked && "planned any day",
+    t.place.day && `planned ${t.place.day}${t.place.start === null ? "" : ` ${time(t.place.start)}`}`,
   ].filter(Boolean);
   const lines = [`- [${t.id}] ${t.title} · ${facts.join(" · ")}`];
   if (t.task?.description) lines.push(`  description: ${clip(t.task.description, 300)}`);
@@ -92,7 +93,7 @@ export function planContext(
     for (const r of p.rows) if (r.kind === "event") out.push(`  ${time(r.start)}-${time(r.end)} ${r.title}${r.optional ? " (optional, doesn't block)" : ""}`);
   }
 
-  const own = tasks.filter((t) => !t.suggested);
+  const own = tasks.filter((t) => !t.suggested && !t.agent);
   const list = (title: string, items: PlanTask[]) => items.length && out.push(`\n## ${title}`, ...items.map((t) => taskLine(t, monday)));
   list("Open tasks", own.filter((t) => !isParked(t)));
   list("Suggested from meetings, not accepted yet", tasks.filter((t) => t.suggested));
@@ -168,10 +169,6 @@ export function applyPatch(draft: PlanDraft, ctx: PlanContext, patch: Json, mond
     }
     let id = known.id;
     const day = item.day === undefined || item.day === null ? item.day : dayOf(item.day, known.title);
-    if (day === "any" && isRecurring(known)) {
-      skipped.push(`${known.title}: it repeats, so it needs a day`);
-      continue;
-    }
     if (known.suggested && typeof day === "string") {
       // Planning a suggestion accepts it: a real task takes its place.
       const added = addNew(next, { title: known.title, goalId: known.goalId, suggestion: ctx.data.tasks.find((t) => t.id === known.id), edit: next.edits[known.id] });
@@ -208,10 +205,13 @@ export function applyPatch(draft: PlanDraft, ctx: PlanContext, patch: Json, mond
   }
 
   // Lift everything that moves first, so tasks can trade places.
-  for (const { id } of toPlace) next = planAnyDay(next, id);
+  for (const { id } of toPlace) next = clearDate(next, id);
   toPlace.sort((a, b) => Number(a.start === null) - Number(b.start === null) || (a.start ?? 0) - (b.start ?? 0));
   for (const { id, day, start } of toPlace) {
-    if (day === "any") continue;
+    if (day === "any") {
+      next = planByFriday(next, id, monday);
+      continue;
+    }
     const all = planTasks(ctx.data, next);
     const length = all.find((t) => t.id === id)?.minutes ?? 30;
     const open = planDay(day, ctx.data.events, all, ctx.hours, ctx.now);

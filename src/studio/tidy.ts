@@ -6,10 +6,11 @@ import {
   type PlanDraft,
   type PlanTask,
   addNew,
+  clearDate,
   isParked,
   isRecurring,
   moveToNextWeek,
-  planAnyDay,
+  planByFriday,
   sameName,
   shownLabels,
 } from "./weekPlan";
@@ -32,7 +33,7 @@ export type TidyGroup = { id: "suggested" | "inbox" | "attention" | "project"; t
 export const inboxId = (data: PlanData) => data.projects.find((p) => p.inbox_project)?.id;
 
 /** Tasks to go through. `project` adds everything in one project, when you ask for it. */
-export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, today: string, project: string | null = null): TidyGroup[] {
+export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, today: string, project: string | null = null, repeats: Map<string, PlanTask> = new Map()): TidyGroup[] {
   const inbox = inboxId(data);
   const known = new Set(data.tasks.map((t) => t.id));
   // A subtask goes where its parent goes.
@@ -42,10 +43,12 @@ export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, 
     // Where Todoist has it, so a task stays in its group while you change its project.
     const saved = data.tasks.find((x) => x.id === t.id)?.project_id;
     if (saved === inbox && !isParked(t)) return "inbox";
+    // What your agents work on is theirs to sort, unless you ask for the project.
+    if (t.agent) return project !== null && saved === project ? "project" : null;
     const idea = draft.ideas[t.id];
-    if (idea?.duplicate || idea?.ask || idea?.remove || idea?.title) return "attention";
+    if (repeats.has(t.id) || (idea?.duplicateId && tasks.some((x) => x.id === idea.duplicateId)) || idea?.ask || idea?.remove || idea?.title) return "attention";
     // Already given a day in this plan: taken care of.
-    const planned = t.place.picked && t.place.day !== null && t.place.day >= today;
+    const planned = t.place.day !== null && t.place.day >= today;
     if (isStale(t, today) && !planned) return "attention";
     return project !== null && saved === project && !isParked(t) ? "project" : null;
   };
@@ -86,27 +89,29 @@ export const setEdit = (draft: PlanDraft, id: string, edit: Edit): PlanDraft => 
   edits: { ...draft.edits, [id]: { ...draft.edits[id], ...edit } },
 });
 
-export const clearDate = (draft: PlanDraft, id: string): PlanDraft => ({
-  ...draft,
-  places: { ...draft.places, [id]: { day: null, start: null, picked: false } },
-});
+/** Give a task a due date, or null for none. It keeps the time it had. */
+export const setDay = (draft: PlanDraft, t: PlanTask, day: string | null): PlanDraft =>
+  t.suggested ? setEdit(draft, t.id, { day }) : { ...draft, places: { ...draft.places, [t.id]: { day, start: day ? t.place.start : null } } };
 
-const markTidied = (draft: PlanDraft, id: string): PlanDraft => ({ ...draft, tidied: { ...draft.tidied, [id]: draft.places[id] ?? true } });
+export const markTidied = (draft: PlanDraft, id: string): PlanDraft => ({ ...draft, tidied: { ...draft.tidied, [id]: draft.places[id] ?? true } });
 
 /** Take Claude's idea with your own changes, and tick the task off the list. A suggestion becomes a real task. */
 export function accept(draft: PlanDraft, data: PlanData, t: PlanTask, monday: string): PlanDraft {
   const { minutes, when, ...edit } = filledIn(t, draft, data);
   let next = Object.keys(edit).length ? setEdit(draft, t.id, edit) : draft;
   if (t.suggested) {
-    const mine = next.edits[t.id];
-    const added = addNew(next, { title: mine?.title ?? t.title, goalId: t.goalId, suggestion: data.tasks.find((x) => x.id === t.id), edit: mine ?? {} });
-    next = markTidied(clearDate(added.draft, added.id), added.id);
+    const { day, ...mine } = next.edits[t.id] ?? {};
+    const saved = data.tasks.find((x) => x.id === t.id)!;
+    // Without a date, the one it was suggested for goes too.
+    const suggestion = day === null ? { ...saved, description: saved.description?.replace(/^Due: .*\n?/m, "") } : saved;
+    const added = addNew(next, { title: mine.title ?? t.title, goalId: t.goalId, suggestion, edit: mine });
+    next = markTidied({ ...added.draft, places: { ...added.draft.places, [added.id]: { day: day ?? null, start: null } } }, added.id);
     const value = minutes ?? t.minutes;
     return value ? { ...next, minutes: { ...next.minutes, [added.id]: { value, by: "you" } } } : next;
   }
   if (minutes) next = { ...next, minutes: { ...next.minutes, [t.id]: { value: minutes, by: "you" } } };
   if (when === "none") next = clearDate(next, t.id);
-  if (when === "any") next = planAnyDay(next, t.id);
+  if (when === "any") next = planByFriday(next, t.id, monday);
   if (when === "next") next = moveToNextWeek(next, t.id, monday);
   return markTidied(next, t.id);
 }
@@ -115,7 +120,7 @@ export function accept(draft: PlanDraft, data: PlanData, t: PlanTask, monday: st
 export function someday(draft: PlanDraft, data: PlanData, t: PlanTask, monday: string, known: string[]): PlanDraft {
   const label = known.find((l) => sameName(l, "Someday")) ?? "Someday";
   const labels = [...new Set([...(filledIn(t, draft, data).labels ?? shownLabels(t.task!)), label])];
-  const labeled = setEdit(draft, t.id, { labels });
+  const labeled = setEdit(draft, t.id, t.suggested ? { labels, day: null } : { labels });
   return accept(t.suggested || !t.dueDay || isRecurring(t) ? labeled : clearDate(labeled, t.id), data, t, monday);
 }
 
@@ -127,7 +132,15 @@ export const resolve = (draft: PlanDraft, id: string, outcome: Outcome): PlanDra
 /** Take back what tidying up decided about a task, so it's on the list again. */
 export function undoTidy(draft: PlanDraft, id: string): PlanDraft {
   const without = <T,>(record: Record<string, T>, ...ids: (string | undefined)[]) => Object.fromEntries(Object.entries(record).filter(([k]) => !ids.includes(k)));
-  if (id in draft.outcomes) return { ...draft, outcomes: without(draft.outcomes, id) };
+  if (id in draft.outcomes) {
+    const next = { ...draft, outcomes: without(draft.outcomes, id), merged: without(draft.merged, id) };
+    const merge = draft.merged[id];
+    if (!merge) return next;
+    // The task it went into goes back to how it was.
+    const back = <T,>(record: Record<string, T>, value: T | undefined) => (value === undefined ? without(record, merge.into) : { ...record, [merge.into]: value });
+    const { edit, place, minutes } = merge.before;
+    return { ...next, edits: back(next.edits, edit), places: back(next.places, place), minutes: back(next.minutes, minutes) };
+  }
   return {
     ...draft,
     tidied: without(draft.tidied, id),
@@ -149,10 +162,10 @@ export const isSorted = (t: PlanTask, draft: PlanDraft, data: PlanData) => {
   return !idea?.ask && !idea?.duplicate && !idea?.remove && (draft.edits[t.id]?.projectId ?? filledIn(t, draft, data).projectId) !== undefined;
 };
 
-/** Every place a task can go, by name. */
-export function places(data: PlanData): { projectId: string; sectionId: string | null; name: string }[] {
+/** Every place a task can go, by name. The Agent board only when asked: starting an agent is up to you, not Claude. */
+export function places(data: PlanData, withAgent = false): { projectId: string; sectionId: string | null; name: string }[] {
   return data.projects
-    .filter((p) => !p.inbox_project && !sameName(p.name, "Agent"))
+    .filter((p) => !p.inbox_project && (withAgent || !sameName(p.name, "Agent")))
     .flatMap((p) => [
       { projectId: p.id, sectionId: null, name: p.name },
       ...data.sections.filter((s) => s.project_id === p.id).map((s) => ({ projectId: p.id, sectionId: s.id, name: `${p.name} / ${s.name}` })),
@@ -197,6 +210,7 @@ export function applyIdeas(draft: PlanDraft, data: PlanData, tasks: PlanTask[], 
       ask: text(item.ask),
       duplicate: byId.get(String(item.duplicateOf)) && item.duplicateOf !== t.id ? byId.get(String(item.duplicateOf))!.title : undefined,
       // Only a suggestion can be dismissed, and only a real task deleted.
+      duplicateId: byId.get(String(item.duplicateOf)) && item.duplicateOf !== t.id ? String(item.duplicateOf) : undefined,
       remove: remove === (t.suggested ? "delete" : "dismiss") ? undefined : remove,
       when: oneOf(WHENS, item.when),
     };

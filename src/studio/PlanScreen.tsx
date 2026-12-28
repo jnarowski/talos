@@ -8,17 +8,11 @@ import { messageText } from "../ai/transport";
 import { useAssistantThreads } from "../ai/useAssistantThreads";
 import { type CalEvent, agendaCalendars } from "../widgets/calendar";
 import {
-  type Task,
   type TodoistComment,
-  type TodoistProject,
-  type TodoistSection,
   addComment,
   closeTask,
   fetchComments,
   fetchLabelColors,
-  fetchProjects,
-  fetchSections,
-  fetchTasks,
   isoDay,
   reopenTask,
 } from "../widgets/todoist";
@@ -31,7 +25,9 @@ import { TidyView } from "./TidyView";
 import { applyPatch, isTidyOnly, planContext, planThreadId, readPatches, showReply } from "./planClaude";
 import { IconButton, barButton, linkButton, plainButton, quietButton, textField } from "./planUi";
 import { addDaysIso } from "./recapUtils";
+import { type Loaded, loadTasks, readStore, writeStore } from "./planStore";
 import { savePlan } from "./savePlan";
+import { findRepeats } from "./merge";
 import { TIDY_BATCH, subtasksOf, tidyGroups } from "./tidy";
 import {
   type PlanContext,
@@ -45,17 +41,14 @@ import {
   clearPlan,
   clock,
   duration,
-  emptyDraft,
   hasPlanChanges,
-  hasSavedPlan,
+  fridayOf,
   inWeek,
-  isAnyDay,
   isHiddenLabel,
-  isPlanned,
   isRecurring,
   moveToNextWeek,
   plainTitle,
-  planAnyDay,
+  planByFriday,
   planDay,
   planGoals,
   planOnDay,
@@ -74,7 +67,6 @@ import {
   weekday,
 } from "./weekPlan";
 
-const STORE = "talos-week-plan";
 /** The most tasks to read comments for, so opening the screen stays quick. */
 const COMMENT_CAP = 40;
 const COMMENT_BATCH = 8;
@@ -83,25 +75,6 @@ const CALENDAR_SLOW_MS = 5_000;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-type Stored = { week: string; draft: PlanDraft; seen: string[]; tidySkipped: boolean };
-
-/** Unsaved changes survive closing the window, until the next week comes up. */
-function readStore(week: string): Stored {
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORE) ?? "null") as Stored | null;
-    if (stored?.week === week && stored.draft) return { week, draft: { ...emptyDraft(), ...stored.draft }, seen: stored.seen ?? [], tidySkipped: stored.tidySkipped ?? false };
-  } catch {
-    // Unreadable: start fresh.
-  }
-  return { week, draft: emptyDraft(), seen: [], tidySkipped: false };
-}
-
-type Loaded = { tasks: Task[]; projects: TodoistProject[]; sections: TodoistSection[] };
-
-async function loadTasks(): Promise<Loaded> {
-  const [tasks, projects, sections] = await Promise.all([fetchTasks("!assigned to: others"), fetchProjects(), fetchSections()]);
-  return { tasks, projects, sections };
-}
 
 type Props = {
   /** Null when there's no usable week.json. */
@@ -128,23 +101,19 @@ export default function PlanScreen(props: Props) {
 function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }: Props & { now: Date; planWeek: string }) {
   const today = isoDay(now);
   const [monday, setMonday] = useState(planWeek);
-  const isPlanWeek = monday === planWeek;
 
   const [stored] = useState(() => readStore(planWeek));
   const [draft, setDraft] = useState(stored.draft);
   const seenReplies = useRef(new Set(stored.seen));
   /** You moved on from tidying up, so this week opens on the plan. */
   const tidySkipped = useRef(stored.tidySkipped);
+  /** You saved a plan for this week, so there's nothing left to draft. */
+  const planSaved = useRef(stored.planSaved);
   // Every reply goes through `seenReplies`, so one that came in while the window was closed still counts.
   const seededThreads = useRef(new Set([planThreadId(planWeek)]));
   const store = useCallback(
-    (next: PlanDraft) => {
-      try {
-        localStorage.setItem(STORE, JSON.stringify({ week: planWeek, draft: next, seen: [...seenReplies.current], tidySkipped: tidySkipped.current } satisfies Stored));
-      } catch (e) {
-        console.error("saving the plan draft:", e);
-      }
-    },
+    (next: PlanDraft) =>
+      writeStore({ ...readStore(planWeek), draft: next, seen: [...seenReplies.current], tidySkipped: tidySkipped.current, planSaved: planSaved.current }),
     [planWeek],
   );
   useEffect(() => store(draft), [draft, store]);
@@ -238,17 +207,18 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const tasks = useMemo(() => planTasks(data, live), [data, live]);
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const days = weekDays(monday, hours.includeWeekend, tasks);
-  const planned = useCallback((t: PlanTask) => isPlanned(t, monday, isPlanWeek), [monday, isPlanWeek]);
+  const planned = useCallback((t: PlanTask) => inWeek(t.place.day, monday), [monday]);
 
   const firstDay = (start: string) => (inWeek(today, start) && weekDays(start, hours.includeWeekend, []).includes(today) ? today : start);
   const [view, setView] = useState<View>(() => firstDay(planWeek));
   const [chosen, setChosen] = useState<Source | null>(null);
   // Tidying up comes first, but only when there's something to sort and nothing is planned yet.
   const [tidyProject, setTidyProject] = useState<string | null>(null);
-  const tidy = useMemo(() => tidyGroups(tasks, data, live, today, tidyProject), [tasks, data, live, today, tidyProject]);
+  const repeats = useMemo(() => findRepeats(data, tasks), [data, tasks]);
+  const tidy = useMemo(() => tidyGroups(tasks, data, live, today, tidyProject, repeats), [tasks, data, live, today, tidyProject, repeats]);
   const toSort = tidy.filter((g) => g.id === "suggested" || g.id === "inbox").reduce((sum, g) => sum + g.tasks.length, 0);
   const opensTidy = useRef<boolean | null>(null);
-  if (loaded && opensTidy.current === null) opensTidy.current = toSort > 0 && !tidySkipped.current && !hasPlanChanges(live) && !hasSavedPlan(loaded.tasks, planWeek);
+  if (loaded && opensTidy.current === null) opensTidy.current = toSort > 0 && !tidySkipped.current && !hasPlanChanges(live) && !planSaved.current;
   const source: Source = chosen ?? (opensTidy.current ? "tidy" : "recommended");
   const tidying = source === "tidy";
   const showSource = (s: Source, project: string | null = null) => {
@@ -281,7 +251,6 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   // --- Changing the plan ---
 
   const movedTo = (t: PlanTask) => {
-    if (isAnyDay(t)) return `“${t.title}” is planned for this week, any day.`;
     if (!inWeek(t.place.day, monday)) return `“${t.title}” moved to next week.`;
     const at = t.place.start === null ? ", but no free slot fits it" : ` at ${clock(t.place.start)}`;
     return `“${t.title}” is on ${weekday(t.place.day!)}${at}.`;
@@ -302,7 +271,6 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const move = (id: string, to: View, at?: number) => {
     const t = byId.get(id);
     if (!t || saving) return;
-    if (to === "any" && isRecurring(t)) return setNotice({ text: `“${t.title}” repeats, so it needs a day.` });
     let next = live;
     let target = id;
     if (t.suggested && t.task) {
@@ -311,10 +279,10 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
       target = added.id;
       if (detail === id) setDetail(target);
     }
-    if (to === "any") next = planAnyDay(next, target);
+    if (to === "friday") next = planByFriday(next, target, monday);
     else if (to === "next") next = moveToNextWeek(next, target, monday);
     else next = planOnDay(next, ctx, target, to, at);
-    change(next, target);
+    change(next, target, to === "friday" ? `“${t.title}” is due by Friday.` : undefined);
   };
 
   const remove = (id: string) => {
@@ -355,13 +323,13 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     const added = addNew(live, { title, goalId: null });
     let next = added.draft;
     if (addDay === "next") next = moveToNextWeek(next, added.id, monday);
-    else if (addDay !== "any") next = planOnDay(next, ctx, added.id, addDay);
+    else next = planOnDay(next, ctx, added.id, addDay);
     change(next, added.id);
   };
 
   /** Where + and new tasks go: the open day, unless it's over. */
-  const addDay = view === "any" || view === "next" || view >= today ? view : (days.find((d) => d >= today) ?? "next");
-  const addName = addDay === "any" ? "any day" : addDay === "next" ? "next week" : weekday(addDay);
+  const addDay = view === "next" || view >= today ? view : (days.find((d) => d >= today) ?? "next");
+  const addName = addDay === "next" ? "next week" : weekday(addDay);
 
   const actions: TaskActions = {
     open: setDetail,
@@ -373,10 +341,10 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     canRemove: (t) => canUnplan(t, live),
   };
 
-  const changes = useMemo(() => changedTasks(data, live), [data, live]);
+  const changes = useMemo(() => changedTasks(data, live, planWeek), [data, live, planWeek]);
   const leaving = Object.keys(live.outcomes).length;
   const unsaved = changes.length + leaving;
-  const deleting = data.tasks.filter((t) => live.outcomes[t.id] === "deleted");
+  const deleting = data.tasks.filter((t) => live.outcomes[t.id] === "deleted" && !live.merged[t.id]);
   const [confirming, setConfirming] = useState(false);
   const save = async (toSave = live) => {
     setConfirming(false);
@@ -384,6 +352,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     setNotice(null);
     try {
       const result = await savePlan(data, toSave, planWeek);
+      planSaved.current ||= result.saved > 0 && hasPlanChanges(toSave);
       // Right away, in case the screen closes before the refresh.
       store(result.draft);
       const fresh = await refreshTasks();
@@ -422,17 +391,32 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const askedToSort = useRef(new Set<string>());
 
   const edited = hasPlanChanges(live);
-  const saved = loaded !== null && hasSavedPlan(loaded.tasks, planWeek);
+  const saved = planSaved.current;
   const askedToDraft = useRef(false);
   const canDraft = info !== null && info.claude_found && info.folder_exists;
-  const sort = useCallback(() => {
-    for (const t of waiting.slice(0, TIDY_BATCH)) askedToSort.current.add(t.id);
-    ask("Tidy up my tasks.");
-  }, [waiting, ask]);
+  /** Loading the tasks, then waiting for Claude's turn. */
+  const [rescan, setRescan] = useState<"loading" | "ready" | null>(null);
+  const startRescan = async () => {
+    setRescan("loading");
+    setNotice(null);
+    const fresh = await refreshTasks();
+    // Old suggestions are better than none when there's nothing to replace them.
+    if (!fresh || !canDraft) {
+      setNotice(fresh ? { text: "Reloaded from Todoist." } : { text: "Todoist didn’t reload. Try again.", error: true });
+      return setRescan(null);
+    }
+    askedToSort.current.clear();
+    setDraft((d) => ({ ...d, ideas: {} }));
+    setRescan("ready");
+  };
   useEffect(() => {
     if (!active || !tidying || !loaded || !commentsReady || !canDraft || working || saving) return;
-    if (waiting.slice(0, TIDY_BATCH).some((t) => !askedToSort.current.has(t.id))) sort();
-  }, [active, tidying, loaded, commentsReady, canDraft, working, saving, waiting, sort]);
+    // A rescan asks even with nothing waiting, for repeats among the tasks you've already filed.
+    if (rescan === "loading" || (!rescan && waiting.slice(0, TIDY_BATCH).every((t) => askedToSort.current.has(t.id)))) return;
+    for (const t of waiting.slice(0, TIDY_BATCH)) askedToSort.current.add(t.id);
+    setRescan(null);
+    ask(rescan ? "Tidy up my tasks again, from scratch." : "Tidy up my tasks.");
+  }, [active, tidying, loaded, commentsReady, canDraft, working, saving, waiting, rescan, ask]);
   useEffect(() => {
     if (!active || tidying || !ready || calendarError || !canDraft || working) return;
     // Without a thread the last request never went out, e.g. because the window closed.
@@ -513,7 +497,6 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
       : [{ id: source, title: null, tasks: sourceTasks(source, tasks, data, today) }].filter((g) => g.tasks.length);
 
   const nextMonday = addDaysIso(monday, 7);
-  const anyDay = isPlanWeek ? tasks.filter(isAnyDay) : [];
   const nextWeek = tasks.filter((t) => inWeek(t.place.day, nextMonday));
   const plans = new Map(days.map((d) => [d, planDay(d, data.events, tasks, hours, now)]));
   const strip = [
@@ -529,13 +512,12 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         dim: past || p.closed,
       };
     }),
-    ...(isPlanWeek ? [{ view: "any", name: "Any day", detail: anyDay.length ? "No set day" : "Empty", tasks: anyDay.length, droppable: true }] : []),
     { view: "next", name: "Next week", detail: "Decide then", tasks: nextWeek.length, droppable: true },
   ];
   const dayPlan = plans.get(view);
   const selected = detail ? byId.get(detail) : undefined;
   const viewOf = (t: PlanTask): View | null =>
-    isPlanWeek && isAnyDay(t) ? "any" : inWeek(t.place.day, monday) ? t.place.day : inWeek(t.place.day, nextMonday) ? "next" : null;
+    inWeek(t.place.day, monday) ? t.place.day : inWeek(t.place.day, nextMonday) ? "next" : null;
   const freeMinutes = [...plans.values()].reduce((sum, p) => sum + p.freeMinutes, 0);
   const plannedMinutes = tasks.filter(planned).reduce((sum, t) => sum + (t.minutes ?? 30), 0);
 
@@ -640,9 +622,9 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
             <span className="truncate text-[#e5674e]">Todoist didn’t refresh: {taskError}</span>
           ) : null}
         </div>
-        {tidying && waiting.length > 0 && !working && canDraft && (
-          <Button size="sm" variant="ghost" className={quietButton} onClick={sort}>
-            Sort the rest
+        {tidying && (
+          <Button size="sm" variant="ghost" className={cn("tidy-rescan", quietButton)} title="Reload Todoist and have Claude look at everything again. What you decided stays." disabled={working || saving || rescan !== null} onClick={() => void startRescan()}>
+            AI sort
           </Button>
         )}
         {tidying && (
@@ -710,7 +692,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
             className={quietButton}
             onClick={() => {
               setConfirming(false);
-              setDraft({ ...live, outcomes: Object.fromEntries(Object.entries(live.outcomes).filter(([, o]) => o !== "deleted")) });
+              setDraft({ ...live, outcomes: Object.fromEntries(Object.entries(live.outcomes).filter(([id, o]) => o !== "deleted" || live.merged[id])) });
             }}
           >
             {deleting.length === 1 ? "Keep it" : "Keep them"}
@@ -776,6 +758,8 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
           <section aria-label="Tidy up" className="min-h-0 overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-5 pb-72">
             <TidyView
               groups={tidy}
+              repeats={repeats}
+              tasks={byId}
               changed={changes}
               ctx={ctx}
               draft={live}
@@ -813,15 +797,15 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
               task={selected}
               goal={selected.goalId ? goalTitle(selected.goalId) : undefined}
               subtasks={tasks.filter((t) => t.task?.parent_id === selected.id)}
-              places={strip.filter((s) => s.droppable && !(s.view === "any" && isRecurring(selected))).map(({ view: v, name }) => ({ view: v, name }))}
-              current={viewOf(selected)}
+              places={strip.filter((s) => s.droppable).flatMap(({ view: v, name }) => (v === "next" && fridayOf(monday) >= today ? [{ view: "friday", name: "By Friday" }, { view: v, name }] : [{ view: v, name }]))}
+              current={selected.place.day === fridayOf(monday) && selected.place.start === null ? "friday" : viewOf(selected)}
               canRemove={canUnplan(selected, live)}
               onBack={() => setDetail(null)}
               onOpenTask={setDetail}
               onMinutes={(m) => actions.setMinutes(selected.id, m)}
               onMove={(to) => {
                 move(selected.id, to);
-                setView(to);
+                setView(to === "friday" ? fridayOf(monday) : to);
               }}
               onTime={(at) => {
                 const place = { ...selected.place, start: at };
@@ -869,8 +853,6 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
           <div className="mt-6">
             {dayPlan ? (
               <DayView plan={dayPlan} calendar={events ? "ready" : calendarError ? "failed" : "loading"} past={view < today} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id, at) => move(id, view, at)} />
-            ) : view === "any" ? (
-              <LooseView title="Any day this week" hint="Do these when there’s room." tasks={anyDay} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id) => move(id, "any")} />
             ) : (
               <LooseView title={weekLabel(nextMonday)} hint="Give these a day when you plan that week." tasks={nextWeek} selected={detail} look={look} actions={actions} dragging={dragging !== null} onDrop={(id) => move(id, "next")} />
             )}

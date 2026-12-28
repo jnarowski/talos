@@ -25,7 +25,7 @@ describe("applyPatch", () => {
     const { draft, changed, skipped } = applyPatch(emptyDraft(), ctx, { tasks: [{ id: "b", day: MON, start: "09:30", minutes: 45, goal: "ship", why: "Due soon" }, { id: "a", day: "any" }] }, MON);
     expect([changed, skipped]).toEqual([2, []]);
     expect(find(draft, "b")).toMatchObject({ place: { day: MON, start: 600 }, minutes: 45, guessed: true, goalId: "ship", why: "Due soon" });
-    expect(find(draft, "a").place).toEqual({ day: null, start: null, picked: true });
+    expect(find(draft, "a").place).toEqual({ day: "2027-01-01", start: null });
   });
   it("keeps your own times unless you agreed to a new one", () => {
     expect(find(applyPatch(emptyDraft(), ctx, { tasks: [{ id: "a", minutes: 30 }] }, MON).draft, "a").minutes).toBe(60);
@@ -37,10 +37,10 @@ describe("applyPatch", () => {
     expect(skipped).toEqual(["unknown task zzz", "Task a: not a day in this plan"]);
     expect(find(draft, "b").place.day).toBe(MON);
   });
-  it("turns a planned suggestion into a new task, and puts a new task on any day unless it has one", () => {
+  it("turns a planned suggestion into a new task, and makes a new task due by Friday unless it has a day", () => {
     const { draft } = applyPatch(emptyDraft(), ctx, { tasks: [{ id: "s", day: MON }], newTasks: [{ title: "Call Sam", goal: "ship", minutes: 15 }] }, MON);
     expect(Object.values(draft.added)).toMatchObject([{ title: "Task s", suggestion: { id: "s" } }, { title: "Call Sam", goalId: "ship" }]);
-    expect(planTasks(ctx.data, draft).find((t) => t.title === "Call Sam")!.place).toEqual({ day: null, start: null, picked: true });
+    expect(planTasks(ctx.data, draft).find((t) => t.title === "Call Sam")!.place).toEqual({ day: "2027-01-01", start: null });
   });
 });
 

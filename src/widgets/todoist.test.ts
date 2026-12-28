@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Task, dayLabel, dayPhrase, deadlineInfo, groupTasks, labelColors, movedDue, nextDays, viewFilter, withEmptyDays } from "./todoist";
+import { type Task, dayLabel, dayPhrase, deadlineInfo, groupTasks, labelColors, movedDue, nextDays, sidebarOrder, viewFilter, withEmptyDays } from "./todoist";
 
 const task = (id: string, date: string | null, priority = 1): Task => ({
   id,
@@ -102,4 +102,10 @@ describe("rescheduling", () => {
     expect(filled.map((g) => g.key)).toEqual(["0", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"]);
     expect(filled.find((g) => g.key === "2026-11-06")!.tasks).toHaveLength(1);
   });
+});
+
+it("lists projects as Todoist's sidebar does", () => {
+  const p = (id: string, child_order: number, extra = {}) => ({ id, name: id, child_order, ...extra });
+  const shuffled = [p("agent", 5, { workspace_id: "w" }), p("talos", 5, { parent_id: "projects" }), p("work", 6), p("blog", 4, { parent_id: "projects" }), p("projects", 2), p("personal", 0), p("orphan", 9, { parent_id: "gone" })];
+  expect(sidebarOrder(shuffled).map((x) => x.id)).toEqual(["personal", "projects", "blog", "talos", "work", "orphan", "agent"]);
 });

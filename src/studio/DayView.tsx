@@ -7,7 +7,7 @@ import { Estimate, IconButton, plainButton, textField } from "./planUi";
 import { type DayPlan, type PlanTask, clock, duration, shortDay, weekday } from "./weekPlan";
 
 /** A day (YYYY-MM-DD), this week without a day, or next week. */
-export type View = string | "any" | "next";
+export type View = string | "next";
 
 type StripItem = { view: View; name: string; detail: ReactNode; tasks: number; droppable: boolean; dim?: boolean };
 
@@ -66,8 +66,8 @@ function StripDay({ item, on, dragging, onOpen, onDrop }: { item: StripItem; on:
 
 export function DayStrip({ items, view, dragging, onOpen, onDrop }: { items: StripItem[]; view: View; dragging: boolean; onOpen: (v: View) => void; onDrop: (id: string, v: View) => void }) {
   return (
-    // The last ones have the longest names.
-    <div className="-mx-2.5 grid gap-1 @2xl:-mx-3" style={{ gridTemplateColumns: items.map((i) => (i.view === "any" || i.view === "next" ? "minmax(0, 1.6fr)" : "minmax(0, 1fr)")).join(" ") }}>
+    // The last one has the longest name.
+    <div className="-mx-2.5 grid gap-1 @2xl:-mx-3" style={{ gridTemplateColumns: items.map((i) => (i.view === "next" ? "minmax(0, 1.6fr)" : "minmax(0, 1fr)")).join(" ") }}>
       {items.map((item) => (
         <StripDay key={item.view} item={item} on={item.view === view} dragging={dragging} onOpen={() => onOpen(item.view)} onDrop={(id) => onDrop(id, item.view)} />
       ))}
@@ -198,7 +198,7 @@ export function DayView({ plan, calendar, past, onDrop, selected, look, actions,
   );
 }
 
-/** Any day and Next week: tasks without a place in a day. */
+/** Next week: tasks without a place in a day. */
 export function LooseView({ title, hint, tasks, onDrop, selected, look, actions, dragging }: Shared & { title: string; hint: string; tasks: PlanTask[]; onDrop: (id: string) => void }) {
   const drop = useDrop(onDrop);
   return (

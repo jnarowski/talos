@@ -26,7 +26,7 @@ Defaults to `9..15` local time, weekdays only (`includeWeekend: false`). Set `in
 
 All sections are optional so producers can write a Friday recap, a Monday draft plan, or both:
 
-- **`plan`**: `{ status: "draft" | "confirmed", confirmedAt?, priorities[], practice, letGo, focusBlocks[], capacity }`. `plan.practice` (or `recap.practice` as fallback) appears as the one-line weekly practice whisper in Talos's Theme widget. The Plan screen reads `priorities`, `practice` and `workHours` but doesn't write this file: the week's plan lives in Todoist, as due dates, durations and the `this-week` label. `focusBlocks` and `"confirmed"` remain for plans saved by older versions.
+- **`plan`**: `{ status: "draft" | "confirmed", confirmedAt?, priorities[], practice, letGo, focusBlocks[], capacity }`. `plan.practice` (or `recap.practice` as fallback) appears as the one-line weekly practice whisper in Talos's Theme widget. The Plan screen reads `priorities`, `practice` and `workHours` but doesn't write this file: the week's plan lives in Todoist, as due dates and durations. `focusBlocks` and `"confirmed"` remain for plans saved by older versions.
 - **`recap`**: `{ headline, lede?, days[5..7], high?, low?, moved[], stuck[], practice?, letGo? }`.
 - **`goals`** (or `effortByWeek`): per-goal `{ id, title, milestones: { done, total } | null, health, weeks: [{ week, total, bySource: { todoist, obsidian, linear, meeting }, actions: [{ date, source, title, url? }] }] }`.
 - **`coaches`** (optional): rubric scores `{ slug, label, hits, chances, rubricVersion, trend?, best?, miss?, moments?: [{ date, measure, hit, whatHappened }] }`. Omit if you don't run coaching rubrics.
