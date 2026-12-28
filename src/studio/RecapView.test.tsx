@@ -214,6 +214,13 @@ describe("coaches", () => {
     await show(week((x) => (x.coaches = [coach])));
     expect(card(coach.slug).textContent).toContain("0.2 lower than the last score");
   });
+  it("explains the level and each measure once open", async () => {
+    await show(week());
+    await open(base().slug);
+    const about = [...card(base().slug).querySelectorAll(".recap-coach-about")].map((p) => p.textContent);
+    expect(about).toEqual([base().level!.about, base().history!.slice(-1)[0].measures[0].about]);
+    expect(about.every(Boolean)).toBe(true);
+  });
   it("shows the moments with a miss first", async () => {
     const m = (date: string, hit: boolean) => ({ date, measure: "Clear brief", hit, whatHappened: `On ${date}` });
     await show(week((x) => (x.coaches = [{ ...base(), moments: [m("2027-02-15", true), m("2027-02-16", false), m("2027-02-17", true), m("2027-02-18", false)] }])));

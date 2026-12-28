@@ -176,11 +176,12 @@ function statsText({ weeks, rate, before, change }: MeasureStats): string {
 
 type HistoryBar = { week: string; ratio: number | null; text: string };
 
-function HistoryRow({ label, value, detail, bars }: { label: string; value: string; detail?: string; bars: HistoryBar[] }) {
+function HistoryRow({ label, about, value, detail, bars }: { label: string; about?: string; value: string; detail?: string; bars: HistoryBar[] }) {
   return (
     <li className="recap-coach-measure flex items-end gap-5">
       <div className="min-w-0 flex-1">
         <div className="text-[13px] text-[#eeece6]/85">{label}</div>
+        {about && <div className="recap-coach-about mt-0.5 text-[12.5px] leading-snug text-[#eeece6]/68">{about}</div>}
         {detail && <div className="mt-0.5 text-[12px] leading-snug text-[#eeece6]/55 tabular-nums">{detail}</div>}
       </div>
       <div className="flex h-9 shrink-0 items-end gap-1">
@@ -206,7 +207,7 @@ function HistoryRow({ label, value, detail, bars }: { label: string; value: stri
   );
 }
 
-function CoachHistory({ history }: { history: WeekCoachWeek[] }) {
+function CoachHistory({ history, levelAbout }: { history: WeekCoachWeek[]; levelAbout?: string }) {
   const latest = history[history.length - 1];
   const levels = history.filter((h) => h.level !== undefined);
   // Without a level the first measure is the headline, so the coach's own order stays.
@@ -220,6 +221,7 @@ function CoachHistory({ history }: { history: WeekCoachWeek[] }) {
         {levels.length > 0 && (
           <HistoryRow
             label="Level"
+            about={levelAbout}
             value={String(levels[levels.length - 1].level)}
             bars={history.map((h) => ({
               week: h.week,
@@ -228,12 +230,13 @@ function CoachHistory({ history }: { history: WeekCoachWeek[] }) {
             }))}
           />
         )}
-        {measures.map(({ label, hits, chances }) => {
+        {measures.map(({ label, hits, chances, about }) => {
           const stats = measureStats(history, label);
           return (
             <HistoryRow
               key={label}
               label={label}
+              about={about}
               value={chances > 0 ? `${hits}/${chances}` : "—"}
               detail={stats ? statsText(stats) : undefined}
               bars={history.map((h) => {
@@ -283,7 +286,7 @@ function CoachDetail({ coach }: { coach: WeekCoach }) {
 
   return (
     <>
-      {history.length > 0 && <CoachHistory history={history} />}
+      {history.length > 0 && <CoachHistory history={history} levelAbout={coach.level?.about} />}
       <div className={cn("space-y-3", history.length > 0 && "mt-5 border-0 border-t border-solid border-white/[0.065] pt-4")}>
         {coach.best && <Point label="Best moment" text={coach.best} accent />}
         {coach.miss && <Point label="Miss" text={coach.miss} />}

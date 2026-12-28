@@ -502,7 +502,7 @@
       "chances": 5,
       "rubricVersion": "1.2",
       "trend": "up",
-      "level": { "score": 7.5, "name": "Shielded", "week": 8 },
+      "level": { "score": 7.5, "name": "Shielded", "week": 8, "about": "How well you protect your best hours for deep work." },
       "history": [
         { "week": "2027-W01", "level": 6, "measures": [{ "label": "Morning block before Slack", "hits": 2, "chances": 5 }] },
         { "week": "2027-W02", "level": 6, "measures": [{ "label": "Morning block before Slack", "hits": 3, "chances": 5 }] },
@@ -510,7 +510,7 @@
         { "week": "2027-W04", "level": 6.5, "measures": [{ "label": "Morning block before Slack", "hits": 3, "chances": 5 }] },
         { "week": "2027-W05", "level": 7, "measures": [{ "label": "Morning block before Slack", "hits": 4, "chances": 5 }] },
         { "week": "2027-W06", "level": 7, "measures": [{ "label": "Morning block before Slack", "hits": 5, "chances": 5 }] },
-        { "week": "2027-W07", "level": 7.5, "measures": [{ "label": "Morning block before Slack", "hits": 4, "chances": 5 }] }
+        { "week": "2027-W07", "level": 7.5, "measures": [{ "label": "Morning block before Slack", "hits": 4, "chances": 5, "about": "Mornings you finished a focus block before opening chat." }] }
       ],
       "best": "Held uninterrupted 90-minute maker blocks Monday through Wednesday before opening chat.",
       "miss": "Opened Slack at 9:10 AM on Thursday after seeing the schema alert.",

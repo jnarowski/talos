@@ -110,12 +110,16 @@ export type WeekCoachLevel = {
   score: number;
   name?: string;
   week?: number;
+  /** One line on what the score means. */
+  about?: string;
 };
 
 export type WeekCoachMeasure = {
   label: string;
   hits: number;
   chances: number;
+  /** One line on what it counts. Only the latest week needs it. */
+  about?: string;
 };
 
 /** One scored week. `level` is the level that week ended on. */
@@ -299,9 +303,9 @@ const RECAP_ITEM_KEYS = new Set(["title", "goalId", "detail", "url"]);
 const RECAP_KEYS = new Set(["headline", "lede", "patterns", "days", "high", "low", "moved", "stuck", "practice", "letGo", "suggestion"]);
 const COACH_MOMENT_KEYS = new Set(["date", "measure", "hit", "whatHappened"]);
 const COACH_KEYS = new Set(["slug", "label", "hits", "chances", "rubricVersion", "trend", "level", "history", "best", "miss", "tip", "moments"]);
-const COACH_LEVEL_KEYS = new Set(["score", "name", "week"]);
+const COACH_LEVEL_KEYS = new Set(["score", "name", "week", "about"]);
 const COACH_WEEK_KEYS = new Set(["week", "level", "measures"]);
-const COACH_MEASURE_KEYS = new Set(["label", "hits", "chances"]);
+const COACH_MEASURE_KEYS = new Set(["label", "hits", "chances", "about"]);
 const ACTION_KEYS = new Set(["date", "source", "title", "url"]);
 const GOAL_WEEK_KEYS = new Set(["week", "total", "bySource", "summary", "actions"]);
 const GOAL_KEYS = new Set(["id", "title", "milestones", "health", "weeks"]);
@@ -419,12 +423,12 @@ const isLevelScore = (v: unknown): boolean => typeof v === "number" && v >= 1 &&
 
 function validCoachLevel(v: unknown): boolean {
   if (!isObj(v) || !hasOnlyKeys(v, COACH_LEVEL_KEYS)) return false;
-  return isLevelScore(v.score) && (v.name === undefined || isNonEmptyStr(v.name)) && (v.week === undefined || isLevelScore(v.week));
+  return isLevelScore(v.score) && (v.name === undefined || isNonEmptyStr(v.name)) && (v.week === undefined || isLevelScore(v.week)) && (v.about === undefined || isNonEmptyStr(v.about));
 }
 
 function validCoachMeasure(v: unknown): boolean {
   if (!isObj(v) || !hasOnlyKeys(v, COACH_MEASURE_KEYS)) return false;
-  return isNonEmptyStr(v.label) && isNonNegInt(v.hits) && isNonNegInt(v.chances) && v.hits <= v.chances;
+  return isNonEmptyStr(v.label) && isNonNegInt(v.hits) && isNonNegInt(v.chances) && v.hits <= v.chances && (v.about === undefined || isNonEmptyStr(v.about));
 }
 
 function validCoachWeek(v: unknown): boolean {

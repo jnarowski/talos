@@ -282,7 +282,8 @@
       "properties": {
         "score": { "type": "number", "minimum": 1, "maximum": 10 },
         "name": { "type": "string", "minLength": 1 },
-        "week": { "type": "number", "minimum": 1, "maximum": 10 }
+        "week": { "type": "number", "minimum": 1, "maximum": 10 },
+        "about": { "type": "string", "minLength": 1, "description": "One line on what the score means." }
       }
     },
     "coachMeasure": {
@@ -292,7 +293,8 @@
       "properties": {
         "label": { "type": "string", "minLength": 1 },
         "hits": { "type": "integer", "minimum": 0 },
-        "chances": { "type": "integer", "minimum": 0 }
+        "chances": { "type": "integer", "minimum": 0 },
+        "about": { "type": "string", "minLength": 1, "description": "One line on what it counts. Only the latest week needs it." }
       }
     },
     "coachWeek": {
