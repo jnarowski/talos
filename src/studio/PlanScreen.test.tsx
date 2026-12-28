@@ -23,6 +23,8 @@ let calendarHangs: boolean;
 let calendarsRead: unknown;
 let reply: unknown;
 let closeFails: boolean;
+let saveFails: boolean;
+let sections: { id: string; project_id: string; name: string }[];
 
 const task = (id: string, content: string, extra: Partial<Task> = {}): Task => ({ id, content, priority: 1, due: null, labels: [], project_id: "work", ...extra });
 
@@ -50,6 +52,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     const { url, method, body } = args.request as { url: string; method: string; body?: string };
     const answer = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
     if (url.endsWith("/sync")) {
+      if (saveFails) return { status: 500, body: "nope" };
       const commands = JSON.parse(new URLSearchParams(body).get("commands")!) as SyncCommand[];
       sent.push(...commands);
       for (const { type, args: a } of commands) {
@@ -71,7 +74,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (url.includes("/comments") && method === "POST") return answer({ id: "new", content: JSON.parse(body!).content, posted_at: "2026-12-26T10:00:00Z" });
     if (url.includes("/comments")) return answer({ results: [{ id: "c1", content: "Ask Tom first", posted_at: "2026-12-20T10:00:00Z" }] });
     if (url.includes("/projects")) return answer({ results: [{ id: "work", name: "Work" }, { id: "in", name: "Inbox", inbox_project: true }] });
-    if (url.includes("/sections")) return answer({ results: [] });
+    if (url.includes("/sections")) return answer({ results: sections });
     return answer({ results: tasks });
   },
 }));
@@ -124,6 +127,8 @@ beforeEach(async () => {
   calendarFails = false;
   calendarHangs = false;
   closeFails = false;
+  saveFails = false;
+  sections = [];
   reply = {};
 });
 afterEach(() => {
@@ -582,6 +587,162 @@ describe("PlanScreen", () => {
       await click(`${row("i")} [aria-label="Project for Buy a rack"]`);
       await type('[aria-label="Find a project or section"]', "wor");
       expect($(`${row("i")} [aria-label="Project for Buy a rack"]`).textContent).toBe("Work");
+    });
+  });
+
+  describe("reviewing old tasks", () => {
+    const OLD = "2026-06-01T10:00:00Z";
+    const old = (id: string, extra: Partial<Task> = {}) => task(id, `Old ${id}`, { added_at: OLD, ...extra });
+    const many = (n: number, extra: Partial<Task> = {}) => Array.from({ length: n }, (_, i) => old(`o${i}`, extra));
+    const press = (id: string, text: string) => act(async () => [...$(row(id)).querySelectorAll("button")].find((b) => b.textContent === text)!.click());
+    const shown = () => [...el.querySelectorAll<HTMLElement>("[data-task]")].map((r) => r.dataset.task);
+    const reviewed = () => Object.keys(JSON.parse(localStorage.getItem("talos-tidy-reviews")!).reviewed);
+
+    it("picks a few to decide on, without filing chips, and sums up before planning", async () => {
+      tasks = many(3);
+      await render();
+      expect($(".tidy-count").textContent).toBe("3 to go");
+      expect($(row("o0")).textContent).toContain("Added 208 days ago");
+      expect($(`${row("o0")} [aria-label^="Project for"]`)).toBeNull();
+      await press("o0", "Someday");
+      await press("o1", "Keep");
+      expect(reviewed()).toEqual(["o1"]);
+      await click(`${row("o2")} [aria-label^="Date for"]`);
+      await act(async () => [...el.querySelectorAll<HTMLElement>("[role=option]")].find((o) => o.textContent!.startsWith("By Friday"))!.click());
+      expect($(".tidy-summary").textContent).toBe("3 decided: 1 to Someday, 1 this week, 1 kept");
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => c.args)).toEqual([{ id: "o0", labels: ["Someday"] }, { id: "o2", due: { date: "2027-01-01" } }]);
+      expect(reviewed().sort()).toEqual(["o0", "o1", "o2"]);
+      await act(async () => [...$(".tidy-view").querySelectorAll("button")].find((b) => b.textContent === "Plan the week")!.click());
+      expect($("[aria-label=Week]")).not.toBeNull();
+    });
+
+    it("stops at ten from the backlog, and doesn't bring in more when they're done", async () => {
+      tasks = many(20);
+      await render();
+      expect(shown()).toHaveLength(10);
+      await press("o0", "Keep");
+      expect(shown()).toHaveLength(9);
+      unmount();
+      await render();
+      expect(shown()).toHaveLength(9);
+    });
+
+    it("forgets a decision you undo, and waits for the save to count a change", async () => {
+      tasks = many(2);
+      await render();
+      await press("o0", "Keep");
+      await act(async () => button("Undo").click());
+      expect(reviewed()).toEqual([]);
+      expect(shown()).toEqual(["o0", "o1"]);
+      await press("o0", "Someday");
+      saveFails = true;
+      await click(".plan-save");
+      await wait();
+      expect(reviewed()).toEqual([]);
+      expect($('[data-decided="o0"]')).not.toBeNull();
+      saveFails = false;
+      await click(".plan-save");
+      await wait();
+      expect(reviewed()).toEqual(["o0"]);
+    });
+
+    it("cleans up a project a list at a time, starting from what Claude would let go", async () => {
+      claudeFound = true;
+      sections = [{ id: "wish", project_id: "work", name: "Wishes" }];
+      tasks = [...many(14), old("w1", { section_id: "wish" }), old("w2", { section_id: "wish" }), task("sub", "Part of it", { parent_id: "o1" })];
+      reply = { tidy: [{ id: "o0", remove: "someday", priority: 1, minutes: 30, why: "No goal needs it" }, { id: "o1", remove: "someday" }, { id: "o2", title: "Email Sam the draft" }] };
+      await render();
+      await wait(150);
+      expect($(".tidy-backlog").textContent).toContain("16 older tasks");
+      await act(async () => button("Clean up").click());
+      await wait(150);
+      expect(turns[turns.length - 1].message).toBe("Clean up my old tasks in Work.");
+      expect($("h2").textContent).toBe("Clean up Work");
+      const box = (id: string) => $<HTMLInputElement>(`${row(id)} input[type=checkbox]`);
+      // The one with a subtask is yours to check.
+      expect([box("o0").checked, box("o1").checked, box("o3").checked]).toEqual([true, false, false]);
+      expect($(row("o0")).textContent).toContain("No goal needs it");
+      await act(async () => box("o3").click());
+      await act(async () => button("Move 2 to Someday").click());
+      expect(shown()).not.toContain("o0");
+      await act(async () => button("Undo").click());
+      expect(shown()).toContain("o0");
+      await act(async () => button("Move 2 to Someday").click());
+      await act(async () => button("Leave this list alone").click());
+      expect(shown()).not.toContain("w1");
+      expect($(".tidy-ignored").textContent).toContain("Wishes");
+      // Claude has something to say about o1 and o2, so they stay.
+      await act(async () => $(".tidy-keep").click());
+      expect(shown()).toEqual(["o1", "o2"]);
+      await press("o2", "Rename");
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => c.args)).toEqual([{ id: "o0", labels: ["Someday"] }, { id: "o2", content: "Email Sam the draft" }, { id: "o3", labels: ["Someday"] }]);
+      await click('[aria-label="Include Wishes again"]');
+      expect(shown()).toEqual(["o1", "w1", "w2"]);
+    });
+
+    it("cleans up without Claude, with nothing checked", async () => {
+      tasks = many(16);
+      await render();
+      await act(async () => button("Clean up").click());
+      expect(el.querySelectorAll(".tidy-row input:checked")).toHaveLength(0);
+      expect($(".tidy-park")).toBeNull();
+      await act(async () => button("Keep 16").click());
+      expect($(".tidy-view").textContent).toContain("Nothing old is left here.");
+      expect(sent).toEqual([]);
+      await click(".tidy-back");
+      expect($(".tidy-view").textContent).toContain("Everything is tidy.");
+    });
+
+    it("asks about tasks that sat in Someday, and brings one back", async () => {
+      tasks = [old("k", { labels: ["Someday"] }), old("b", { labels: ["Someday", "quick"] }), old("d", { labels: ["Someday"] })];
+      await render();
+      await click('[data-source="tidy"]');
+      expect($('[aria-label="Still want these?"]')).not.toBeNull();
+      await press("k", "Keep in Someday");
+      await press("b", "Bring back");
+      await press("d", "Delete");
+      await click(".plan-save");
+      expect($(".tidy-confirm").textContent).toContain("Old d");
+      await act(async () => button("Delete and save").click());
+      await wait();
+      expect(sent.map((c) => [c.type, c.args])).toEqual([["item_update", { id: "b", labels: ["quick"] }], ["item_delete", { id: "d" }]]);
+      unmount();
+      await render();
+      await click('[data-source="tidy"]');
+      expect($(row("k"))).toBeNull();
+    });
+
+    it("finds a time before each deadline, and plans it", async () => {
+      tasks = [task("x", "Send the report", { deadline: { date: WED }, duration: { amount: 60, unit: "minute" } }), task("y", "Pay the invoice", { deadline: { date: "2026-12-31" } }), task("p", "Fix the gate", { priority: 4 })];
+      await render();
+      await click('[data-source="tidy"]');
+      expect(shown()).toEqual(["x", "y", "p"]);
+      const time = (id: string) => $(`${row(id)} .tidy-slot`).textContent;
+      expect([time("x"), time("y")]).toEqual(["Mon 10:00–11:00", "Mon 11:00–11:30"]);
+      await press("x", "Plan it");
+      expect($(".plan-notice").textContent).toContain("“Send the report” is on Mon, Dec 28 at 10:00.");
+      await click(`${row("y")} .tidy-slot`);
+      await act(async () => [...el.querySelectorAll<HTMLElement>("[role=option]")].find((o) => o.textContent!.startsWith("Tue"))!.click());
+      await press("p", "Not now");
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => c.args)).toEqual([{ id: "x", due: { date: `${MON}T10:00:00` } }, { id: "y", due: { date: "2026-12-29T09:00:00" } }]);
+    });
+
+    it("suggests no time without the calendar, but still a day", async () => {
+      calendarFails = true;
+      tasks = [task("x", "Send the report", { deadline: { date: WED } })];
+      await render();
+      await click('[data-source="tidy"]');
+      expect($(".tidy-view").textContent).toContain("Your calendar didn’t load, so no times are suggested.");
+      await press("x", "Wed, no time");
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => c.args)).toEqual([{ id: "x", due: { date: WED } }]);
     });
   });
 });

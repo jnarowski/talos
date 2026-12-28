@@ -58,6 +58,12 @@ export const isForSomeone = (t: PlanTask) => (t.task?.labels ?? []).some((l) => 
 /** Yours to decide about: not a subtask, a repeating task, a suggestion or your agents' work. */
 const isOwn = (t: PlanTask) => t.task !== null && !t.task.parent_id && !t.suggested && !t.agent && !isRecurring(t);
 
+/** You kept it lately, and no date of its own has passed since. */
+export function isSettled(t: PlanTask, reviews: Reviews, today: string): boolean {
+  const kept = reviews.reviewed[t.id];
+  return kept !== undefined && !isOver(kept, REST_DAYS, today) && !(t.dueDay && t.dueDay >= kept) && !(t.deadline && t.deadline >= kept);
+}
+
 /** Filed a while ago with nothing coming up, and not looked at since. The longest unseen first. */
 export function backlog(tasks: PlanTask[], data: PlanData, reviews: Reviews, today: string): PlanTask[] {
   const inbox = data.projects.find((p) => p.inbox_project)?.id;
@@ -96,7 +102,8 @@ export function trackParked(reviews: Reviews, tasks: PlanTask[], today: string):
 
 /** Remember what was kept, and forget what was taken back. */
 export function markReviewed(reviews: Reviews, kept: string[], undone: string[], today: string): Reviews {
-  const add = kept.filter((id) => reviews.reviewed[id] !== today);
+  // A kept task stays on this week's list, so the day it was decided doesn't move along.
+  const add = kept.filter((id) => isOver(reviews.reviewed[id], 7, today));
   const remove = undone.filter((id) => id in reviews.reviewed);
   if (!add.length && !remove.length) return reviews;
   const reviewed = { ...reviews.reviewed, ...Object.fromEntries(add.map((id) => [id, today])) };

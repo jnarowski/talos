@@ -16,19 +16,23 @@ import {
   isoDay,
   reopenTask,
 } from "../widgets/todoist";
+import { readConfigFile } from "../widgets/configFiles";
+import { type QuarterlyFocus, parseFocus } from "../widgets/quarterlyFocus";
 import { type WeekData, resolveWorkHours } from "../widgets/week";
 import { DayStrip, DayView, LooseView, NewTaskField, type View } from "./DayView";
 import { TaskDetail } from "./TaskDetail";
 import type { TaskLook } from "./TaskItem";
 import { type TaskActions, TaskList } from "./TaskList";
 import { TidyView } from "./TidyView";
-import { applyPatch, isTidyOnly, planContext, planThreadId, readPatches, showReply } from "./planClaude";
+import { applyPatch, isTidyOnly, planContext, planThreadId, readPatches, showReply, withSuccess } from "./planClaude";
 import { IconButton, barButton, linkButton, plainButton, quietButton, textField } from "./planUi";
 import { addDaysIso } from "./recapUtils";
 import { type Loaded, loadTasks, readStore, writeStore } from "./planStore";
 import { savePlan } from "./savePlan";
 import { findRepeats } from "./merge";
-import { TIDY_BATCH, subtasksOf, tidyGroups } from "./tidy";
+import { backlog, isIgnored, isSettled, longParked, markReviewed, pickWeek, readReviews, trackParked, unplannedP1, weekSummary, writeReviews } from "./review";
+import { findSlots } from "./slots";
+import { TIDY_BATCH, cleanupGroups, inboxId, isDecision, needsYou, subtasksOf, tidyGroups } from "./tidy";
 import {
   type PlanContext,
   type PlanData,
@@ -41,6 +45,7 @@ import {
   clearPlan,
   clock,
   duration,
+  emptyDraft,
   hasPlanChanges,
   fridayOf,
   inWeek,
@@ -118,6 +123,13 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   );
   useEffect(() => store(draft), [draft, store]);
 
+  /** What you've been through, which outlives the week. */
+  const [reviews, setReviews] = useState(readReviews);
+  useEffect(() => writeReviews(reviews), [reviews]);
+  const [focus, setFocus] = useState<QuarterlyFocus | null>(null);
+  // Without the quarter's plan, Claude only gets the goals' names.
+  useEffect(() => void readConfigFile("quarterly-focus.json").then((f) => f && setFocus(parseFocus(f.content))).catch(() => {}), []);
+
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [comments, setComments] = useState<Record<string, TodoistComment[]>>({});
   const [commentsReady, setCommentsReady] = useState(false);
@@ -168,7 +180,8 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     }
   }, []);
 
-  const from = monday < planWeek ? monday : planWeek;
+  // A deadline this weekend can use the rest of this week, even when planning the next one.
+  const from = [monday, planWeek, today].sort()[0];
   const until = addDaysIso(monday > planWeek ? monday : planWeek, 14);
   const refreshEvents = useCallback(async () => {
     const request = ++eventRequest.current;
@@ -200,8 +213,8 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const data = useMemo<PlanData>(() => {
     const known = (week?.goals ?? week?.effortByWeek ?? []).map(({ id, title }) => ({ id, title }));
     const { tasks, projects, sections } = loaded ?? { tasks: [], projects: [], sections: [] };
-    return { tasks, projects, sections, comments, events: events ?? [], goals: planGoals(projects, sections, known) };
-  }, [loaded, comments, events, week?.goals, week?.effortByWeek]);
+    return { tasks, projects, sections, comments, events: events ?? [], goals: withSuccess(planGoals(projects, sections, known), focus) };
+  }, [loaded, comments, events, week?.goals, week?.effortByWeek, focus]);
   const live = useMemo(() => (loaded ? pruneDraft(draft, loaded.tasks) : draft), [draft, loaded]);
   const ctx = useMemo<PlanContext>(() => ({ data, hours, now }), [data, hours, now]);
   const tasks = useMemo(() => planTasks(data, live), [data, live]);
@@ -215,8 +228,39 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   // Tidying up comes first, but only when there's something to sort and nothing is planned yet.
   const [tidyProject, setTidyProject] = useState<string | null>(null);
   const repeats = useMemo(() => findRepeats(data, tasks), [data, tasks]);
-  const tidy = useMemo(() => tidyGroups(tasks, data, live, today, tidyProject, repeats), [tasks, data, live, today, tidyProject, repeats]);
-  const toSort = tidy.filter((g) => g.id === "suggested" || g.id === "inbox").reduce((sum, g) => sum + g.tasks.length, 0);
+  const old = useMemo(() => backlog(tasks, data, reviews, today), [tasks, data, reviews, today]);
+  const picks = useMemo(() => {
+    if (reviews.week?.monday !== planWeek) return null;
+    const left = (id: string) => !byId.has(id) || !isIgnored(byId.get(id)!, reviews.ignored);
+    return { ...reviews.week, decide: reviews.week.decide.filter(left), someday: reviews.week.someday.filter(left), p1: reviews.week.p1.filter(left) };
+  }, [reviews, planWeek, byId]);
+  const slots = useMemo(() => findSlots(ctx, live, tasks, planWeek, picks?.p1 ?? [], events !== null), [ctx, live, tasks, planWeek, picks, events]);
+  // Choose what to go through this week, and add what Claude flags later while there's room.
+  useEffect(() => {
+    if (!loaded) return;
+    const open = tasks.filter((t) => !(t.id in live.tidied));
+    setReviews((r) => {
+      // What's in Someday counts once it's saved.
+      const tracked = trackParked(r, planTasks(data, emptyDraft()), today);
+      const none = { urgent: [], backlog: [], someday: [], p1: [] };
+      const first = pickWeek(tracked, planWeek, { ...none, p1: unplannedP1(open, tracked, today), someday: longParked(open, tracked, today) });
+      // Finding a time for it is deciding about it.
+      const timed = new Set([...first.week!.p1, ...slots.map((s) => s.task.id)]);
+      const rest = open.filter((t) => !timed.has(t.id));
+      const known = new Set(data.tasks.map((t) => t.id));
+      const urgent = rest.filter((t) => t.task && !t.suggested && !t.agent && t.projectId !== inboxId(data) && !(t.task.parent_id && known.has(t.task.parent_id)) && !isIgnored(t, r.ignored) && !isSettled(t, r, today) && needsYou(t, tasks, live, today, repeats));
+      return pickWeek(first, planWeek, { ...none, urgent, backlog: backlog(rest, data, tracked, today) });
+    });
+  }, [loaded, tasks, live, data, today, planWeek, repeats, slots]);
+  const tidy = useMemo(
+    () => tidyGroups(tasks, data, live, today, tidyProject, repeats, { slots: slots.map((s) => s.task.id), decide: picks?.decide ?? [], someday: picks?.someday ?? [] }),
+    [tasks, data, live, today, tidyProject, repeats, slots, picks],
+  );
+  /** The project whose old tasks you're going through. */
+  const [cleanup, setCleanup] = useState<string | null>(null);
+  const groupsToTidy = useMemo(() => (cleanup ? cleanupGroups(old, data, live, cleanup) : tidy), [cleanup, old, data, live, tidy]);
+  const cleanupName = data.projects.find((p) => p.id === cleanup)?.name;
+  const toSort = tidy.filter((g) => g.id === "suggested" || g.id === "inbox").reduce((sum, g) => sum + g.tasks.length, old.length);
   const opensTidy = useRef<boolean | null>(null);
   if (loaded && opensTidy.current === null) opensTidy.current = toSort > 0 && !tidySkipped.current && !hasPlanChanges(live) && !planSaved.current;
   const source: Source = chosen ?? (opensTidy.current ? "tidy" : "recommended");
@@ -224,6 +268,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const showSource = (s: Source, project: string | null = null) => {
     setChosen(s);
     setTidyProject(project);
+    setCleanup(null);
     setQuery("");
     setDetail(null);
     if (s === "tidy") return;
@@ -347,6 +392,17 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   };
 
   const changes = useMemo(() => changedTasks(data, live, planWeek), [data, live, planWeek]);
+  // Keeping a task counts right away, and changing one once it's saved.
+  const tidiedBefore = useRef(live.tidied);
+  useEffect(() => {
+    if (!loaded) return;
+    const unsavedIds = new Set(changes.map((t) => t.id));
+    const known = (id: string) => loaded.tasks.some((t) => t.id === id);
+    const kept = Object.keys(live.tidied).filter((id) => known(id) && !unsavedIds.has(id));
+    const undone = Object.keys(tidiedBefore.current).filter((id) => known(id) && !(id in live.tidied));
+    tidiedBefore.current = live.tidied;
+    setReviews((r) => markReviewed(r, kept, undone, today));
+  }, [loaded, live.tidied, changes, today]);
   const leaving = Object.keys(live.outcomes).length;
   const unsaved = changes.length + leaving;
   const deleting = data.tasks.filter((t) => live.outcomes[t.id] === "deleted" && !live.merged[t.id]);
@@ -391,7 +447,8 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   }, []);
 
   const labels = useMemo(() => Object.keys(colors).filter((l) => !isHiddenLabel(l)), [colors]);
-  const waiting = useMemo(() => (tidying ? tidy.flatMap((g) => g.tasks).filter((t) => !live.ideas[t.id]) : []), [tidying, tidy, live.ideas]);
+  const waiting = useMemo(() => (tidying ? groupsToTidy.filter((g) => g.id !== "someday").flatMap((g) => g.tasks).filter((t) => !live.ideas[t.id]) : []), [tidying, groupsToTidy, live.ideas]);
+  const review = useMemo(() => new Set(groupsToTidy.filter((g) => isDecision(g.id)).flatMap((g) => g.tasks.map((t) => t.id))), [groupsToTidy]);
   // Once per task, so one Claude leaves out doesn't have it asked forever.
   const askedToSort = useRef(new Set<string>());
 
@@ -420,8 +477,8 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
     if (rescan === "loading" || (!rescan && waiting.slice(0, TIDY_BATCH).every((t) => askedToSort.current.has(t.id)))) return;
     for (const t of waiting.slice(0, TIDY_BATCH)) askedToSort.current.add(t.id);
     setRescan(null);
-    ask(rescan ? "Tidy up my tasks again, from scratch." : "Tidy up my tasks.");
-  }, [active, tidying, loaded, commentsReady, canDraft, working, saving, waiting, rescan, ask]);
+    ask(cleanupName ? `Clean up my old tasks in ${cleanupName}.` : rescan ? "Tidy up my tasks again, from scratch." : "Tidy up my tasks.");
+  }, [active, tidying, loaded, commentsReady, canDraft, working, saving, waiting, rescan, ask, cleanupName]);
   useEffect(() => {
     if (!active || tidying || !ready || calendarError || !canDraft || working) return;
     // Without a thread the last request never went out, e.g. because the window closed.
@@ -464,6 +521,8 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         personalHidden,
         labels,
         waiting,
+        review,
+        focus,
         problems: [
           ...(taskError ? [`Todoist didn't load: ${taskError}`] : []),
           ...(calendarError ? [`The calendar didn't load, so open time is unknown: ${calendarError}`] : []),
@@ -471,7 +530,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
           ...(events || calendarError ? [] : ["The calendar hasn't loaded yet, so open time is unknown."]),
         ],
       }),
-    [ctx, live, week, planWeek, hours.includeWeekend, personalHidden, labels, waiting, taskError, calendarError, loaded, commentsReady, events],
+    [ctx, live, week, planWeek, hours.includeWeekend, personalHidden, labels, waiting, review, focus, taskError, calendarError, loaded, commentsReady, events],
   );
 
   // Esc backs out one step here before it closes the Studio.
@@ -575,6 +634,10 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   );
   const cleared = Object.keys(live.tidied).length + leaving;
   const left = tidy.reduce((sum, g) => sum + g.tasks.length, 0);
+  const toGo = groupsToTidy.reduce((sum, g) => sum + g.tasks.length, 0);
+  const oldIn = (id: string) => old.filter((t) => t.projectId === id).length;
+  const lists = [...data.projects, ...data.sections];
+  const setIgnored = (id: string, on: boolean) => setReviews((r) => ({ ...r, ignored: on ? [...r.ignored.filter((x) => x !== id), id] : r.ignored.filter((x) => x !== id) }));
   const navTitle = (text: string) => <p className="m-0 mt-6 mb-1.5 px-2.5 text-[12px] text-[#807e77]">{text}</p>;
 
   return (
@@ -582,9 +645,9 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
       <div className="flex h-16 shrink-0 items-center gap-3 px-6">
         {tidying ? (
           <>
-            <h2 className="m-0 text-[17px] font-semibold whitespace-nowrap text-[#f4f2ec]">Tidy up</h2>
+            <h2 className="m-0 text-[17px] font-semibold whitespace-nowrap text-[#f4f2ec]">{cleanupName ? `Clean up ${cleanupName}` : "Tidy up"}</h2>
             <span className="tidy-count shrink-0 whitespace-nowrap text-[#a09e97] tabular-nums">
-              {left} to go{cleared > 0 && `, ${cleared} done`}
+              {toGo} to go{cleared > 0 && `, ${cleared} done`}
             </span>
           </>
         ) : (
@@ -774,7 +837,24 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
 
         {tidying ? (
           <TidyView
-            groups={tidy}
+            groups={groupsToTidy}
+            slots={slots}
+            noTimes={events ? null : calendarError ? "Your calendar didn’t load, so no times are suggested." : "Times are suggested once your calendar loads."}
+            summary={weekSummary(picks, tasks, live, today)}
+            cleanup={{
+              project: cleanup,
+              projects: data.projects.map((p) => ({ id: p.id, name: p.name, count: oldIn(p.id) })).filter((p) => p.count > 0).sort((a, b) => b.count - a.count),
+              onProject: (id) => {
+                setCleanup(id);
+                setDetail(null);
+                setNotice(null);
+              },
+              ignored: reviews.ignored.flatMap((id) => lists.filter((l) => l.id === id).map(({ name }) => ({ id, name }))),
+              onIgnore: (id, name, ignore) => {
+                setIgnored(id, ignore);
+                setNotice({ text: ignore ? `Tidy up leaves “${name}” alone.` : `Tidy up includes “${name}” again.`, undo: () => setIgnored(id, !ignore) });
+              },
+            }}
             selected={detail}
             onSelect={setDetail}
             colors={colors}

@@ -50,6 +50,12 @@ export const isDecision = (id: TidyGroup["id"]) => id === "attention" || id === 
 
 export const inboxId = (data: PlanData) => data.projects.find((p) => p.inbox_project)?.id;
 
+/** In a project of its own in Todoist, whatever you changed since. */
+export function isFiled(t: PlanTask, data: PlanData): boolean {
+  const saved = data.tasks.find((x) => x.id === t.id);
+  return !t.suggested && saved !== undefined && saved.project_id !== inboxId(data);
+}
+
 /** Something about it needs you, however old it is: a repeat, a question or idea from Claude, or a date that can't be right. */
 export function needsYou(t: PlanTask, tasks: PlanTask[], draft: PlanDraft, today: string, repeats: Map<string, PlanTask>): boolean {
   const idea = draft.ideas[t.id];
@@ -102,11 +108,13 @@ export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, 
 
 /** What's left to go through in one project, by section. */
 export function cleanupGroups(old: PlanTask[], data: PlanData, draft: PlanDraft, project: string): TidyGroup[] {
-  const mine = old.filter((t) => t.projectId === project && !draft.tidied[t.id]);
+  // Where Todoist has them, so a task stays put while you change its project.
+  const saved = new Map(data.tasks.map((t) => [t.id, t]));
+  const mine = old.filter((t) => saved.get(t.id)?.project_id === project && !draft.tidied[t.id]);
   const name = data.projects.find((p) => p.id === project)?.name ?? "";
   const lists = [{ id: project, name }, ...data.sections.filter((s) => s.project_id === project)];
   return lists
-    .map((l) => ({ id: `list:${l.id}` as const, title: l.name, tasks: mine.filter((t) => (t.task!.section_id ?? project) === l.id) }))
+    .map((l) => ({ id: `list:${l.id}` as const, title: l.name, tasks: mine.filter((t) => (saved.get(t.id)!.section_id ?? project) === l.id) }))
     .filter((g) => g.tasks.length > 0);
 }
 

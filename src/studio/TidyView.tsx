@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { fromTask } from "../widgets/pendingTasks";
 import { type Task, taskUrl } from "../widgets/todoist";
 import { Labels } from "../widgets/TaskList";
+import { type Cleanup, CleanupActions, CleanupBar, IgnoredLists, suggestsLettingGo } from "./CleanupBar";
 import { Estimate } from "./Estimate";
 import { Menu, type Option } from "./Menu";
 import { Field, NotesField, choice, openLink, timeLabel } from "./TaskDetail";
@@ -12,14 +13,17 @@ import { TaskCheck, shownLabels } from "./TaskItem";
 import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { mergePair, mergeTasks } from "./merge";
 import { addDaysIso } from "./recapUtils";
-import { type TidyGroup, accept, filledIn, inboxId, isSorted, labelRows, markTidied, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
+import { type SlotNeed, takeSlot } from "./slots";
+import { type TidyGroup, accept, acceptChange, bringBack, filledIn, inboxId, isDecision, isFiled, isSorted, labelRows, markTidied, parkAll, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
 import {
   type Outcome,
+  type Placement,
   type PlanContext,
   type PlanDraft,
   type PlanTask,
   clock,
   fridayOf,
+  inWeek,
   isRecurring,
   mondayOf,
   plainTitle,
@@ -108,11 +112,21 @@ type Props = {
   onAnswered: (id: string) => void;
   onLeave: () => void;
   onNote: (id: string, text: string) => Promise<unknown>;
+  /** The time found for each task that needs one. */
+  slots: SlotNeed[];
+  /** Why no times are suggested. */
+  noTimes: string | null;
+  cleanup: Cleanup;
+  /** What you decided this week, once it's all done. */
+  summary: string | null;
 };
 
-export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, today, labels, colors, selected, onSelect, active, onChange, onAnswered, onLeave, onNote }: Props) {
+export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, today, labels, colors, selected, onSelect, active, onChange, onAnswered, onLeave, onNote, slots, noTimes, cleanup, summary }: Props) {
   const { data } = ctx;
   const [editing, setEditing] = useState<string | null>(null);
+  /** Boxes you changed in the cleanup. The others follow Claude. */
+  const [checks, setChecks] = useState<Record<string, boolean>>({});
+  const checked = (t: PlanTask) => checks[t.id] ?? suggestsLettingGo(t, draft, data);
   const rows = groups.flatMap((g) => g.tasks.map((task) => ({ task, group: g.id })));
 
   const decide = (t: PlanTask, next: PlanDraft, say: string) => {
@@ -124,7 +138,12 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     setEditing(null);
     onChange(next, say);
   };
-  const act = {
+  const act: Actions = {
+    keep: (t, say) => decide(t, markTidied(draft, t.id), say ?? `Kept “${t.title}”.`),
+    change: (t) => decide(t, acceptChange(draft, data, t, monday), `Accepted “${t.title}”.`),
+    bringBack: (t) => decide(t, bringBack(draft, t), `“${t.title}” is out of Someday.`),
+    slot: (t, slot, bump) =>
+      decide(t, takeSlot(draft, ctx, t, slot, monday, bump), `“${t.title}” is on ${dateLabel(slot.day!)}${slot.start === null ? "" : ` at ${clock(slot.start)}`}.${bump ? ` “${bump.title}” moved to next week.` : ""}`),
     /** It only needed a date, so it's done. */
     date: (t: PlanTask, day: string) => decide(t, markTidied(setDay(draft, t, day), t.id), `“${t.title}” is due ${dateLabel(day)}.`),
     merge: (t: PlanTask, pair: { keep: PlanTask; drop: PlanTask }) => {
@@ -136,7 +155,7 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     },
     accept: (t: PlanTask) => decide(t, accept(draft, data, t, monday), `Accepted “${t.title}”.`),
     done: (t: PlanTask) => decide(t, resolve(draft, t.id, "done"), `“${t.title}” will be completed when you save.`),
-    someday: (t: PlanTask) => decide(t, someday(draft, data, t, monday, labels), `“${t.title}” moved to Someday.`),
+    someday: (t, alone) => decide(t, alone ? parkAll(draft, [t], labels) : someday(draft, data, t, monday, labels), `“${t.title}” moved to Someday.`),
     // A suggestion is dismissed, never deleted, so your agents learn from it.
     remove: (t: PlanTask) =>
       decide(t, resolve(draft, t.id, t.suggested ? "dismissed" : "deleted"), t.suggested ? `Dismissed “${t.title}”.` : `“${t.title}” will be deleted when you save.`),
@@ -146,7 +165,7 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     if (!title.trim() || title.trim() === t.task!.content) return;
     const next = setEdit(draft, t.id, { title: title.trim() });
     if (!draft.ideas[t.id]?.ask) return onChange(next);
-    if (group === "attention") return decide(t, accept(next, data, t, monday), `Renamed to “${plainTitle(title.trim())}”.`);
+    if (isDecision(group)) return decide(t, markTidied(next, t.id), `Renamed to “${plainTitle(title.trim())}”.`);
     // Now that it's clear, Claude can sort it.
     const { [t.id]: _idea, ...ideas } = next.ideas;
     onAnswered(t.id);
@@ -162,7 +181,7 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     else if (e.key === "ArrowUp") onSelect(rows[Math.max(i - 1, 0)]?.task.id ?? null);
     else if (!t) return;
     // Enter on a button presses that button.
-    else if (e.key === "Enter" && !target?.closest("button:not(.tidy-title[aria-pressed=true])")) act.accept(t);
+    else if (e.key === "Enter" && !target?.closest("button:not(.tidy-title[aria-pressed=true])")) taskParts({ ...shared, ...about(t), task: t, group: rows[i].group, onEdit: () => edit(t.id) }).enter();
     else if (e.key.toLowerCase() === "e") setEditing(t.id);
     else if (e.key === "Backspace" || e.key === "Delete") act.remove(t);
     else return;
@@ -193,11 +212,13 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
   };
   const decided = [
     ...data.tasks.filter((t) => t.id in draft.outcomes).map((t) => ({ id: t.id, title: plainTitle(t.content), what: mergedInto(t.id) ?? outcomes[draft.outcomes[t.id]] })),
-    ...changed.filter((t) => t.id in draft.tidied).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.place.day === t.dueDay ? "" : t.place.day ? `, ${dateLabel(t.place.day)}` : ", no date") })),
+    // An edit can take a task off the list without deciding about it.
+    ...changed.filter((t) => t.id in draft.tidied || (t.id in draft.edits && !rows.some((r) => r.task.id === t.id) && !Object.values(draft.merged).some((m) => m.into === t.id))).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.place.day === t.dueDay ? "" : t.place.day ? `, ${dateLabel(t.place.day)}${t.place.start === null ? "" : ` ${clock(t.place.start)}`}` : ", no date") })),
   ];
 
-  const shared = { ctx, draft, monday, today, labels, act, onChange };
+  const shared = { ctx, draft, monday, today, labels, act, onChange, noTimes };
   const repeatOf = (t: PlanTask) => repeats.get(t.id) ?? tasks.get(draft.ideas[t.id]?.duplicateId ?? "");
+  const about = (t: PlanTask) => ({ repeat: repeatOf(t), need: slots.find((s) => s.task.id === t.id) });
   const open = rows.find((r) => r.task.id === selected);
   const edit = (id: string) => {
     onSelect(id);
@@ -208,9 +229,12 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
     <>
       <section aria-label="Tidy up" data-pane className="min-h-0 overflow-x-hidden overflow-y-auto px-6 pb-72">
         <div ref={root} className="tidy-view">
-          {!rows.length && (
+          <CleanupBar {...cleanup} />
+          {!rows.length && cleanup.project !== null && <p className="m-0 mb-8 py-10 text-center text-[15px] text-[#c9c6be]">Nothing old is left here.{cleanup.projects.length > 0 && " Pick another project above."}</p>}
+          {!rows.length && cleanup.project === null && (
             <div className="py-10 text-center">
-              <p className="m-0 mb-4 text-[15px] text-[#c9c6be]">Everything is tidy.</p>
+              <p className={cn("m-0 text-[15px] text-[#c9c6be]", summary ? "mb-1" : "mb-4")}>Everything is tidy.</p>
+              {summary && <p className="tidy-summary m-0 mb-4 text-[#a09e97]">{summary}</p>}
               <Button size="sm" variant="secondary" className={barButton} onClick={onLeave}>
                 Plan the week
               </Button>
@@ -218,6 +242,7 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
           )}
           {groups.map((g) => {
             const sorted = g.id === "inbox" || g.id === "project" ? g.tasks.filter((t) => isSorted(t, draft, data) && !repeats.has(t.id)) : [];
+            const timed = g.id === "slot" ? slots.filter((s) => s.slot && g.tasks.some((t) => t.id === s.task.id)) : [];
             return (
               <section key={g.id} aria-label={g.title} className="mb-8">
                 <div className="mb-2 flex h-7 items-center justify-between">
@@ -233,13 +258,21 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
                       Accept all sorted ({sorted.length})
                     </button>
                   )}
+                  {timed.length > 1 && (
+                    <button type="button" className={cn(linkButton, "tidy-slots")} onClick={() => onChange(timed.reduce((d, s) => takeSlot(d, ctx, s.task, s.slot!, monday), draft), `Planned ${timed.length} tasks.`)}>
+                      Plan all ({timed.length})
+                    </button>
+                  )}
                 </div>
+                {g.id.startsWith("list:") && <CleanupActions group={g} checked={checked} draft={draft} data={data} labels={labels} onChange={onChange} onIgnore={cleanup.onIgnore} />}
+                {g.id === "slot" && noTimes && <p className="m-0 mb-2 text-[12px] text-[#c9b27f]">{noTimes}</p>}
                 {g.tasks.map((t) => (
                   <Row
                     key={t.id}
                     task={t}
                     group={g.id}
-                    repeat={repeatOf(t)}
+                    {...about(t)}
+                    check={g.id.startsWith("list:") ? { on: checked(t), set: (on) => setChecks((c) => ({ ...c, [t.id]: on })) } : undefined}
                     {...shared}
                     selected={selected === t.id}
                     onSelect={() => {
@@ -268,6 +301,7 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
               ))}
             </section>
           )}
+          <IgnoredLists {...cleanup} />
         </div>
       </section>
       <section aria-label="Task details" data-pane className="min-h-0 overflow-x-hidden overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-4 pb-72">
@@ -276,7 +310,7 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
             key={open.task.id}
             task={open.task}
             group={open.group}
-            repeat={repeatOf(open.task)}
+            {...about(open.task)}
             {...shared}
             colors={colors}
             subtasks={data.tasks.filter((t) => t.parent_id === open.task.id)}
@@ -305,17 +339,29 @@ export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, 
   );
 }
 
-type Actions = Record<"accept" | "done" | "someday" | "remove", (t: PlanTask) => void> & { date: (t: PlanTask, day: string) => void; merge: (t: PlanTask, pair: { keep: PlanTask; drop: PlanTask }) => void };
+type Actions = Record<"accept" | "change" | "bringBack" | "done" | "remove", (t: PlanTask) => void> & {
+  keep: (t: PlanTask, say?: string) => void;
+  /** `alone` changes nothing else about the task. */
+  someday: (t: PlanTask, alone: boolean) => void;
+  slot: (t: PlanTask, slot: Placement, bump?: PlanTask) => void;
+  date: (t: PlanTask, day: string) => void; merge: (t: PlanTask, pair: { keep: PlanTask; drop: PlanTask }) => void;
+};
 
-type TaskProps = Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange"> & { task: PlanTask; group: TidyGroup["id"]; repeat?: PlanTask; act: Actions; onEdit: () => void };
+type TaskProps = Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange" | "noTimes"> & { task: PlanTask; group: TidyGroup["id"]; repeat?: PlanTask; need?: SlotNeed; act: Actions; onEdit: () => void };
 
 /** What the list and the open task both show about a task, and the controls to change it. */
-function taskParts({ task: t, group, repeat, ctx, draft, monday, today, labels, act, onChange, onEdit }: TaskProps) {
+function taskParts({ task: t, group, repeat: twin, need, ctx, draft, monday, today, labels, act, onChange, onEdit, noTimes }: TaskProps) {
   const { data } = ctx;
   const raw = t.task!;
-  const idea = draft.ideas[t.id];
+  // Whether you still want it is all there is to say about a Someday task.
+  const repeat = group === "someday" ? undefined : twin;
+  const idea = group === "someday" ? undefined : draft.ideas[t.id];
   const edit = draft.edits[t.id];
-  const fill = filledIn(t, draft, data);
+  /** Already filed, so the question is whether and when, not where. */
+  const bare = isDecision(group) || (group === "slot" && isFiled(t, data));
+  // Only what the row shows, so accepting it has no surprises.
+  const shows = group === "slot" ? (bare ? ["minutes"] : ["projectId", "sectionId", "priority", "labels", "title", "minutes"]) : !bare ? null : idea?.ask || idea?.remove || repeat || group === "someday" ? [] : ["title", "when"];
+  const fill: ReturnType<typeof filledIn> = Object.fromEntries(Object.entries(filledIn(t, draft, data)).filter(([k]) => !shows || shows.includes(k)));
 
   // Where it goes
   const inbox = inboxId(data);
@@ -346,8 +392,10 @@ function taskParts({ task: t, group, repeat, ctx, draft, monday, today, labels, 
   const words = edit?.day === undefined ? from?.due : undefined;
   const moved = t.place.day !== t.dueDay && !t.suggested;
   const pickDay = (d: string | null) => {
-    const settled = group === "attention" && d !== null && d >= today && !repeat && !idea?.ask && !idea?.remove && !idea?.title;
-    if (settled) act.date(t, d);
+    if (group === "slot" && d !== null) return act.slot(t, { day: d, start: null });
+    // In the cleanup, a task with a date isn't old anymore and leaves the list.
+    const settled = (group.startsWith("list:") && d !== null) || (group === "attention" && d !== null && d >= today && !repeat && !idea?.ask && !idea?.remove && !idea?.title);
+    if (settled) act.date(t, d!);
     else onChange(setDay(draft, t, d));
   };
   const dateChoices: { key: string; name: string; day: string | null | undefined; pick?: () => void }[] = [
@@ -368,6 +416,7 @@ function taskParts({ task: t, group, repeat, ctx, draft, monday, today, labels, 
   const added = raw.added_at ? daysAgo(raw.added_at) : null;
   const meta: ReactNode[] = [
     from && `From ${from.meeting}`,
+    bare && !group.startsWith("list:") && [t.project, t.section].filter(Boolean).join(" / "),
     !from && added !== null && (added === 0 ? "Added today" : `Added ${added} ${added === 1 ? "day" : "days"} ago`),
     // The date is below, unless it changed or is late.
     t.dueDay && (moved || t.dueDay < today) && (
@@ -392,7 +441,7 @@ function taskParts({ task: t, group, repeat, ctx, draft, monday, today, labels, 
       : idea?.remove === "done"
       ? ["Already done", () => act.done(t)]
       : idea?.remove === "someday"
-        ? ["Move to Someday", () => act.someday(t)]
+        ? ["Move to Someday", () => act.someday(t, bare)]
         : idea?.remove
           ? [removeName, () => act.remove(t)]
           : idea?.ask
@@ -461,7 +510,35 @@ function taskParts({ task: t, group, repeat, ctx, draft, monday, today, labels, 
       {dateText}
     </Menu>
   );
-  const buttons = (
+  // Planning it
+  const slotName = (s: Placement) => `${inWeek(s.day, monday) ? weekday(s.day!) : dateLabel(s.day!)} ${clock(s.start!)}–${clock(s.start! + need!.minutes)}`;
+  const slotMenu = need?.slot && (
+    <Menu label={`Time for ${t.title} this week`} className={cn(chip, ideaChip, "tidy-slot")} options={need.options.map((s) => ({ key: s.day!, name: slotName(s), on: s === need.slot, pick: () => act.slot(t, s) }))}>
+      {slotName(need.slot)}
+    </Menu>
+  );
+  const lastDay = need?.by ?? fridayOf(monday);
+  const slotNote = need && !need.slot && !noTimes && `No open slot ${need.by ? `before ${dateLabel(need.by)} ends` : "this week"}.${need.bump ? ` “${need.bump.task.title}” could move to next week.` : ""}`;
+
+  /** What you can do with a filed task, the main one last. */
+  const choices = (): [string, () => void][] => {
+    const more: [string, () => void][] = advice ? [advice] : [];
+    if (group === "slot") {
+      const later: [string, () => void] = ["Not now", () => act.keep(t, `“${t.title}” stays as it is.`)];
+      if (need?.slot) return [...more, later, ["Plan it", () => act.slot(t, need.slot!)]];
+      const loose: [string, () => void] = [`${weekday(lastDay)}, no time`, () => act.slot(t, { day: lastDay, start: null })];
+      return need?.bump ? [...more, later, loose, ["Make room", () => act.slot(t, need.bump!.slot, need.bump!.task)]] : [...more, later, loose];
+    }
+    if (group === "someday") return [["Delete", () => act.remove(t)], ["Bring back", () => act.bringBack(t)], ["Keep in Someday", () => act.keep(t, `“${t.title}” stays in Someday.`)]];
+    const suggested = fill.title && fill.when ? "Accept" : fill.title ? "Rename" : fill.when && { none: "Clear date", any: "This week", next: "Next week" }[fill.when];
+    const keep: [string, () => void] = [suggested ? "Keep as is" : touched ? "Accept" : "Keep", () => act.keep(t)];
+    if (advice) return unsure ? [advice, keep] : [keep, advice];
+    const park: [string, () => void] = ["Someday", () => act.someday(t, true)];
+    return suggested ? [park, keep, [suggested, () => act.change(t)]] : [park, keep];
+  };
+  const own = bare || group === "slot" ? choices() : null;
+  const enter = () => (own ? own[own.length - 1][1]() : act.accept(t));
+  const buttons = own ? own.map(([name, run], i) => button(name, run, i === own.length - 1)) : (
     <>
       {/* The main one comes last, as in the bar above, so it's in the same place on every task. */}
       {!advice && t.suggested && button("Dismiss", () => act.remove(t), false)}
@@ -477,7 +554,7 @@ function taskParts({ task: t, group, repeat, ctx, draft, monday, today, labels, 
       options={[
         { key: "edit", name: "Edit title", pick: () => onEdit() },
         { key: "done", name: "Already done", pick: () => act.done(t) },
-        { key: "someday", name: "Move to Someday", pick: () => act.someday(t) },
+        { key: "someday", name: "Move to Someday", pick: () => act.someday(t, bare) },
         { key: "open", name: "Open in Todoist", pick: () => openLink(taskUrl(t.id)) },
         { key: "remove", name: removeName, danger: true, pick: () => act.remove(t) },
       ]}
@@ -498,10 +575,20 @@ function taskParts({ task: t, group, repeat, ctx, draft, monday, today, labels, 
       <span className="min-w-0 wrap-anywhere">{notes}</span>
     </p>
   );
-  return { fill, from, priority, setPriority, mine, toggleLabel, minutes, projectMenu, priorityMenu, estimate, labelMenu, dateMenu, buttons, moreMenu, facts, why };
+  const reason = slotNote && <p className="tidy-noslot m-0 mt-1 text-[12px] text-[#c9b27f]">{slotNote}</p>;
+  const chips = (
+    <>
+      {!bare && projectMenu}
+      {!bare && priorityMenu}
+      {(!bare || group === "slot") && estimate}
+      {!bare && labelMenu}
+      {slotMenu ?? (group !== "someday" && dateMenu)}
+    </>
+  );
+  return { bare, chips, slotMenu, reason, enter, fill, from, priority, setPriority, mine, toggleLabel, minutes, projectMenu, priorityMenu, estimate, labelMenu, dateMenu, buttons, moreMenu, facts, why };
 }
 
-function Row({ selected, onSelect, ...props }: TaskProps & { selected: boolean; onSelect: () => void }) {
+function Row({ selected, onSelect, check, ...props }: TaskProps & { selected: boolean; onSelect: () => void; check?: { on: boolean; set: (on: boolean) => void } }) {
   const { task: t, act } = props;
   const p = taskParts(props);
   const description = p.from ? p.from.context : t.task!.description;
@@ -512,24 +599,31 @@ function Row({ selected, onSelect, ...props }: TaskProps & { selected: boolean; 
       onClick={(e) => !(e.target as HTMLElement).closest("input, [data-controls]") && onSelect()}
       className={cn("tidy-row -mx-3 flex cursor-pointer items-start gap-3 rounded-lg px-3 py-3 hover:bg-white/[0.03]", selected && "bg-white/[0.06]!")}
     >
-      <TaskCheck task={t} waits onComplete={() => act.done(t)} />
+      {check ? (
+        <input type="checkbox" aria-label={`Let go of ${t.title}`} className="mt-[3px] size-3.5 shrink-0 cursor-pointer accent-[#c9a45c] [color-scheme:dark]" checked={check.on} onChange={(e) => check.set(e.target.checked)} />
+      ) : (
+        <TaskCheck task={t} waits onComplete={() => act.done(t)} />
+      )}
       <div className="min-w-0 flex-1">
         <button type="button" aria-pressed={selected} className={cn(plainButton, "tidy-title block w-full wrap-anywhere", p.fill.title && "text-[#e8d3a4]")}>
           {p.fill.title ?? t.title}
         </button>
         {p.facts}
         {description && <p className="m-0 mt-0.5 line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(description)}</p>}
-        <div data-controls className="mt-2 flex cursor-default flex-wrap items-center gap-1.5">
-          {p.projectMenu}
-          {p.priorityMenu}
-          {p.estimate}
-          {p.labelMenu}
-          {p.dateMenu}
-        </div>
+        {p.reason}
+        {!p.bare && (
+          <div data-controls className="mt-2 flex cursor-default flex-wrap items-center gap-1.5">
+            {p.chips}
+          </div>
+        )}
         {p.why}
         <div data-controls className="mt-2 flex cursor-default flex-wrap items-center justify-end gap-1">
-          {p.buttons}
-          {p.moreMenu}
+          {/* Few enough to share a line. */}
+          {p.bare && <div className="mr-auto flex items-center gap-1.5">{p.chips}</div>}
+          <div className="ml-auto flex items-center gap-1">
+            {p.buttons}
+            {p.moreMenu}
+          </div>
         </div>
       </div>
     </div>
@@ -561,11 +655,13 @@ function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...p
           </button>
         )}
         {p.facts}
+        {p.reason}
         {p.why}
       </div>
 
       <div className="flex flex-wrap gap-x-10">
         <Field label="Project">{p.projectMenu}</Field>
+        {p.slotMenu && <Field label="Suggested time">{p.slotMenu}</Field>}
         <Field label="Due">{p.dateMenu}</Field>
       </div>
       <Field label="Priority">

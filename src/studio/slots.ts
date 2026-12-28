@@ -1,6 +1,6 @@
 import { isoDay } from "../widgets/todoist";
 import { addDaysIso } from "./recapUtils";
-import { accept, markTidied } from "./tidy";
+import { accept, isFiled, markTidied } from "./tidy";
 import {
   DEFAULT_MINUTES,
   type Placement,
@@ -91,7 +91,9 @@ const total = (spans: { start: number; end: number }[]) => spans.reduce((sum, s)
 
 /** Plan a task at `slot` and tick it off. `bump` moves to next week to make room. */
 export function takeSlot(draft: PlanDraft, ctx: PlanContext, t: PlanTask, slot: Placement, monday: string, bump?: PlanTask): PlanDraft {
-  let next = accept(draft, ctx.data, t, monday);
+  const minutes = t.minutes === null || t.guessed ? (t.minutes ?? draft.ideas[t.id]?.minutes) : undefined;
+  // A filed task only gets its time and estimate: the row doesn't show Claude's other ideas.
+  let next = !isFiled(t, ctx.data) ? accept(draft, ctx.data, t, monday) : minutes ? { ...draft, minutes: { ...draft.minutes, [t.id]: { value: minutes, by: "you" as const } } } : draft;
   if (bump) next = markTidied(moveToNextWeek(next, bump.id, monday), bump.id);
   next = slot.start === null ? { ...next, places: { ...next.places, [t.id]: slot } } : planOnDay(next, ctx, t.id, slot.day!, slot.start);
   return markTidied(next, t.id);
