@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Ellipsis, ExternalLink, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -8,7 +8,7 @@ import { Labels } from "../widgets/TaskList";
 import { type Cleanup, CleanupActions, CleanupBar, IgnoredLists, suggestsLettingGo } from "./CleanupBar";
 import { Estimate } from "./Estimate";
 import { Menu, type Option } from "./Menu";
-import { Field, NotesField, choice, openLink, timeLabel } from "./TaskDetail";
+import { Field, NotesField, TodoistButtons, choice, openLink, timeLabel } from "./TaskDetail";
 import { TaskCheck, shownLabels } from "./TaskItem";
 import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { MergeChoice } from "./MergeChoice";
@@ -697,9 +697,7 @@ function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...p
   return (
     <div className="tidy-detail">
       <div className="mb-6 flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <Button size="sm" variant="secondary" className={barButton} onClick={() => openLink(taskUrl(t.id))}>
-          Open in Todoist <ExternalLink />
-        </Button>
+        <TodoistButtons id={t.id} />
         <div className="flex items-center gap-1">
           {p.buttons}
           {p.moreMenu}

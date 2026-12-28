@@ -587,6 +587,19 @@ describe("PlanScreen", () => {
       expect($(row("twin"))).not.toBeNull();
     });
 
+    it("copies a link to the open task", async () => {
+      const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValueOnce().mockRejectedValueOnce(new Error("no"));
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      await render();
+      await click(`${row("i")} .tidy-title`);
+      await click(".todoist-copy");
+      expect(write).toHaveBeenCalledWith("https://app.todoist.com/app/task/i");
+      expect($(".todoist-copy").textContent).toContain("Copied");
+      await click(".todoist-copy");
+      expect($(".todoist-copy").textContent).toContain("Couldn’t copy");
+      write.mockRestore();
+    });
+
     it("lets you add your own reason to a decision, and saves it as a comment", async () => {
       await render();
       await act(async () => [...$(row("i")).querySelectorAll("button")].find((b) => b.textContent === "Keep in Inbox")!.click());

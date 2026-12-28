@@ -118,6 +118,9 @@ export const reopenTask = (id: string) => httpText(`${API}/tasks/${id}/reopen`, 
 
 export const taskUrl = (id: string) => `todoist://task?id=${encodeURIComponent(id)}`;
 
+/** A link to share or paste: it works in a browser too. */
+export const taskWebUrl = (id: string) => `https://app.todoist.com/app/task/${encodeURIComponent(id)}`;
+
 /** Opens Todoist's own Quick Add window with `text` filled in; nothing is added until you submit it there. */
 export const quickAddUrl = (text: string) => `todoist://openquickadd?content=${encodeURIComponent(text)}`;
 

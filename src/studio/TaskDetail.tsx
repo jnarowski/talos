@@ -1,11 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ExternalLink, X } from "lucide-react";
+import { Check, ExternalLink, Link, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { inlineMarkdown } from "../widgets/inlineMarkdown";
 import { Labels } from "../widgets/TaskList";
-import { taskUrl } from "../widgets/todoist";
+import { taskUrl, taskWebUrl } from "../widgets/todoist";
 import type { View } from "./DayView";
 import { shownLabels } from "./TaskItem";
 import { Estimate } from "./Estimate";
@@ -22,6 +22,35 @@ export const Field = ({ label, children }: { label: string; children: ReactNode 
     {children}
   </div>
 );
+
+/** Open the task in Todoist, or copy a link to it. */
+export function TodoistButtons({ id }: { id: string }) {
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(null), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(taskWebUrl(id));
+      setCopied("yes");
+    } catch (e) {
+      console.error("copy link:", e);
+      setCopied("failed");
+    }
+  };
+  return (
+    <div className="flex items-center gap-1.5">
+      <Button size="sm" variant="secondary" className={barButton} onClick={() => openLink(taskUrl(id))}>
+        Open in Todoist <ExternalLink />
+      </Button>
+      <Button size="sm" variant="secondary" className={cn(barButton, "todoist-copy")} onClick={() => void copy()}>
+        {copied === "yes" ? "Copied" : copied ? "Couldn’t copy" : "Copy link"} {copied === "yes" ? <Check /> : <Link />}
+      </Button>
+    </div>
+  );
+}
 
 export const timeLabel = (guessed: boolean) => (guessed ? "Time needed (Claude’s estimate, pick one to confirm)" : "Time needed");
 
@@ -127,9 +156,7 @@ export function TaskDetail({ task: t, goal, colors, subtasks, places, current, c
     <div className="plan-detail">
       <div className="mb-6 flex h-8 items-center justify-between">
         {t.task ? (
-          <Button size="sm" variant="secondary" className={barButton} onClick={() => openLink(taskUrl(t.id))}>
-            Open in Todoist <ExternalLink />
-          </Button>
+          <TodoistButtons key={t.id} id={t.id} />
         ) : (
           <span />
         )}
