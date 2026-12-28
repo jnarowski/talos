@@ -515,6 +515,19 @@
       "best": "Held uninterrupted 90-minute maker blocks Monday through Wednesday before opening chat.",
       "miss": "Opened Slack at 9:10 AM on Thursday after seeing the schema alert.",
       "tip": "Next time an alert lands early, write for ten minutes first.",
+      "activity": {
+        "label": "Focus blocks",
+        "about": "Every block of 60 minutes or more, planned or not.",
+        "weeks": [
+          { "week": "2027-W01", "count": 6 },
+          { "week": "2027-W02", "count": 8 },
+          { "week": "2027-W03", "count": 7 },
+          { "week": "2027-W04", "count": 9 },
+          { "week": "2027-W05", "count": 11 },
+          { "week": "2027-W06", "count": 10 },
+          { "week": "2027-W07", "count": 12 }
+        ]
+      },
       "moments": [
         {
           "date": "2027-02-15",

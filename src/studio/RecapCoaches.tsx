@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, In
 import { useId, useState, type ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import type { WeekCoach, WeekCoachWeek, WeekProtectedTime } from "../widgets/week";
+import type { WeekCoach, WeekCoachActivity, WeekCoachWeek, WeekProtectedTime } from "../widgets/week";
 import { plainButton } from "./planUi";
 import { faint, heading, textLink } from "./RecapView";
 import { addDaysIso, dayOf, formatMinutes, formatPercent, measureStats, mondayOfWeek, monthOf, protectedMinutes, type MeasureStats } from "./recapUtils";
@@ -175,6 +175,20 @@ function statsText({ weeks, rate, before, change }: MeasureStats): string {
   return `${now}, ${formatPercent(before)} before: ${change ? CHANGE_TEXT[change] : "too few to compare"}`;
 }
 
+function About({ label, text }: { label: string; text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        aria-label={`What ${label} means`}
+        className={cn(plainButton, "recap-coach-about inline-flex text-[#eeece6]/40 hover:text-[#eeece6]/85 focus-visible:text-[#eeece6]/85")}
+      >
+        <Info className="size-3.5" aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent side="right">{text}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 type HistoryBar = { week: string; ratio: number | null; text: string };
 
 function HistoryRow({ label, about, value, detail, bars }: { label: string; about?: string; value: string; detail?: string; bars: HistoryBar[] }) {
@@ -183,17 +197,7 @@ function HistoryRow({ label, about, value, detail, bars }: { label: string; abou
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[13px] text-[#eeece6]/85">
           {label}
-          {about && (
-            <Tooltip>
-              <TooltipTrigger
-                aria-label={`What ${label} means`}
-                className={cn(plainButton, "recap-coach-about inline-flex text-[#eeece6]/40 hover:text-[#eeece6]/85 focus-visible:text-[#eeece6]/85")}
-              >
-                <Info className="size-3.5" aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent side="right">{about}</TooltipContent>
-            </Tooltip>
-          )}
+          {about && <About label={label} text={about} />}
         </div>
         {detail && <div className="mt-0.5 text-[12px] leading-snug text-[#eeece6]/55 tabular-nums">{detail}</div>}
       </div>
@@ -296,6 +300,29 @@ function resultText(scores: Moment[]): string {
   return [names(false) && `Missed: ${names(false)}`, names(true) && `Hit: ${names(true)}`].filter(Boolean).join(" · ");
 }
 
+/** A single week swings a lot, so the trend compares four-week averages. */
+function CoachActivity({ activity }: { activity: WeekCoachActivity }) {
+  const weeks = activity.weeks.slice(-52);
+  const average = (part: typeof weeks) => Math.round(part.reduce((sum, w) => sum + w.count, 0) / part.length);
+  const unit = activity.label.toLowerCase();
+  return (
+    <div className="recap-coach-activity mt-5 border-0 border-t border-solid border-white/[0.065] pt-3.5">
+      <div className={cn(eyebrow, "flex items-center gap-1.5 text-[#eeece6]/48")}>
+        {activity.label}
+        {activity.about && <About label={activity.label} text={activity.about} />}
+      </div>
+      <div className="mt-2 mb-4 flex flex-wrap items-baseline gap-x-3 text-[12.5px] text-[#eeece6]/65 tabular-nums">
+        <span className="font-serif text-[22px] leading-none text-[#f3f1eb]">{weeks[weeks.length - 1].count}</span>
+        <span>
+          this week
+          {weeks.length >= 8 && ` · ${average(weeks.slice(-4))} a week over the last 4, ${average(weeks.slice(-8, -4))} in the 4 before`}
+        </span>
+      </div>
+      <WeekBars className="recap-activity-bar" bars={weeks.map((w) => ({ week: w.week, value: w.count, text: `${w.count} ${unit}` }))} />
+    </div>
+  );
+}
+
 function CoachDetail({ coach }: { coach: WeekCoach }) {
   const [showAllMoments, setShowAllMoments] = useState(false);
   const moments = groupMoments(coach.moments ?? []);
@@ -342,6 +369,8 @@ function CoachDetail({ coach }: { coach: WeekCoach }) {
         </div>
       )}
 
+      {coach.activity && <CoachActivity activity={coach.activity} />}
+
       <div className={cn("mt-4 tabular-nums", faint)}>Rubric v{String(coach.rubricVersion)}</div>
     </>
   );
@@ -369,35 +398,43 @@ function ProtectedTimeRow({ data }: { data: WeekProtectedTime }) {
   );
 }
 
-function ProtectedTimeDetail({ data }: { data: WeekProtectedTime }) {
-  const { weeks, current } = protectedStats(data);
-  const max = Math.max(1, ...weeks.map(protectedMinutes));
-  const months = weeks.map((w) => monthOf(mondayOfWeek(w.week)));
+/** One bar a week with the months under them. The last week stands out. */
+function WeekBars({ bars, className }: { bars: { week: string; value: number; text: string }[]; className: string }) {
+  const max = Math.max(1, ...bars.map((b) => b.value));
+  const months = bars.map((b) => monthOf(mondayOfWeek(b.week)));
   return (
     <>
       <div className="flex h-20 items-end gap-[3px]">
-        {weeks.map((w) => {
-          const minutes = protectedMinutes(w);
-          const label = `Week of ${dayOf(mondayOfWeek(w.week))}: ${formatMinutes(minutes)}`;
+        {bars.map((b, i) => {
+          const label = `Week of ${dayOf(mondayOfWeek(b.week))}: ${b.text}`;
           return (
             <div
-              key={w.week}
+              key={b.week}
               role="img"
               aria-label={label}
               title={label}
-              className={cn("recap-protected-bar flex-1 rounded-t-[2px]", w === current ? "bg-[#c9a45c]" : "bg-white/[0.16]")}
-              style={{ height: `${Math.max(3, (minutes / max) * 100)}%` }}
+              className={cn(className, "flex-1 rounded-t-[2px]", i === bars.length - 1 ? "bg-[#c9a45c]" : "bg-white/[0.16]")}
+              style={{ height: `${Math.max(3, (b.value / max) * 100)}%` }}
             />
           );
         })}
       </div>
       <div className="mt-1.5 flex gap-[3px] text-[11px] text-[#eeece6]/48" aria-hidden="true">
-        {weeks.map((w, i) => (
-          <span key={w.week} className="min-w-0 flex-1 overflow-visible whitespace-nowrap">
+        {bars.map((b, i) => (
+          <span key={b.week} className="min-w-0 flex-1 overflow-visible whitespace-nowrap">
             {months[i] !== months[i - 1] && months[i]}
           </span>
         ))}
       </div>
+    </>
+  );
+}
+
+function ProtectedTimeDetail({ data }: { data: WeekProtectedTime }) {
+  const { weeks, current } = protectedStats(data);
+  return (
+    <>
+      <WeekBars className="recap-protected-bar" bars={weeks.map((w) => ({ week: w.week, value: protectedMinutes(w), text: formatMinutes(protectedMinutes(w)) }))} />
       <div className="mt-4 border-0 border-t border-solid border-white/[0.065] pt-3 text-[12.5px] text-[#eeece6]/65 tabular-nums">
         {`W${weekText(current.week).slice(1)}`}: mornings {formatMinutes(current.morning)} · evenings {formatMinutes(current.evening)} · Sunday {formatMinutes(current.sunday)}
       </div>

@@ -129,6 +129,13 @@ export type WeekCoachWeek = {
   measures: WeekCoachMeasure[];
 };
 
+/** How much of something there was each week, oldest first. The last one is this week. */
+export type WeekCoachActivity = {
+  label: string;
+  about?: string;
+  weeks: { week: string; count: number }[];
+};
+
 export type WeekCoach = {
   slug: string;
   label: string;
@@ -144,6 +151,7 @@ export type WeekCoach = {
   /** One line to take into next week. */
   tip?: string | null;
   moments?: WeekCoachMoment[];
+  activity?: WeekCoachActivity;
 };
 
 export type WeekEffortAction = {
@@ -302,7 +310,9 @@ const RECAP_DAY_KEYS = new Set(["date", "weekday", "summary", "highlights", "mee
 const RECAP_ITEM_KEYS = new Set(["title", "goalId", "detail", "url"]);
 const RECAP_KEYS = new Set(["headline", "lede", "patterns", "days", "high", "low", "moved", "stuck", "practice", "letGo", "suggestion"]);
 const COACH_MOMENT_KEYS = new Set(["date", "measure", "hit", "whatHappened"]);
-const COACH_KEYS = new Set(["slug", "label", "hits", "chances", "rubricVersion", "trend", "level", "history", "best", "miss", "tip", "moments"]);
+const COACH_KEYS = new Set(["slug", "label", "hits", "chances", "rubricVersion", "trend", "level", "history", "best", "miss", "tip", "moments", "activity"]);
+const COACH_ACTIVITY_KEYS = new Set(["label", "about", "weeks"]);
+const COACH_ACTIVITY_WEEK_KEYS = new Set(["week", "count"]);
 const COACH_LEVEL_KEYS = new Set(["score", "name", "week", "about"]);
 const COACH_WEEK_KEYS = new Set(["week", "level", "measures"]);
 const COACH_MEASURE_KEYS = new Set(["label", "hits", "chances", "about"]);
@@ -437,6 +447,12 @@ function validCoachWeek(v: unknown): boolean {
   return Array.isArray(v.measures) && v.measures.every(validCoachMeasure);
 }
 
+function validCoachActivity(v: unknown): boolean {
+  if (!isObj(v) || !hasOnlyKeys(v, COACH_ACTIVITY_KEYS) || !isNonEmptyStr(v.label) || (v.about !== undefined && !isNonEmptyStr(v.about))) return false;
+  if (!Array.isArray(v.weeks) || v.weeks.length === 0) return false;
+  return v.weeks.every((w) => isObj(w) && hasOnlyKeys(w, COACH_ACTIVITY_WEEK_KEYS) && typeof w.week === "string" && ISO_WEEK_RE.test(w.week) && isNonNegInt(w.count));
+}
+
 function validCoach(v: unknown): boolean {
   if (!isObj(v) || !hasOnlyKeys(v, COACH_KEYS)) return false;
   if (typeof v.slug !== "string" || !ID_RE.test(v.slug) || !isNonEmptyStr(v.label)) return false;
@@ -448,6 +464,7 @@ function validCoach(v: unknown): boolean {
   if (v.history !== undefined && (!Array.isArray(v.history) || !v.history.every(validCoachWeek))) return false;
   if (!isOptNullableStr(v.best) || !isOptNullableStr(v.miss) || !isOptNullableStr(v.tip)) return false;
   if (v.moments !== undefined && (!Array.isArray(v.moments) || !v.moments.every(validCoachMoment))) return false;
+  if (v.activity !== undefined && !validCoachActivity(v.activity)) return false;
   return true;
 }
 

@@ -217,7 +217,7 @@ describe("coaches", () => {
   it("explains the level and each measure once open", async () => {
     await show(week());
     await open(base().slug);
-    const icons = [...card(base().slug).querySelectorAll<HTMLElement>(".recap-coach-about")];
+    const icons = [...card(base().slug).querySelectorAll<HTMLElement>(".recap-coach-history .recap-coach-about")];
     const about = [base().level!.about!, base().history!.slice(-1)[0].measures[0].about!];
     expect(icons).toHaveLength(2);
     for (const [i, text] of about.entries()) {
@@ -226,6 +226,20 @@ describe("coaches", () => {
       expect(document.querySelector('[role="tooltip"]')!.textContent).toBe(text);
       await act(async () => icons[i].blur());
     }
+  });
+  it("charts how much there was each week, with four-week averages", async () => {
+    const weeks = [10, 20, 30, 40, 50, 60, 70, 30].map((count, i) => ({ week: `2026-W${45 + i}`, count }));
+    const activity = { label: "Sessions", weeks };
+    await show(week((x) => (x.coaches = [{ ...base(), activity }])));
+    await open(base().slug);
+    const chart = () => card(base().slug).querySelector(".recap-coach-activity")!;
+    expect(chart().textContent).toContain("30this week · 53 a week over the last 4, 25 in the 4 before");
+    const bars = chart().querySelectorAll(".recap-activity-bar");
+    expect(bars).toHaveLength(8);
+    expect(bars[7].getAttribute("aria-label")).toBe("Week of Dec 21: 30 sessions");
+    await show(week((x) => (x.coaches = [{ ...base(), activity: { ...activity, weeks: weeks.slice(-7) } }])));
+    expect(chart().textContent).not.toContain("a week over");
+    expect(parseWeek(JSON.stringify(week((x) => (x.coaches = [{ ...base(), activity: { ...activity, weeks: [] } }]))))).toBeNull();
   });
   it("leaves out the best moment and miss when there are none", async () => {
     await show(week((x) => (x.coaches = [{ ...base(), best: null, miss: null, moments: [] }])));
