@@ -641,7 +641,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const navTitle = (text: string) => <p className="m-0 mt-6 mb-1.5 px-2.5 text-[12px] text-[#807e77]">{text}</p>;
 
   return (
-    <div className="plan-screen flex h-full min-h-0 flex-col text-[13px] leading-normal text-[#eeece6]">
+    <div className="plan-screen @container/plan flex h-full min-h-0 flex-col text-[13px] leading-normal text-[#eeece6]">
       <div className="flex h-16 shrink-0 items-center gap-3 px-6">
         {tidying ? (
           <>
@@ -784,7 +784,20 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         </div>
       )}
 
-      <div className={cn("grid min-h-0 flex-1", chatOpen ? "grid-cols-[minmax(280px,340px)_minmax(300px,2fr)_minmax(480px,3fr)]" : "grid-cols-[200px_minmax(320px,2fr)_minmax(480px,3fr)]")}>
+      {/* Tasks, the open task and the calendar are equally wide. The last two share a column, so it doubles once both fit (920px). */}
+      <div
+        className={cn(
+          "grid min-h-0 flex-1",
+          tidying
+            ? chatOpen
+              ? "grid-cols-[minmax(280px,340px)_minmax(300px,2fr)_minmax(480px,3fr)]"
+              : "grid-cols-[200px_minmax(320px,2fr)_minmax(480px,3fr)]"
+            : chatOpen
+              ? "grid-cols-[minmax(280px,340px)_minmax(300px,1fr)_minmax(480px,1fr)]"
+              : "grid-cols-[200px_minmax(320px,1fr)_minmax(480px,1fr)]",
+          !tidying && selected && (chatOpen ? "@min-[1720px]/plan:grid-cols-[340px_minmax(0,1fr)_minmax(0,2fr)]" : "@min-[1580px]/plan:grid-cols-[200px_minmax(0,1fr)_minmax(0,2fr)]"),
+        )}
+      >
         <aside className="flex min-h-0 flex-col overflow-hidden">
           <nav aria-label="Task lists" className={cn("min-h-0 flex-1 overflow-y-auto pr-2 pb-8 pl-3.5", chatOpen && "hidden")}>
             {navItem("tidy", "Tidy up", left || undefined)}
@@ -918,7 +931,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
           />
         </section>
 
-        {/* An open task goes beside the calendar, or when that's too narrow, under the days in place of the schedule. */}
+        {/* An open task goes between the tasks and the calendar, or when that's too narrow, under the days in place of the schedule. */}
         <div className="@container/right min-h-0 overflow-hidden rounded-tl-xl bg-[#171614]">
           <div className="flex h-full flex-col @min-[920px]/right:flex-row">
             <section
@@ -926,7 +939,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
               data-pane
               aria-label="Week"
               onScroll={(e) => scheduleShown() && (weekScroll.current = e.currentTarget.scrollTop)}
-              className={cn("min-h-0 min-w-0 overflow-y-auto px-8 pt-4", selected ? "shrink-0 pb-2 @min-[920px]/right:flex-1 @min-[920px]/right:shrink @min-[920px]/right:pb-10" : "flex-1 pb-10")}
+              className={cn("min-h-0 min-w-0 overflow-y-auto px-8 pt-4", selected ? "shrink-0 pb-2 @min-[920px]/right:order-last @min-[920px]/right:flex-1 @min-[920px]/right:shrink @min-[920px]/right:pb-10" : "flex-1 pb-10")}
             >
               <div className="@container">
                 <DayStrip items={strip} view={view} dragging={dragging !== null} onOpen={openDay} onDrop={move} />
@@ -941,7 +954,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
               </div>
             </section>
             {selected && (
-              <section key={selected.id} data-pane aria-label="Task details" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-8 pt-4 pb-10 @min-[920px]/right:border-0 @min-[920px]/right:border-l @min-[920px]/right:border-solid @min-[920px]/right:border-white/[0.08]">
+              <section key={selected.id} data-pane aria-label="Task details" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-8 pt-4 pb-10 @min-[920px]/right:border-0 @min-[920px]/right:border-r @min-[920px]/right:border-solid @min-[920px]/right:border-white/[0.08]">
                 <TaskDetail
                   colors={colors}
                   task={selected}
