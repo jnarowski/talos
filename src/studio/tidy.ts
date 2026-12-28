@@ -14,7 +14,21 @@ import {
   sameName,
   shownLabels,
 } from "./weekPlan";
+import { TODOIST_COLORS } from "../widgets/todoist";
 import { addDaysIso } from "./recapUtils";
+
+const COLOR_ORDER = Object.values(TODOIST_COLORS).filter((c) => c !== TODOIST_COLORS.charcoal && c !== TODOIST_COLORS.grey);
+
+/** Labels in rows: one for each color with three or more, then one for the other colors, then grey. In a row: palette order, then A to Z. */
+export function labelRows(labels: string[], colors: Record<string, string>): string[][] {
+  const rank = (l: string) => COLOR_ORDER.indexOf(colors[l]) + 1 || COLOR_ORDER.length + 1;
+  const sorted = [...labels].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const sets = [...new Set(sorted.map(rank))].map((r) => sorted.filter((l) => rank(l) === r));
+  const isGrey = (set: string[]) => rank(set[0]) > COLOR_ORDER.length;
+  const big = sets.filter((s) => s.length >= 3);
+  const rest = sets.filter((s) => s.length < 3).flat();
+  return [...big.filter((s) => !isGrey(s)), rest, ...big.filter(isGrey)].filter((row) => row.length);
+}
 
 /**
  * Tidy up: decide what's worth keeping and where it goes. Claude's ideas only fill in what a task is
@@ -100,10 +114,11 @@ export function accept(draft: PlanDraft, data: PlanData, t: PlanTask, monday: st
   const { minutes, when, ...edit } = filledIn(t, draft, data);
   let next = Object.keys(edit).length ? setEdit(draft, t.id, edit) : draft;
   if (t.suggested) {
-    const { day, ...mine } = next.edits[t.id] ?? {};
+    const { day, description, ...mine } = next.edits[t.id] ?? {};
     const saved = data.tasks.find((x) => x.id === t.id)!;
     // Without a date, the one it was suggested for goes too.
-    const suggestion = day === null ? { ...saved, description: saved.description?.replace(/^Due: .*\n?/m, "") } : saved;
+    const described = { ...saved, description: description ?? saved.description };
+    const suggestion = day === null ? { ...described, description: described.description?.replace(/^Due: .*\n?/m, "") } : described;
     const added = addNew(next, { title: mine.title ?? t.title, goalId: t.goalId, suggestion, edit: mine });
     next = markTidied({ ...added.draft, places: { ...added.draft.places, [added.id]: { day: day ?? null, start: null } } }, added.id);
     const value = minutes ?? t.minutes;

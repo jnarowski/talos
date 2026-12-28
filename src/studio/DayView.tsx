@@ -3,7 +3,8 @@ import { type DragEvent, type ReactNode, useState } from "react";
 import { cn } from "@/lib/utils";
 import { TaskBody, TaskCheck, type TaskLook } from "./TaskItem";
 import type { TaskActions } from "./TaskList";
-import { Estimate, IconButton, plainButton, textField } from "./planUi";
+import { Estimate } from "./Estimate";
+import { IconButton, plainButton, textField } from "./planUi";
 import { type DayPlan, type PlanTask, clock, duration, shortDay, weekday } from "./weekPlan";
 
 /** A day (YYYY-MM-DD), this week without a day, or next week. */

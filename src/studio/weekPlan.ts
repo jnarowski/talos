@@ -528,11 +528,14 @@ export function setMinutes(draft: PlanDraft, ctx: PlanContext, id: string, value
 
 export function addNew(draft: PlanDraft, task: Omit<NewTask, "id">, minutes?: number | null): { draft: PlanDraft; id: string } {
   const id = crypto.randomUUID();
+  const { suggestion, edit } = task;
+  // A description you wrote takes the place of the suggested one.
+  const described = suggestion && edit?.description !== undefined ? { suggestion: { ...suggestion, description: edit.description } } : {};
   return {
     id,
     draft: {
       ...draft,
-      added: { ...draft.added, [id]: { ...task, id } },
+      added: { ...draft.added, [id]: { ...task, ...described, id } },
       places: { ...draft.places, [id]: { day: null, start: null } },
       minutes: minutes ? { ...draft.minutes, [id]: { value: minutes, by: "claude" } } : draft.minutes,
     },

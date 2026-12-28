@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Task } from "../widgets/todoist";
-import { accept, applyIdeas, filledIn, isSorted, places, resolve, setDay, setEdit, someday, subtasksOf, tidyContext, tidyGroups, undoTidy } from "./tidy";
+import { type Task, labelColors } from "../widgets/todoist";
+import { accept, applyIdeas, filledIn, isSorted, labelRows, places, resolve, setDay, setEdit, someday, subtasksOf, tidyContext, tidyGroups, undoTidy } from "./tidy";
 import { addCommand } from "./savePlan";
-import { type PlanContext, type PlanData, type PlanDraft, changedTasks, clearDate, clearPlan, emptyDraft, hasPlanChanges, planOnDay, planTasks, sourceTasks, unplan } from "./weekPlan";
+import { type PlanContext, type PlanData, type PlanDraft, addNew, changedTasks, clearDate, clearPlan, emptyDraft, hasPlanChanges, planOnDay, planTasks, sourceTasks, unplan } from "./weekPlan";
 
 const MON = "2026-12-28";
 const TODAY = "2026-12-26";
@@ -28,6 +28,13 @@ const labels = ["quick", "deep work"];
 const get = (draft: PlanDraft, id: string) => planTasks(data, draft).find((t) => t.id === id)!;
 const ideas = (...items: Record<string, unknown>[]) => applyIdeas(emptyDraft(), data, planTasks(data, emptyDraft()), items, labels).draft;
 const groups = (draft: PlanDraft, project?: string) => tidyGroups(planTasks(data, draft), data, draft, TODAY, project).map((g) => [g.id, g.tasks.map((t) => t.id)]);
+
+it("gives a color with three labels its own row, and puts grey last", () => {
+  const colors = labelColors([["Art", "charcoal"], ["Pam", "salmon"], ["Next", "violet"], ["Ben", "salmon"], ["Ada", "salmon"], ["Errand", "red"], ["Later", "grey"], ["Someday", "taupe"]].map(([name, color]) => ({ name, color })));
+  expect(labelRows([...Object.keys(colors), "Chore"], colors)).toEqual([["Ada", "Ben", "Pam"], ["Errand", "Next", "Someday"], ["Art", "Chore", "Later"]]);
+  expect(labelRows(["Pam", "Later"], colors)).toEqual([["Pam", "Later"]]);
+  expect(labelRows([], colors)).toEqual([]);
+});
 
 describe("tidyGroups", () => {
   it("lists suggestions, the inbox and old overdue tasks, without subtasks or repeating ones", () => {
@@ -154,4 +161,16 @@ it("gives Claude the places, labels and tasks to sort, without the Inbox or Agen
   expect(text).toContain("quick, deep work");
   expect(text).toContain("- [in] Task in");
   expect(subtasksOf(data, "in")).toBe(1);
+});
+
+it("keeps the description you wrote for a suggestion when it's accepted or planned", () => {
+  const edited = setEdit(emptyDraft(), "s", { description: "Ask Tom first.\n\nDue: friday" });
+  const draft = accept(edited, data, get(edited, "s"), MON);
+  const added = planTasks(data, draft).find((t) => !t.task)!;
+  expect(addCommand(added, draft, data).args).toMatchObject({ description: "Ask Tom first.", due: { string: "friday" } });
+  const undated = setDay(edited, get(edited, "s"), null);
+  const none = accept(undated, data, get(undated, "s"), MON);
+  expect(addCommand(planTasks(data, none).find((t) => !t.task)!, none, data).args.due).toBeUndefined();
+  const planned = addNew(emptyDraft(), { title: "s", goalId: null, suggestion: data.tasks[0], edit: edited.edits.s });
+  expect(planned.draft.added[planned.id].suggestion?.description).toContain("Ask Tom first.");
 });

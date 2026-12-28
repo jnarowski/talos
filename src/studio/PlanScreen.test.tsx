@@ -225,9 +225,10 @@ describe("PlanScreen", () => {
     await render();
     await click(`${row("a")} [aria-label="Add Review the brief to Mon"]`);
     await click(`${row("a")} [aria-label="Time for Review the brief"]`);
-    await type(`${row("a")} input:not([type=checkbox])`, "soon");
-    expect($(`${row("a")} input:not([type=checkbox])`).getAttribute("aria-invalid")).toBe("true");
-    await type(`${row("a")} input:not([type=checkbox])`, "1h 15m");
+    await type(`${row("a")} [role=listbox] input`, "soon");
+    expect($(`${row("a")} [role=listbox]`).textContent).toContain("Try 45m");
+    await type(`${row("a")} [role=listbox] input`, "1h 15m");
+    expect(el.querySelector("[role=listbox]")).toBeNull();
     expect($('[data-card="a"]').textContent).toContain("1.25h");
     await click(".plan-save");
     await wait();
@@ -235,6 +236,20 @@ describe("PlanScreen", () => {
     expect($(".plan-notice").textContent).toContain("Saved 1 task to Todoist.");
     expect(where("a")).toBe("Mon 10:00");
     expect($<HTMLButtonElement>(".plan-save").disabled).toBe(true);
+  });
+
+  it("picks a time from a menu, on a row and in the details", async () => {
+    await render();
+    await click(`${row("a")} [aria-label="Time for Review the brief"]`);
+    const options = () => [...el.querySelectorAll<HTMLElement>("[role=option]")];
+    expect(options().map((o) => o.textContent!.replace("✓", ""))).toEqual(["15m", "30m", "45m", "1h", "1.5h", "2h"]);
+    await act(async () => options()[2].click());
+    expect($(`${row("a")} [aria-label="Time for Review the brief"]`).textContent).toBe("45m");
+    expect(el.querySelector(".plan-detail")).toBeNull();
+    await click(`${row("a")} .task-body`);
+    await click('.plan-detail [aria-label="Time for Review the brief"]');
+    await act(async () => options()[4].click());
+    expect($('.plan-detail [aria-label="Time for Review the brief"]').textContent).toBe("1.5h");
   });
 
   it("makes a task due by Friday, also one saved as any day in an older draft", async () => {
@@ -468,6 +483,36 @@ describe("PlanScreen", () => {
       expect($(".tidy-view").textContent).not.toContain("Old");
       expect($(row("n")).textContent).toContain("Just in");
       expect($(`${row("j")} [aria-label^="Date for"]`).textContent).toBe(chosen);
+    });
+
+    it("opens a task on the right, where everything about it can change, and Esc closes it", async () => {
+      await render();
+      expect($(".tidy-detail")).toBeNull();
+      await click(`${row("i")} .tidy-title`);
+      expect($("[aria-label='Task details']").textContent).toContain("Buy a rack");
+      expect($(row("i"))).not.toBeNull();
+      await click(".tidy-detail [aria-label=Labels] button");
+      expect($(".tidy-detail [aria-label=Labels] button").getAttribute("aria-pressed")).toBe("true");
+      const field = $<HTMLTextAreaElement>(".tidy-detail [aria-label=Description]");
+      await act(async () => {
+        field.focus();
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "For the garage");
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => field.blur());
+      await key("Escape");
+      expect($(".tidy-detail")).toBeNull();
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => c.args)).toEqual([{ id: "i", labels: ["quick"], description: "For the garage" }]);
+    });
+
+    it("accepts from the list without opening the task, and keeps the open one", async () => {
+      await render();
+      await click(`${row("j")} .tidy-title`);
+      await act(async () => [...$(row("i")).querySelectorAll("button")].find((b) => b.textContent === "Keep in Inbox")!.click());
+      expect($(row("i"))).toBeNull();
+      expect($(".tidy-detail").textContent).toContain("That thing");
     });
 
     it("finds a task you have twice without Claude, and merges it when you save", async () => {
