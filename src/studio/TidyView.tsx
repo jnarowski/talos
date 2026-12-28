@@ -12,7 +12,7 @@ import { TaskCheck, shownLabels } from "./TaskItem";
 import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { mergePair, mergeTasks } from "./merge";
 import { addDaysIso } from "./recapUtils";
-import { type TidyGroup, accept, byColor, filledIn, inboxId, isSorted, markTidied, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
+import { type TidyGroup, accept, filledIn, inboxId, isSorted, labelRows, markTidied, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
 import {
   type Outcome,
   type PlanContext,
@@ -540,7 +540,7 @@ function Row({ selected, onSelect, ...props }: TaskProps & { selected: boolean; 
 function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...props }: TaskProps & Pick<Props, "colors"> & { subtasks: Task[]; editing: boolean; onCancel: () => void; onTitle: (title: string) => void; onNote: (text: string) => Promise<unknown> }) {
   const { task: t, labels, draft, ctx, onChange, onEdit } = props;
   const p = taskParts(props);
-  const all = byColor([...labels, ...p.mine.filter((l) => !labels.includes(l))], colors);
+  const rows = labelRows([...labels, ...p.mine.filter((l) => !labels.includes(l))], colors);
   return (
     <div className="tidy-detail">
       <div className="mb-6 flex min-h-8 flex-wrap items-center justify-between gap-2">
@@ -581,13 +581,17 @@ function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...p
         <Estimate arrow title={t.title} minutes={p.minutes} guessed={p.fill.minutes !== undefined} className={choice(p.minutes !== null)} onChange={(m) => onChange(setMinutes(draft, ctx, t.id, m))} />
       </Field>
       <Field label={p.fill.labels ? "Labels (Claude’s suggestion)" : "Labels"}>
-        <div role="group" aria-label="Labels" className="flex flex-wrap gap-1.5">
-          {all.map((l) => (
-            <button key={l} type="button" aria-pressed={p.mine.includes(l)} className={choice(p.mine.includes(l))} onClick={() => p.toggleLabel(l)}>
-              <Labels labels={[l]} colors={colors} />
-            </button>
+        <div role="group" aria-label="Labels" className="flex flex-col gap-1.5">
+          {rows.map((row) => (
+            <div key={row[0]} className="flex flex-wrap gap-1.5">
+              {row.map((l) => (
+                <button key={l} type="button" aria-pressed={p.mine.includes(l)} className={choice(p.mine.includes(l))} onClick={() => p.toggleLabel(l)}>
+                  <Labels labels={[l]} colors={colors} />
+                </button>
+              ))}
+            </div>
           ))}
-          {!all.length && <span className="text-[#a09e97]">You have no labels in Todoist yet.</span>}
+          {!rows.length && <span className="text-[#a09e97]">You have no labels in Todoist yet.</span>}
         </div>
       </Field>
       <Field label="Description">

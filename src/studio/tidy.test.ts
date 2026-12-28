@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Task, labelColors } from "../widgets/todoist";
-import { accept, applyIdeas, byColor, filledIn, isSorted, places, resolve, setDay, setEdit, someday, subtasksOf, tidyContext, tidyGroups, undoTidy } from "./tidy";
+import { accept, applyIdeas, filledIn, isSorted, labelRows, places, resolve, setDay, setEdit, someday, subtasksOf, tidyContext, tidyGroups, undoTidy } from "./tidy";
 import { addCommand } from "./savePlan";
 import { type PlanContext, type PlanData, type PlanDraft, addNew, changedTasks, clearDate, clearPlan, emptyDraft, hasPlanChanges, planOnDay, planTasks, sourceTasks, unplan } from "./weekPlan";
 
@@ -29,9 +29,11 @@ const get = (draft: PlanDraft, id: string) => planTasks(data, draft).find((t) =>
 const ideas = (...items: Record<string, unknown>[]) => applyIdeas(emptyDraft(), data, planTasks(data, emptyDraft()), items, labels).draft;
 const groups = (draft: PlanDraft, project?: string) => tidyGroups(planTasks(data, draft), data, draft, TODAY, project).map((g) => [g.id, g.tasks.map((t) => t.id)]);
 
-it("puts labels of one color together, grey ones last", () => {
-  const colors = labelColors([["Art", "charcoal"], ["Pam", "salmon"], ["Next", "violet"], ["Ben", "salmon"], ["Errand", "red"], ["Later", "grey"], ["Someday", "taupe"]].map(([name, color]) => ({ name, color })));
-  expect(byColor([...Object.keys(colors), "Chore"], colors)).toEqual(["Errand", "Next", "Ben", "Pam", "Someday", "Art", "Chore", "Later"]);
+it("gives a color with three labels its own row, and puts grey last", () => {
+  const colors = labelColors([["Art", "charcoal"], ["Pam", "salmon"], ["Next", "violet"], ["Ben", "salmon"], ["Ada", "salmon"], ["Errand", "red"], ["Later", "grey"], ["Someday", "taupe"]].map(([name, color]) => ({ name, color })));
+  expect(labelRows([...Object.keys(colors), "Chore"], colors)).toEqual([["Ada", "Ben", "Pam"], ["Errand", "Next", "Someday"], ["Art", "Chore", "Later"]]);
+  expect(labelRows(["Pam", "Later"], colors)).toEqual([["Pam", "Later"]]);
+  expect(labelRows([], colors)).toEqual([]);
 });
 
 describe("tidyGroups", () => {

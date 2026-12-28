@@ -19,10 +19,15 @@ import { addDaysIso } from "./recapUtils";
 
 const COLOR_ORDER = Object.values(TODOIST_COLORS).filter((c) => c !== TODOIST_COLORS.charcoal && c !== TODOIST_COLORS.grey);
 
-/** Labels of one color together, in the order of Todoist's palette, then A to Z. Grey ones come last. */
-export function byColor(labels: string[], colors: Record<string, string>): string[] {
+/** Labels in rows: one for each color with three or more, then one for the other colors, then grey. In a row: palette order, then A to Z. */
+export function labelRows(labels: string[], colors: Record<string, string>): string[][] {
   const rank = (l: string) => COLOR_ORDER.indexOf(colors[l]) + 1 || COLOR_ORDER.length + 1;
-  return [...labels].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const sorted = [...labels].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const sets = [...new Set(sorted.map(rank))].map((r) => sorted.filter((l) => rank(l) === r));
+  const isGrey = (set: string[]) => rank(set[0]) > COLOR_ORDER.length;
+  const big = sets.filter((s) => s.length >= 3);
+  const rest = sets.filter((s) => s.length < 3).flat();
+  return [...big.filter((s) => !isGrey(s)), rest, ...big.filter(isGrey)].filter((row) => row.length);
 }
 
 /**
