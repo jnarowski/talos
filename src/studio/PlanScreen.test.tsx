@@ -295,18 +295,19 @@ describe("PlanScreen", () => {
     expect($(`[data-day="${WED}"] [data-card="a"]`)).not.toBeNull();
   });
 
-  it("opens a task in place of the calendar, beside the list", async () => {
+  it("opens a task beside the list and the calendar", async () => {
     await render();
     await click(`${row("a")} .task-body`);
     expect($('[aria-label="Task details"] .plan-detail h2').textContent).toBe("Review the brief");
-    expect(el.querySelector("[data-day]")).toBeNull();
     expect($(row("a")).dataset.selected).toBe("true");
     await click(`${row("b")} .task-body`);
     expect($(row("a")).dataset.selected).toBe("false");
     expect($(row("b")).dataset.selected).toBe("true");
     await click(`[data-view="${WED}"]`);
-    expect(el.querySelector(".plan-detail")).toBeNull();
     expect($(`[aria-label="Week"] [data-day="${WED}"]`)).not.toBeNull();
+    expect($(".plan-detail h2").textContent).not.toBe("Review the brief");
+    await click('.plan-detail [aria-label="Close"]');
+    expect(el.querySelector(".plan-detail")).toBeNull();
   });
 
   it("drafts an empty week once, and clears the draft in one click", async () => {

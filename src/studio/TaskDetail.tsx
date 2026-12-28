@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,7 @@ import { taskUrl } from "../widgets/todoist";
 import type { View } from "./DayView";
 import { shownLabels } from "./TaskItem";
 import { Estimate } from "./Estimate";
-import { barButton, plainButton, quietButton, textField } from "./planUi";
+import { IconButton, barButton, plainButton, quietButton, textField } from "./planUi";
 import { type PlanTask, isRecurring, shortDay } from "./weekPlan";
 
 export const openLink = (url: string) => void invoke("open_external", { url }).catch((e) => console.error("open_external:", e));
@@ -88,7 +88,7 @@ type Props = {
   places: { view: View; name: string }[];
   current: View | null;
   canRemove: boolean;
-  onBack: () => void;
+  onClose: () => void;
   onOpenTask: (id: string) => void;
   onMinutes: (minutes: number) => void;
   onMove: (view: View) => void;
@@ -98,7 +98,7 @@ type Props = {
 };
 
 /** Everything Todoist knows about one task, with what matters for planning editable here. */
-export function TaskDetail({ task: t, goal, colors, subtasks, places, current, canRemove, onBack, onOpenTask, onMinutes, onMove, onTime, onRemove, onNote }: Props) {
+export function TaskDetail({ task: t, goal, colors, subtasks, places, current, canRemove, onClose, onOpenTask, onMinutes, onMove, onTime, onRemove, onNote }: Props) {
   const start = t.place.start;
   const timeValue = start === null ? "" : `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
   const [time, setTime] = useState(timeValue);
@@ -124,16 +124,18 @@ export function TaskDetail({ task: t, goal, colors, subtasks, places, current, c
   const known = facts.filter(([, value]) => value);
 
   return (
-    <div className="plan-detail mt-6">
+    <div className="plan-detail">
       <div className="mb-6 flex h-8 items-center justify-between">
-        <button type="button" className={cn(plainButton, "flex items-center gap-1.5 text-[#a09e97] hover:text-[#f4f2ec]")} onClick={onBack}>
-          <ArrowLeft className="size-3.5" /> Back to calendar
-        </button>
-        {t.task && (
+        {t.task ? (
           <Button size="sm" variant="secondary" className={barButton} onClick={() => openLink(taskUrl(t.id))}>
             Open in Todoist <ExternalLink />
           </Button>
+        ) : (
+          <span />
         )}
+        <IconButton label="Close" onClick={onClose}>
+          <X />
+        </IconButton>
       </div>
       <h2 className="m-0 mb-6 text-[17px] leading-snug font-semibold wrap-anywhere text-[#f4f2ec]">{t.title}</h2>
 
