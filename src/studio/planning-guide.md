@@ -19,7 +19,7 @@ Edit this file to change how Claude plans on the Plan screen. The installed app 
 - Put demanding work on days with few meetings, in the longest gaps. Put small tasks between meetings.
 - Do what's due before it's due, with a day to spare when you can.
 - At most three demanding tasks a day.
-- Use "any day" for something worth doing this week that doesn't need a slot.
+- Use "any" for something worth doing this week that doesn't need a slot. It's then due by Friday.
 
 ## New tasks
 - Plan with the tasks I already have. Add a new one only when I ask for it.

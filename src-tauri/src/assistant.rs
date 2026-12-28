@@ -55,14 +55,15 @@ paraphrase anything from it in your reply or in the JSON block.
 \"agreed\": true, \"goal\": \"goal id\", \"why\": \"a few words\"}],
    \"newTasks\": [{\"title\": \"...\", \"goal\": \"goal id\", \"minutes\": 30, \"day\": \"YYYY-MM-DD\" or \"any\"}]}
 - Only id is required on a task. Leave day out to keep it where it is, use null to take it out of the plan, and \
-\"any\" for this week without a set day. Leave start out to use the first gap that fits.
+\"any\" for this week without a set day, which makes it due that Friday. Leave start out to use the first gap that fits.
 - minutes is your estimate. Set agreed to true only when the user stated or confirmed that time in the chat; \
 it's then saved on the task in Todoist. Times marked (agreed) in <context> are theirs: don't change them unasked.
 - When asked to draft the week, give goal, minutes and why for every open task, also the ones you leave unplanned \
 (at most 60, the most important first).
 - why is your reasoning in under ten words: why now, why that day, or why it can wait. The screen already shows dates, \
 labels and the project, so don't repeat those.
-- A task that repeats always needs a day, never \"any\".
+- A task is planned for the week its due date is in. A deadline is when it must be done: plan it on or before then, and \
+leaving it undated doesn't change it.
 - When asked to estimate, give minutes for every task without an agreed time, and list the ones you're least sure of.
 - Add newTasks only when the user asks for a new task.
 - The block can also hold \"tidy\": [{\"id\": \"exact task id\", \"place\": \"id from Places a task can go\", \"priority\": 1 to 4, \
@@ -74,7 +75,7 @@ entry for any other open task that clearly repeats another one. Give place, prio
 - Only use places and labels from <context>. Give title only when the current one is unclear and you know what it means; \
 if you don't, use ask instead. Also use ask next to duplicateOf when you're not sure it repeats, and remove when it may \
 already be done or isn't worth doing. Use dismiss for a suggestion and delete for a task. when is for late tasks: \
-no date, any day this week, or next week.
+no date, by Friday, or next week.
 - Reply in plain words, briefly, no tables. Refer to tasks by title, never by id.";
 
 /// Tools that reach other people, under any MCP server name, plus ways to hand work to a session

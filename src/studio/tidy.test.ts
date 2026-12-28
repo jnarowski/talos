@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../widgets/todoist";
-import { accept, applyIdeas, clearDate, filledIn, isSorted, places, resolve, setEdit, someday, subtasksOf, tidyContext, tidyGroups, undoTidy } from "./tidy";
-import { type PlanContext, type PlanData, type PlanDraft, changedTasks, clearPlan, emptyDraft, hasPlanChanges, planOnDay, planTasks, sourceTasks, unplan } from "./weekPlan";
+import { accept, applyIdeas, filledIn, isSorted, places, resolve, setDay, setEdit, someday, subtasksOf, tidyContext, tidyGroups, undoTidy } from "./tidy";
+import { addCommand } from "./savePlan";
+import { type PlanContext, type PlanData, type PlanDraft, changedTasks, clearDate, clearPlan, emptyDraft, hasPlanChanges, planOnDay, planTasks, sourceTasks, unplan } from "./weekPlan";
 
 const MON = "2026-12-28";
 const TODAY = "2026-12-26";
@@ -56,7 +57,7 @@ describe("Claude's ideas", () => {
     expect(filledIn(get(yours, "mine"), yours, data)).toEqual({});
   });
   it("changes nothing until accepted", () => {
-    expect(changedTasks(data, ideas({ id: "in", place: "ship", priority: 2, minutes: 30, title: "Better" }))).toEqual([]);
+    expect(changedTasks(data, ideas({ id: "in", place: "ship", priority: 2, minutes: 30, title: "Better" }), MON)).toEqual([]);
   });
   it("doesn't rewrite a title with a link, which it can't see", () => {
     expect(ideas({ id: "link", title: "Read it" }).ideas.link).toEqual({});
@@ -71,15 +72,21 @@ describe("deciding", () => {
   it("files an inbox task without planning it", () => {
     const draft = ideas({ id: "in", place: "ship", priority: 2, minutes: 30, labels: ["quick"] });
     const next = accept(draft, data, get(draft, "in"), MON);
-    expect(get(next, "in")).toMatchObject({ project: "Work", section: "Ship", minutes: 30, guessed: false, place: { day: null, picked: false }, task: { priority: 3, labels: ["quick"] } });
+    expect(get(next, "in")).toMatchObject({ project: "Work", section: "Ship", minutes: 30, guessed: false, place: { day: null }, task: { priority: 3, labels: ["quick"] } });
     expect(hasPlanChanges(next)).toBe(false);
+  });
+  it("moves a task to the Agent board when you choose it", () => {
+    expect(places(data, true).map((p) => p.name)).toContain("Agent");
+    const next = accept(emptyDraft(), data, get(emptyDraft(), "in"), MON);
+    const moved = setEdit(next, "in", { projectId: "agent", sectionId: null });
+    expect(changedTasks(data, moved, MON).map((t) => [t.id, t.project])).toEqual([["in", "Agent"]]);
   });
   it("turns a suggestion into a task that shows up in its project", () => {
     const draft = ideas({ id: "s", place: "work", minutes: 15 });
     const next = accept(draft, data, get(draft, "s"), MON);
     const [added] = Object.values(next.added);
     expect(get(next, "s")).toBeUndefined();
-    expect(get(next, added.id)).toMatchObject({ project: "Work", minutes: 15, place: { day: null, picked: false } });
+    expect(get(next, added.id)).toMatchObject({ project: "Work", minutes: 15, place: { day: null } });
     expect(sourceTasks("project:work", planTasks(data, next), data, TODAY).map((t) => t.id)).toContain(added.id);
     expect(hasPlanChanges(next)).toBe(false);
   });
@@ -88,12 +95,37 @@ describe("deciding", () => {
     const [id] = Object.keys(next.added);
     const planned = planOnDay(next, ctx, id, MON);
     expect(hasPlanChanges(planned)).toBe(true);
-    expect(get(unplan(planned, id, null, MON), id).place).toEqual({ day: null, start: null, picked: false });
+    expect(get(unplan(planned, id, null, MON), id).place).toEqual({ day: null, start: null });
   });
   it("clears an old date for Someday, but not a repeating one", () => {
     const next = someday(emptyDraft(), data, get(emptyDraft(), "late"), MON, ["someday"]);
-    expect(get(next, "late")).toMatchObject({ place: { day: null, picked: false }, task: { labels: ["someday"] } });
+    expect(get(next, "late")).toMatchObject({ place: { day: null }, task: { labels: ["someday"] } });
     expect(someday(emptyDraft(), data, get(emptyDraft(), "bills"), MON, []).places).toEqual({});
+  });
+  it("sets a date, keeping the task's time", () => {
+    const draft = setDay(emptyDraft(), get(emptyDraft(), "in"), "2027-01-06");
+    const next = accept(draft, data, get(draft, "in"), MON);
+    expect(get(next, "in").place).toEqual({ day: "2027-01-06", start: null });
+    expect(changedTasks(data, next, MON).map((t) => t.id)).toEqual(["in"]);
+    expect(hasPlanChanges(next)).toBe(false);
+    const timed = { ...get(emptyDraft(), "late"), place: { day: "2026-11-20", start: 540 } };
+    expect(setDay(emptyDraft(), timed, MON).places.late).toEqual({ day: MON, start: 540 });
+    expect(setDay(emptyDraft(), timed, null).places.late).toEqual({ day: null, start: null });
+  });
+  it("gives a suggestion its date only once accepted", () => {
+    const accepted = (day?: string | null) => {
+      const draft = day === undefined ? emptyDraft() : setDay(emptyDraft(), get(emptyDraft(), "s"), day);
+      expect(hasPlanChanges(draft)).toBe(false);
+      expect(changedTasks(data, draft, MON)).toEqual([]);
+      const next = accept(draft, data, get(draft, "s"), MON);
+      expect(hasPlanChanges(next)).toBe(false);
+      const [id] = Object.keys(next.added);
+      expect(groups(undoTidy(next, id))).toEqual(groups(emptyDraft()));
+      return addCommand(get(next, id), next, data).args.due;
+    };
+    expect(accepted("2027-01-06")).toEqual({ date: "2027-01-06" });
+    expect(accepted()).toEqual({ string: "friday" });
+    expect(accepted(null)).toBeUndefined();
   });
   it("survives clearing the plan", () => {
     let draft = ideas({ id: "late", when: "none" });
@@ -109,7 +141,7 @@ describe("deciding", () => {
       const next = accept(clearDate(emptyDraft(), id), data, get(emptyDraft(), id), MON);
       const undone = undoTidy(next, Object.keys(next.added)[0] ?? id);
       expect(groups(undone)).toEqual(groups(emptyDraft()));
-      expect(changedTasks(data, undone)).toEqual([]);
+      expect(changedTasks(data, undone, MON)).toEqual([]);
     }
     expect(undoTidy(resolve(emptyDraft(), "in", "done"), "in").outcomes).toEqual({});
   });

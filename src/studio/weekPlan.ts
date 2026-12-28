@@ -4,12 +4,11 @@ import type { WorkHours } from "../widgets/week";
 import { addDaysIso } from "./recapUtils";
 
 /**
- * The Plan screen's logic. Todoist holds the plan: a task's due date is its day and time, its duration
- * is the estimate, and the `this-week` label marks it as picked for the week. A `PlanDraft` is what
- * you or Claude changed since, and is written by `savePlan`.
+ * The Plan screen's logic. Todoist holds the plan: a task due in a week is planned for that week, on that
+ * day and time, and its duration is the estimate. A deadline is when it has to be done, and plans nothing.
+ * A `PlanDraft` is what you or Claude changed since, and is written by `savePlan`.
  */
 
-export const THIS_WEEK = "this-week";
 /** What a task takes up in a day until it has an estimate. */
 export const DEFAULT_MINUTES = 30;
 /** Shorter gaps between meetings aren't offered. */
@@ -28,8 +27,8 @@ export type PlanData = {
   goals: Goal[];
 };
 
-/** Where a task is planned: a day and maybe a time, "any day this week" (`picked` without a day), or nowhere. */
-export type Placement = { day: string | null; start: number | null; picked: boolean };
+/** Where a task is planned: a day and maybe a time, or nowhere. */
+export type Placement = { day: string | null; start: number | null };
 
 /** A task that isn't in Todoist yet. */
 export type NewTask = {
@@ -43,7 +42,8 @@ export type NewTask = {
 };
 
 /** What you changed about a task itself. `labels` are the ones the screen shows. */
-export type Edit = { title?: string; projectId?: string; sectionId?: string | null; priority?: number; labels?: string[] };
+/** `day` is only for a suggestion, which has no place in the plan until you accept it. Null means no date. */
+export type Edit = { title?: string; projectId?: string; sectionId?: string | null; priority?: number; labels?: string[]; description?: string; deadline?: string; day?: string | null };
 
 /** What Claude suggests for a task when tidying up. */
 export type Idea = Edit & {
@@ -53,13 +53,17 @@ export type Idea = Edit & {
   ask?: string;
   /** The title of the task it repeats. */
   duplicate?: string;
+  duplicateId?: string;
   remove?: "done" | "someday" | "delete" | "dismiss";
-  /** For a late task: no date, any day this week, or next week. */
+  /** For a late task: no date, by Friday, or next week. */
   when?: "none" | "any" | "next";
 };
 
 /** How a task leaves the list. A suggestion is dismissed, never deleted, so agents learn from it. */
 export type Outcome = "done" | "dismissed" | "deleted";
+
+/** A repeat that goes into another task, with what that task's draft was before. */
+export type Merge = { into: string; before: { edit?: Edit; place?: Placement; minutes?: { value: number; by: "you" | "claude" } } };
 
 export type PlanDraft = {
   places: Record<string, Placement>;
@@ -70,6 +74,8 @@ export type PlanDraft = {
   picks: Record<string, string>;
   edits: Record<string, Edit>;
   outcomes: Record<string, Outcome>;
+  /** Which task a repeat was merged into. It also has an outcome. */
+  merged: Record<string, Merge>;
   /** Claude's ideas for tidying up. Not saved. */
   ideas: Record<string, Idea>;
   /** The tasks you've been through, with the place tidying up gave them, if it did. */
@@ -86,23 +92,31 @@ export const emptyDraft = (draftedWeek: string | null = null): PlanDraft => ({
   picks: {},
   edits: {},
   outcomes: {},
+  merged: {},
   ideas: {},
   tidied: {},
   draftedWeek,
 });
 
+const mergedInto = (draft: PlanDraft, id: string) => Object.values(draft.merged).some((m) => m.into === id);
+
 /** Start the week over, keeping what you tidied up. */
 export function clearPlan(draft: PlanDraft, draftedWeek: string): PlanDraft {
-  const { edits, outcomes, ideas, tidied } = draft;
-  const kept = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => id in tidied));
-  const places = Object.fromEntries(Object.entries(tidied).flatMap(([id, place]) => (place === true ? [] : [[id, place]])));
-  return { ...emptyDraft(draftedWeek), edits, outcomes, ideas, tidied, added: kept(draft.added), places, minutes: kept(draft.minutes) };
+  const { edits, outcomes, merged, ideas, tidied } = draft;
+  const kept = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => id in tidied || mergedInto(draft, id)));
+  const places = {
+    ...Object.fromEntries(Object.entries(draft.places).filter(([id]) => mergedInto(draft, id))),
+    ...Object.fromEntries(Object.entries(tidied).flatMap(([id, place]) => (place === true ? [] : [[id, place]]))),
+  };
+  return { ...emptyDraft(draftedWeek), edits, outcomes, merged, ideas, tidied, added: kept(draft.added), places, minutes: kept(draft.minutes) };
 }
 
 /** Something is planned beyond what tidying up did. */
 export const hasPlanChanges = (draft: PlanDraft) =>
   Object.entries(draft.places).some(([id, place]) => {
     const tidied = draft.tidied[id];
+    // Its date came from the task merged into it.
+    if (!tidied && mergedInto(draft, id)) return false;
     return !tidied || tidied === true || !samePlace(tidied, place);
   }) || Object.keys(draft.added).some((id) => !(id in draft.tidied));
 
@@ -130,6 +144,8 @@ export type PlanTask = {
   comments: TodoistComment[];
   why: string | null;
   suggested: boolean;
+  /** Work for your agents, on the Agent board. It's shown, but never recommended or drafted into your week. */
+  agent: boolean;
 };
 
 /** Todoist content as plain text: links become their label, bold loses its asterisks. */
@@ -148,11 +164,10 @@ export const isRecurring = (t: PlanTask) => t.task?.due?.is_recurring === true;
 
 /** Where Todoist has the task now. */
 export function savedPlace(t: Task): Placement {
-  const picked = t.labels?.includes(THIS_WEEK) ?? false;
-  if (!t.due) return { day: null, start: null, picked };
-  if (t.due.date.length <= 10) return { day: t.due.date, start: null, picked };
+  if (!t.due) return { day: null, start: null };
+  if (t.due.date.length <= 10) return { day: t.due.date, start: null };
   const at = new Date(t.due.date);
-  return { day: isoDay(at), start: at.getHours() * 60 + at.getMinutes(), picked };
+  return { day: isoDay(at), start: at.getHours() * 60 + at.getMinutes() };
 }
 
 export function savedMinutes(t: Task): number | null {
@@ -160,15 +175,17 @@ export function savedMinutes(t: Task): number | null {
 }
 
 /** Labels the screen shows another way, or that agents use. */
-export const isHiddenLabel = (l: string) => [THIS_WEEK, "suggested", "proposal"].includes(l) || l.startsWith("goal:");
+export const isHiddenLabel = (l: string) => ["suggested", "proposal"].includes(l) || l.startsWith("goal:");
 export const shownLabels = (t: Task) => (t.labels ?? []).filter((l) => !isHiddenLabel(l));
 
-function withEdit(t: Task, edit: Edit | undefined): Task {
+export function withEdit(t: Task, edit: Edit | undefined): Task {
   if (!edit) return t;
   return {
     ...t,
     content: edit.title ?? t.content,
     priority: edit.priority ?? t.priority,
+    description: edit.description ?? t.description,
+    deadline: edit.deadline ? { date: edit.deadline } : t.deadline,
     labels: edit.labels ? [...(t.labels ?? []).filter(isHiddenLabel), ...edit.labels] : t.labels,
     ...(edit.projectId && { project_id: edit.projectId, section_id: edit.sectionId ?? null }),
   };
@@ -177,9 +194,11 @@ function withEdit(t: Task, edit: Edit | undefined): Task {
 /** What an edit changes compared to the task in Todoist: fields to update, and where to move it. */
 export function editChanges(t: Task, edit: Edit | undefined) {
   const after = withEdit(t, edit);
-  const update: { content?: string; priority?: number; labels?: string[] } = {};
+  const update: { content?: string; priority?: number; labels?: string[]; description?: string; deadline?: { date: string } } = {};
   if (after.content !== t.content) update.content = after.content;
   if (after.priority !== t.priority) update.priority = after.priority;
+  if ((after.description ?? "") !== (t.description ?? "")) update.description = after.description;
+  if (after.deadline && after.deadline.date !== t.deadline?.date) update.deadline = after.deadline;
   if ([...(after.labels ?? [])].sort().join("\n") !== [...(t.labels ?? [])].sort().join("\n")) update.labels = after.labels;
   const moved = after.project_id !== t.project_id || (after.section_id ?? null) !== (t.section_id ?? null);
   const move = !moved ? null : after.section_id ? { section_id: after.section_id } : { project_id: after.project_id };
@@ -224,12 +243,11 @@ export function planTasks(data: PlanData, draft: PlanDraft): PlanTask[] {
     const task = withEdit(raw, draft.edits[raw.id]);
     // "* text" is a note in Todoist, not a task you can finish.
     if (/^\*\s/.test(task.content) || approved.has(task.id)) continue;
-    if (task.labels?.some((l) => AGENT_LABELS.includes(l))) continue;
     const project = (task.project_id && projects.get(task.project_id)) || null;
     const section = (task.section_id && sections.get(task.section_id)) || null;
     const suggested = task.labels?.includes("suggested") ?? false;
-    // The Agent board is your agents' own work, apart from what they suggest to you.
-    if (project?.trim().toLowerCase() === "agent" && !suggested) continue;
+    const agent = sameName(project, "Agent") && !suggested;
+    if (!agent && task.labels?.some((l) => AGENT_LABELS.includes(l))) continue;
     const minutes = draft.minutes[task.id];
     const goalId = savedGoal(task, section, project, data.goals);
     list.push({
@@ -250,6 +268,7 @@ export function planTasks(data: PlanData, draft: PlanDraft): PlanTask[] {
       comments: data.comments[task.id] ?? [],
       why: draft.picks[task.id] ?? null,
       suggested,
+      agent,
     });
   }
   for (const added of Object.values(draft.added)) {
@@ -263,7 +282,7 @@ export function planTasks(data: PlanData, draft: PlanDraft): PlanTask[] {
       parent: null,
       goalId: added.goalId,
       goalGuessed: false,
-      place: draft.places[added.id] ?? { day: null, start: null, picked: true },
+      place: draft.places[added.id] ?? { day: null, start: null },
       minutes: draft.minutes[added.id]?.value ?? null,
       guessed: draft.minutes[added.id]?.by === "claude",
       dueDay: null,
@@ -271,6 +290,7 @@ export function planTasks(data: PlanData, draft: PlanDraft): PlanTask[] {
       comments: [],
       why: draft.picks[added.id] ?? null,
       suggested: false,
+      agent: sameName(added.edit?.projectId && projects.get(added.edit.projectId), "Agent"),
     });
   }
   return list;
@@ -297,22 +317,10 @@ export function weekDays(monday: string, includeWeekend: boolean, tasks: PlanTas
 
 export const inWeek = (day: string | null, monday: string) => day !== null && day >= monday && day < addDaysIso(monday, 7);
 
-/** Picked for the week without a day. Only the week being planned has these. */
-export const isAnyDay = (t: PlanTask) => t.place.picked && t.place.day === null;
+/** Due the week before and not finished. */
+export const isLeftOver = (t: PlanTask, monday: string) => inWeek(t.place.day, addDaysIso(monday, -7)) && !isRecurring(t);
 
-export const isPlanned = (t: PlanTask, monday: string, isPlanWeek: boolean) =>
-  inWeek(t.place.day, monday) || (isPlanWeek && isAnyDay(t));
-
-/** Picked for an earlier week and not finished. */
-export const isLeftOver = (t: PlanTask, monday: string) =>
-  t.place.picked && t.place.day !== null && t.place.day < monday && !isRecurring(t);
-
-/** A plan for this week was already saved, so there's nothing to draft. */
-export const hasSavedPlan = (tasks: Task[], monday: string) =>
-  tasks.some((t) => {
-    const place = savedPlace(t);
-    return place.picked && inWeek(place.day, monday);
-  });
+export const fridayOf = (monday: string) => addDaysIso(monday, 4);
 
 // --- One day ---
 
@@ -459,7 +467,7 @@ export function planOnDay(draft: PlanDraft, ctx: PlanContext, id: string, day: s
   const others = tasks.filter((t) => t.id !== id);
   const dayPlan = planDay(day, ctx.data.events, others, ctx.hours, ctx.now);
   const start = at ?? firstGap(dayPlan, taskMinutes(task));
-  return settle(setPlace(draft, id, { day, start, picked: true }), ctx, day, id);
+  return settle(setPlace(draft, id, { day, start }), ctx, day, id);
 }
 
 /** Move tasks that overlap an earlier one to right after it, skipping meetings. `first` wins a tie. */
@@ -482,32 +490,34 @@ export function settle(draft: PlanDraft, ctx: PlanContext, day: string, first: s
   return next;
 }
 
-/** Pick a task for the week without choosing a day. Not for recurring tasks: without a date they'd stop repeating. */
-export const planAnyDay = (draft: PlanDraft, id: string): PlanDraft =>
-  setPlace(draft, id, { day: null, start: null, picked: true });
+/** Plan a task for the week without choosing a day: due that Friday, at no set time. */
+export const planByFriday = (draft: PlanDraft, id: string, monday: string): PlanDraft =>
+  setPlace(draft, id, { day: fridayOf(monday), start: null });
+
+export const clearDate = (draft: PlanDraft, id: string): PlanDraft => setPlace(draft, id, { day: null, start: null });
 
 /** Move to the Monday after `monday`'s week, to be planned then. */
 export const moveToNextWeek = (draft: PlanDraft, id: string, monday: string): PlanDraft =>
-  setPlace(draft, id, { day: addDaysIso(monday, 7), start: null, picked: false });
+  setPlace(draft, id, { day: addDaysIso(monday, 7), start: null });
 
 /** You can take it out, unless it's a recurring task that's simply on its usual day. */
 export const canUnplan = (t: PlanTask, draft: PlanDraft) => !isRecurring(t) || t.id in draft.places;
 
 /**
  * Take a task out of `monday`'s week. One that came from elsewhere (overdue, a later week) goes back
- * there. Otherwise it's left without a due date; `savePlan` keeps a real one as the deadline.
+ * there. Otherwise it's left without a due date.
  */
 export function unplan(draft: PlanDraft, id: string, saved: Task | null, monday: string): PlanDraft {
   const { [id]: _place, ...places } = draft.places;
   // Accepted while tidying up, so it stays a task.
-  if (!saved && id in draft.tidied) return setPlace(draft, id, { day: null, start: null, picked: false });
+  if (!saved && id in draft.tidied) return clearDate(draft, id);
   if (!saved) {
     const { [id]: _added, ...added } = draft.added;
     return { ...draft, places, added };
   }
   const place = savedPlace(saved);
-  if (saved.due?.is_recurring || (!place.picked && !inWeek(place.day, monday))) return { ...draft, places };
-  return setPlace(draft, id, { day: null, start: null, picked: false });
+  if (saved.due?.is_recurring || !inWeek(place.day, monday)) return { ...draft, places };
+  return clearDate(draft, id);
 }
 
 export function setMinutes(draft: PlanDraft, ctx: PlanContext, id: string, value: number): PlanDraft {
@@ -523,16 +533,16 @@ export function addNew(draft: PlanDraft, task: Omit<NewTask, "id">, minutes?: nu
     draft: {
       ...draft,
       added: { ...draft.added, [id]: { ...task, id } },
-      places: { ...draft.places, [id]: { day: null, start: null, picked: true } },
+      places: { ...draft.places, [id]: { day: null, start: null } },
       minutes: minutes ? { ...draft.minutes, [id]: { value: minutes, by: "claude" } } : draft.minutes,
     },
   };
 }
 
-const samePlace = (a: Placement, b: Placement) => a.day === b.day && a.start === b.start && (a.day !== null || a.picked === b.picked);
+const samePlace = (a: Placement, b: Placement) => a.day === b.day && a.start === b.start;
 
 /** The tasks Save plan would write. */
-export function changedTasks(data: PlanData, draft: PlanDraft): PlanTask[] {
+export function changedTasks(data: PlanData, draft: PlanDraft, monday: string): PlanTask[] {
   const saved = new Map(data.tasks.map((t) => [t.id, t]));
   return planTasks(data, draft).filter((t) => {
     if (!t.task) return true;
@@ -544,7 +554,7 @@ export function changedTasks(data: PlanData, draft: PlanDraft): PlanTask[] {
     if (place && !samePlace(place, savedPlace(t.task))) return true;
     const minutes = draft.minutes[t.id];
     // Claude's estimate for a task you didn't plan stays a suggestion until you agree to it.
-    return minutes !== undefined && (minutes.by === "you" || t.place.picked) && minutes.value !== savedMinutes(t.task);
+    return minutes !== undefined && (minutes.by === "you" || inWeek(t.place.day, monday)) && minutes.value !== savedMinutes(t.task);
   });
 }
 
@@ -552,7 +562,7 @@ export function changedTasks(data: PlanData, draft: PlanDraft): PlanTask[] {
 export function pruneDraft(draft: PlanDraft, tasks: Task[]): PlanDraft {
   const known = new Set([...tasks.map((t) => t.id), ...Object.keys(draft.added)]);
   const keep = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => known.has(id)));
-  return { ...draft, places: keep(draft.places), minutes: keep(draft.minutes), goals: keep(draft.goals), picks: keep(draft.picks), edits: keep(draft.edits), outcomes: keep(draft.outcomes), ideas: keep(draft.ideas), tidied: keep(draft.tidied) };
+  return { ...draft, places: keep(draft.places), minutes: keep(draft.minutes), goals: keep(draft.goals), picks: keep(draft.picks), edits: keep(draft.edits), outcomes: keep(draft.outcomes), merged: keep(draft.merged), ideas: keep(draft.ideas), tidied: keep(draft.tidied) };
 }
 
 // --- Labels ---
@@ -596,8 +606,8 @@ const soonest = (a: PlanTask, b: PlanTask) =>
 /** Todoist's own places to look, with how many tasks each has. */
 export function planSources(tasks: PlanTask[], data: PlanData, todayIso: string) {
   const count = (source: Source) => sourceTasks(source, tasks, data, todayIso).length;
-  const projects = data.projects.filter((p) => !p.inbox_project && !sameName(p.name, "Agent"));
-  const labels = [...new Set(tasks.flatMap((t) => (t.suggested ? [] : (t.task?.labels ?? []))))].filter((l) => l !== THIS_WEEK).sort();
+  const projects = data.projects.filter((p) => !p.inbox_project);
+  const labels = [...new Set(tasks.flatMap((t) => (t.suggested || !t.task ? [] : shownLabels(t.task))))].sort();
   const listed = (items: { source: Source; name: string }[]) =>
     items.map((i) => ({ ...i, count: count(i.source) })).filter((i) => i.count > 0);
   return {
@@ -639,12 +649,12 @@ const UNDATED = 5;
 export function recommended(tasks: PlanTask[], data: PlanData, monday: string, planWeek: string): TaskGroup[] {
   const weekEnd = addDaysIso(monday, 7);
   // Looking ahead, what's planned before then is taken care of.
-  const open = tasks.filter((t) => !t.suggested && !(t.place.day && t.place.day >= planWeek && t.place.day < monday));
+  const open = tasks.filter((t) => !t.suggested && !t.agent && !(t.place.day && t.place.day >= planWeek && t.place.day < monday));
   // By the date in Todoist, so a task stays put in the list when you plan it.
   const isLate = (t: PlanTask) => isLeftOver(t, monday) || (!isParked(t) && (t.dueDay ?? t.deadline ?? monday) < monday);
   const left = open.filter(isLate);
   const rest = open.filter((t) => !isLate(t)).sort(soonest);
-  const dated = (t: PlanTask) => isPlanned(t, monday, monday === planWeek) || (!isParked(t) && urgency(t) < weekEnd);
+  const dated = (t: PlanTask) => inWeek(t.place.day, monday) || (!isParked(t) && urgency(t) < weekEnd);
   const undated = (t: PlanTask) => !dated(t) && !isParked(t);
 
   const groups: TaskGroup[] = [{ id: "left", title: "Left over", tasks: left.sort(soonest) }];

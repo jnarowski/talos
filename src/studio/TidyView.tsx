@@ -1,28 +1,32 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Ellipsis, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fromTask } from "../widgets/pendingTasks";
 import { taskUrl } from "../widgets/todoist";
 import { TaskCheck, shownLabels } from "./TaskItem";
-import { Estimate, barButton, linkButton, plainButton, textField } from "./planUi";
-import { type TidyGroup, accept, clearDate, filledIn, inboxId, isSorted, places, resolve, setEdit, someday, undoTidy } from "./tidy";
+import { Estimate, IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
+import { mergePair, mergeTasks } from "./merge";
+import { addDaysIso } from "./recapUtils";
+import { type TidyGroup, accept, filledIn, inboxId, isSorted, markTidied, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
 import {
   type Outcome,
   type PlanContext,
   type PlanDraft,
   type PlanTask,
+  clock,
+  fridayOf,
   isRecurring,
-  moveToNextWeek,
+  mondayOf,
   plainTitle,
-  planAnyDay,
-  savedPlace,
   setMinutes,
   shortDay,
+  weekday,
 } from "./weekPlan";
 
-type Option = { key: string; name: string; on?: boolean; idea?: boolean; danger?: boolean; pick: () => void };
+/** `under` is the short name of a section, listed beneath its project. */
+type Option = { key: string; name: string; under?: string; on?: boolean; idea?: boolean; danger?: boolean; pick: () => void };
 
 const chip = "inline-flex max-w-full items-center gap-1.5 rounded-md border border-solid border-transparent bg-white/[0.06] px-2 py-0.5 text-[12px] leading-[18px] text-[#c9c6be] hover:bg-white/[0.12]";
 /** Claude's value, until you accept it. */
@@ -30,8 +34,8 @@ const ideaChip = "border-dashed! border-[#c9a45c]/50! bg-[#c9a45c]/10! text-[#e8
 const emptyChip = "border-white/10! bg-transparent! text-[#807e77]! hover:bg-white/[0.06]!";
 const PRIORITY = ["", "#8f8d86", "#6b9be8", "#e09a3e", "#e5674e"];
 
-/** A button with a list under it. `find` adds a search field, `keepOpen` lets you pick several. */
-function Menu({ label, className, options, find, keepOpen, alignRight, children }: { label: string; className?: string; options: Option[]; find?: string; keepOpen?: boolean; alignRight?: boolean; children: ReactNode }) {
+/** A button with a list under it. `find` adds a search field, `keepOpen` lets you pick several, `footer` goes under the list. */
+function Menu({ label, className, options, find, keepOpen, alignRight, footer, children }: { label: string; className?: string; options: Option[]; find?: string; keepOpen?: boolean; alignRight?: boolean; footer?: (close: () => void) => ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
@@ -69,7 +73,10 @@ function Menu({ label, className, options, find, keepOpen, alignRight, children 
         if (!open) return;
         // These keys also mean something to the list and the Studio.
         e.stopPropagation();
+        const inFooter = (e.target as HTMLElement).closest("[data-footer]");
         if (e.key === "Escape") close();
+        // The footer has buttons of its own.
+        else if (inFooter || (footer && e.key === "Tab")) return;
         else if (e.key === "ArrowDown") setAt(Math.min(at + 1, shown.length - 1));
         else if (e.key === "ArrowUp") setAt(Math.max(at - 1, 0));
         else if (e.key === "Enter" && shown[at]) pick(shown[at]);
@@ -109,7 +116,7 @@ function Menu({ label, className, options, find, keepOpen, alignRight, children 
               }}
             />
           )}
-          <div className="max-h-60 overflow-y-auto">
+          <div className="max-h-96 overflow-y-auto">
             {shown.map((o, i) => (
               <button
                 key={o.key}
@@ -123,20 +130,77 @@ function Menu({ label, className, options, find, keepOpen, alignRight, children 
                 onClick={() => pick(o)}
               >
                 {o.idea && <Sparkles aria-label="Claude’s suggestion" className="size-3 shrink-0 text-[#c9a45c]" />}
-                <span className="truncate">{o.name}</span>
+                <span title={o.name} className={cn("truncate", !text && o.under && "pl-3.5 text-[#a09e97]")}>{text ? o.name : (o.under ?? o.name)}</span>
                 {o.on && <span className="ml-auto text-[#c9a45c]">✓</span>}
               </button>
             ))}
             {!shown.length && <p className="m-0 px-2.5 py-1.5 text-[#807e77]">Nothing matches.</p>}
           </div>
+          {footer && (
+            <div data-footer className="mt-1.5 border-0 border-t border-solid border-white/10 pt-1.5">
+              {footer(close)}
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
+const dateLabel = (iso: string) => `${weekday(iso)}, ${shortDay(iso)}`;
+
+/** A month to pick a day from, starting with the one `day` is in. Past days are off. */
+function Month({ day, today, onPick }: { day: string | null; today: string; onPick: (day: string) => void }) {
+  const [first, setFirst] = useState(`${(day && day > today ? day : today).slice(0, 7)}-01`);
+  const month = first.slice(0, 7);
+  const start = mondayOf(first);
+  const next = `${addDaysIso(first, 31).slice(0, 7)}-01`;
+  const days = Array.from({ length: 42 }, (_, i) => addDaysIso(start, i));
+  return (
+    <div className="px-1 pb-1">
+      <div className="mb-1 flex items-center justify-between pl-1.5 text-[12px] font-semibold text-[#c9c6be]">
+        {new Date(`${first}T12:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+        <span className="flex">
+          <IconButton label="Previous month" className={cn(month <= today.slice(0, 7) && "invisible")} onClick={() => setFirst(`${addDaysIso(first, -1).slice(0, 7)}-01`)}>
+            <ChevronLeft />
+          </IconButton>
+          <IconButton label="Next month" onClick={() => setFirst(next)}>
+            <ChevronRight />
+          </IconButton>
+        </span>
+      </div>
+      <div className="grid grid-cols-7 text-center text-[12px] tabular-nums">
+        {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => (
+          <span key={i} className="py-1 text-[11px] text-[#807e77]">{d}</span>
+        ))}
+        {days.map((d) =>
+          d.slice(0, 7) !== month ? (
+            <span key={d} />
+          ) : (
+            <button
+              key={d}
+              type="button"
+              aria-label={new Date(`${d}T12:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+              aria-pressed={d === day}
+              disabled={d < today}
+              className={cn(plainButton, "rounded-md py-1 text-center! text-[#c9c6be] enabled:hover:bg-white/10 disabled:cursor-default disabled:text-[#5c5a54]", d === today && "font-semibold text-[#c9a45c]", d === day && "bg-[#3a3020] font-semibold text-[#f8edd6]")}
+              onClick={() => onPick(d)}
+            >
+              {Number(d.slice(8))}
+            </button>
+          ),
+        )}
+      </div>
+    </div>
+  );
+}
+
 type Props = {
   groups: TidyGroup[];
+  /** Tasks that say the same as another one. */
+  repeats: Map<string, PlanTask>;
+  /** Every open task, by id. */
+  tasks: Map<string, PlanTask>;
   /** Tasks with unsaved changes, for the list of what you decided. */
   changed: PlanTask[];
   ctx: PlanContext;
@@ -153,7 +217,7 @@ type Props = {
   onLeave: () => void;
 };
 
-export function TidyView({ groups, changed, ctx, draft, monday, today, labels, active, onChange, onAnswered, onLeave }: Props) {
+export function TidyView({ groups, repeats, tasks, changed, ctx, draft, monday, today, labels, active, onChange, onAnswered, onLeave }: Props) {
   const { data } = ctx;
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -169,6 +233,15 @@ export function TidyView({ groups, changed, ctx, draft, monday, today, labels, a
     onChange(next, say);
   };
   const act = {
+    /** It only needed a date, so it's done. */
+    date: (t: PlanTask, day: string) => decide(t, markTidied(setDay(draft, t, day), t.id), `“${t.title}” is due ${dateLabel(day)}.`),
+    merge: (t: PlanTask, pair: { keep: PlanTask; drop: PlanTask }) => {
+      const next = mergeTasks(draft, pair);
+      const say = `Merged “${pair.drop.title}” into ${pair.keep.title === pair.drop.title ? "the other one" : `“${pair.keep.title}”`}.`;
+      // When this one stays, it's still here to sort.
+      if (pair.drop === t) decide(t, next, say);
+      else onChange(next, say);
+    },
     accept: (t: PlanTask) => decide(t, accept(draft, data, t, monday), `Accepted “${t.title}”.`),
     done: (t: PlanTask) => decide(t, resolve(draft, t.id, "done"), `“${t.title}” will be completed when you save.`),
     someday: (t: PlanTask) => decide(t, someday(draft, data, t, monday, labels), `“${t.title}” moved to Someday.`),
@@ -203,23 +276,36 @@ export function TidyView({ groups, changed, ctx, draft, monday, today, labels, a
     else return;
     e.preventDefault();
   };
+  const root = useRef<HTMLDivElement>(null);
+  const byKey = useRef(false);
+  useEffect(() => {
+    // Scrolling under the mouse would make the click miss.
+    if (byKey.current) root.current?.querySelector("[data-selected=true]")?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
   const onKeyRef = useRef(onKey);
   onKeyRef.current = onKey;
   useEffect(() => {
     if (!active) return;
-    const listen = (e: KeyboardEvent) => onKeyRef.current(e);
+    const listen = (e: KeyboardEvent) => {
+      byKey.current = true;
+      onKeyRef.current(e);
+    };
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
   }, [active]);
 
   const outcomes: Record<Outcome, string> = { done: "Complete", dismissed: "Dismiss", deleted: "Delete" };
+  const mergedInto = (id: string) => {
+    const into = data.tasks.find((t) => t.id === draft.merged[id]?.into);
+    return into && `Merge into “${plainTitle(into.content)}”`;
+  };
   const decided = [
-    ...data.tasks.filter((t) => t.id in draft.outcomes).map((t) => ({ id: t.id, title: plainTitle(t.content), what: outcomes[draft.outcomes[t.id]] })),
-    ...changed.filter((t) => t.id in draft.tidied).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.dueDay && !t.place.day ? (t.place.picked ? ", any day" : ", no date") : "") })),
+    ...data.tasks.filter((t) => t.id in draft.outcomes).map((t) => ({ id: t.id, title: plainTitle(t.content), what: mergedInto(t.id) ?? outcomes[draft.outcomes[t.id]] })),
+    ...changed.filter((t) => t.id in draft.tidied).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.place.day === t.dueDay ? "" : t.place.day ? `, ${dateLabel(t.place.day)}` : ", no date") })),
   ];
 
   return (
-    <div className="tidy-view mx-auto max-w-[1000px]">
+    <div ref={root} className="tidy-view mx-auto max-w-[1000px]">
       {!rows.length && (
         <div className="py-10 text-center">
           <p className="m-0 mb-4 text-[15px] text-[#c9c6be]">Everything is tidy.</p>
@@ -229,7 +315,7 @@ export function TidyView({ groups, changed, ctx, draft, monday, today, labels, a
         </div>
       )}
       {groups.map((g) => {
-        const sorted = g.id === "inbox" || g.id === "project" ? g.tasks.filter((t) => isSorted(t, draft, data)) : [];
+        const sorted = g.id === "inbox" || g.id === "project" ? g.tasks.filter((t) => isSorted(t, draft, data) && !repeats.has(t.id)) : [];
         return (
           <section key={g.id} aria-label={g.title} className="mb-8">
             <div className="mb-2 flex h-7 items-center justify-between">
@@ -251,10 +337,14 @@ export function TidyView({ groups, changed, ctx, draft, monday, today, labels, a
                 key={t.id}
                 task={t}
                 group={g.id}
+                repeat={repeats.get(t.id) ?? tasks.get(draft.ideas[t.id]?.duplicateId ?? "")}
                 {...{ ctx, draft, monday, today, labels, act, onChange }}
                 selected={selected === t.id}
                 editing={editing === t.id}
-                onSelect={() => setSelected(t.id)}
+                onSelect={() => {
+                  byKey.current = false;
+                  setSelected(t.id);
+                }}
                 onEdit={(on) => setEditing(on ? t.id : null)}
                 onTitle={(title) => saveTitle(t, g.id, title)}
               />
@@ -291,22 +381,18 @@ export function TidyView({ groups, changed, ctx, draft, monday, today, labels, a
   );
 }
 
-type Actions = Record<"accept" | "done" | "someday" | "remove", (t: PlanTask) => void>;
+type Actions = Record<"accept" | "done" | "someday" | "remove", (t: PlanTask) => void> & { date: (t: PlanTask, day: string) => void; merge: (t: PlanTask, pair: { keep: PlanTask; drop: PlanTask }) => void };
 
-function Row({ task: t, group, ctx, draft, monday, today, labels, act, selected, editing, onChange, onSelect, onEdit, onTitle }: Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange"> & { task: PlanTask; group: TidyGroup["id"]; act: Actions; selected: boolean; editing: boolean; onSelect: () => void; onEdit: (on: boolean) => void; onTitle: (title: string) => void }) {
+function Row({ task: t, group, repeat, ctx, draft, monday, today, labels, act, selected, editing, onChange, onSelect, onEdit, onTitle }: Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange"> & { task: PlanTask; group: TidyGroup["id"]; repeat?: PlanTask; act: Actions; selected: boolean; editing: boolean; onSelect: () => void; onEdit: (on: boolean) => void; onTitle: (title: string) => void }) {
   const { data } = ctx;
   const raw = t.task!;
   const idea = draft.ideas[t.id];
   const edit = draft.edits[t.id];
   const fill = filledIn(t, draft, data);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (selected) ref.current?.scrollIntoView?.({ block: "nearest" });
-  }, [selected]);
 
   // Where it goes
   const inbox = inboxId(data);
-  const all = places(data);
+  const all = places(data, true);
   const unfiled = !edit?.projectId && (t.suggested || raw.project_id === inbox);
   const chosen = fill.projectId ? { projectId: fill.projectId, sectionId: fill.sectionId ?? null } : unfiled ? null : { projectId: raw.project_id, sectionId: raw.section_id ?? null };
   const same = (a: { projectId?: string; sectionId?: string | null } | null | undefined, b: { projectId?: string; sectionId?: string | null }) => a?.projectId === b.projectId && (a?.sectionId ?? null) === (b.sectionId ?? null);
@@ -314,7 +400,7 @@ function Row({ task: t, group, ctx, draft, monday, today, labels, act, selected,
   const isIdea = (p: { projectId: string; sectionId: string | null }) => idea?.projectId !== undefined && same(idea, p);
   const placeOptions: Option[] = [
     ...all
-      .map((p) => ({ key: p.sectionId ?? p.projectId, name: p.name, on: same(chosen, p), idea: isIdea(p), pick: () => onChange(setEdit(draft, t.id, { projectId: p.projectId, sectionId: p.sectionId })) }))
+      .map((p) => ({ key: p.sectionId ?? p.projectId, name: p.name, under: p.sectionId && !isIdea(p) ? data.sections.find((s) => s.id === p.sectionId)?.name : undefined, on: same(chosen, p), idea: isIdea(p), pick: () => onChange(setEdit(draft, t.id, { projectId: p.projectId, sectionId: p.sectionId })) }))
       .sort((a, b) => Number(b.idea) - Number(a.idea)),
     ...(inbox ? [{ key: inbox, name: group === "inbox" ? "Keep in Inbox" : "Inbox", on: chosen?.projectId === inbox, pick: () => onChange(setEdit(draft, t.id, { projectId: inbox, sectionId: null })) }] : []),
   ];
@@ -323,22 +409,41 @@ function Row({ task: t, group, ctx, draft, monday, today, labels, act, selected,
   const mine = fill.labels ?? shownLabels(t);
   const minutes = fill.minutes ?? t.minutes;
 
-  // A late task's date
-  const late = fill.when !== undefined || t.id in draft.places || (t.dueDay !== null && t.dueDay < today && !isRecurring(t));
-  const saved = data.tasks.find((x) => x.id === t.id);
-  const when = fill.when ?? (!(t.id in draft.places) || !saved || (t.place.day === t.dueDay && t.place.day !== null) ? "keep" : t.place.day ? "next" : t.place.picked ? "any" : "none");
-  const whenNames = { keep: "Keep date", none: "No date", any: "Any day this week", next: "Next week" };
-  const setWhen = (w: keyof typeof whenNames) =>
-    onChange(w === "none" ? clearDate(draft, t.id) : w === "any" ? planAnyDay(draft, t.id) : w === "next" ? moveToNextWeek(draft, t.id, monday) : { ...draft, places: { ...draft.places, [t.id]: savedPlace(saved!) } });
-
   const from = t.suggested ? fromTask(raw) : null;
+
+  // When it's due
+  const whenDays = { none: null, any: fridayOf(monday), next: addDaysIso(monday, 7) };
+  const whenNames = { none: "No date", any: "By Friday", next: "Next week" };
+  const day = fill.when ? whenDays[fill.when] : t.suggested ? (edit?.day ?? null) : t.place.day;
+  /** A suggestion's date is in words, like "friday". */
+  const words = edit?.day === undefined ? from?.due : undefined;
+  const moved = t.place.day !== t.dueDay && !t.suggested;
+  const pickDay = (d: string | null) => {
+    const settled = group === "attention" && d !== null && d >= today && !repeat && !idea?.ask && !idea?.remove && !idea?.title;
+    if (settled) act.date(t, d);
+    else onChange(setDay(draft, t, d));
+  };
+  const dateChoices: { key: string; name: string; day: string | null | undefined; pick?: () => void }[] = [
+    ...(t.dueDay ? [{ key: "keep", name: `Keep ${dateLabel(t.dueDay)}`, day: t.dueDay, pick: () => onChange(setDay(draft, t, t.dueDay)) }] : []),
+    ...(from?.due ? [{ key: "keep", name: `Keep “${from.due}”`, day: undefined, pick: () => onChange(setEdit(draft, t.id, { day: undefined })) }] : []),
+    { key: "today", name: "Today", day: today },
+    { key: "tomorrow", name: "Tomorrow", day: addDaysIso(today, 1) },
+    { key: "any", name: `By Friday, ${shortDay(whenDays.any)}`, day: whenDays.any },
+    { key: "next", name: `Next week, ${shortDay(whenDays.next)}`, day: whenDays.next },
+    // A repeating task needs its date to repeat.
+    ...((day || t.dueDay || from?.due) && !isRecurring(t) ? [{ key: "none", name: "No date", day: null }] : []),
+  ];
+  const isOn = fill.when ? (c: { key: string }) => c.key === fill.when : (c: { day?: string | null }) => c.day === (words ? undefined : day);
+  const on = dateChoices.find(isOn);
+  const dateText = fill.when ? whenNames[fill.when] : day ? `${dateLabel(day)}${!t.suggested && t.place.start !== null ? ` ${clock(t.place.start)}` : ""}` : words ? `Due ${words}` : t.dueDay || from?.due ? "No date" : "+ date";
+
   const daysAgo = (iso: string) => Math.max(0, Math.round((new Date(`${today}T12:00`).getTime() - new Date(iso.length > 10 ? iso : `${iso}T12:00`).getTime()) / 86_400_000));
   const added = raw.added_at ? daysAgo(raw.added_at) : null;
   const meta: ReactNode[] = [
     from && `From ${from.meeting}`,
-    from?.due && `due ${from.due}`,
     !from && added !== null && (added === 0 ? "Added today" : `Added ${added} ${added === 1 ? "day" : "days"} ago`),
-    t.dueDay && (
+    // The date is below, unless it changed or is late.
+    t.dueDay && (moved || t.dueDay < today) && (
       <span className={cn(t.dueDay < today && "text-[#ec8678]")}>
         due {shortDay(t.dueDay)}
         {t.dueDay < today && `, ${daysAgo(t.dueDay)} ${daysAgo(t.dueDay) === 1 ? "day" : "days"} late`}
@@ -347,14 +452,17 @@ function Row({ task: t, group, ctx, draft, monday, today, labels, act, selected,
     t.deadline && `deadline ${shortDay(t.deadline)}`,
     fill.title && `was “${t.title}”`,
   ].filter(Boolean);
-  const notes = [idea?.duplicate && `Looks like “${idea.duplicate}”, which you already have.`, idea?.ask, idea?.why].filter(Boolean).join(" ");
+  const notes = [repeat && `Looks like “${repeat.title}”${repeat.project ? ` in ${repeat.project}` : ""}, which you already have.`, idea?.ask, idea?.why].filter(Boolean).join(" ");
 
   const touched = Object.keys(fill).length > 0 || edit !== undefined || t.id in draft.places;
   const acceptName = t.suggested || touched ? "Accept" : raw.project_id === inbox ? "Keep in Inbox" : "Keep";
   const removeName = t.suggested ? "Dismiss" : "Delete";
-  const advice: [string, () => void] | null = idea?.duplicate
-    ? [`${removeName} as duplicate`, () => act.remove(t)]
-    : idea?.remove === "done"
+  const pair = repeat ? mergePair(data, t, repeat) : null;
+  const advice: [string, () => void] | null = pair
+    ? ["Merge", () => act.merge(t, pair)]
+    : repeat
+      ? [`${removeName} as duplicate`, () => act.remove(t)]
+      : idea?.remove === "done"
       ? ["Already done", () => act.done(t)]
       : idea?.remove === "someday"
         ? ["Move to Someday", () => act.someday(t)]
@@ -364,7 +472,7 @@ function Row({ task: t, group, ctx, draft, monday, today, labels, act, selected,
             ? ["Edit title", () => onEdit(true)]
             : null;
   // When it isn't sure it's a repeat, keeping the task comes first.
-  const unsure = Boolean(idea?.duplicate && idea.ask);
+  const unsure = Boolean(repeat && idea?.ask);
   const button = (name: string, onClick: () => void, main: boolean) => (
     <button key={name} type="button" className={cn(plainButton, "rounded-md px-2.5 py-1 whitespace-nowrap", main ? "bg-[#3a3020] font-semibold text-[#f8edd6] hover:bg-[#4a3d28]" : "font-medium text-[#a09e97] hover:bg-white/[0.06] hover:text-[#f4f2ec]")} onClick={onClick}>
       {name}
@@ -372,7 +480,7 @@ function Row({ task: t, group, ctx, draft, monday, today, labels, act, selected,
   );
 
   return (
-    <div ref={ref} data-task={t.id} data-selected={selected} onMouseDown={onSelect} className={cn("tidy-row -mx-3 flex items-start gap-3 rounded-lg px-3 py-3", selected && "bg-white/[0.04]")}>
+    <div data-task={t.id} data-selected={selected} onMouseDown={onSelect} className={cn("tidy-row -mx-3 flex items-start gap-3 rounded-lg px-3 py-3", selected && "bg-white/[0.04]")}>
       <TaskCheck task={t} waits onComplete={() => act.done(t)} />
       <div className="min-w-0 flex-1">
         {editing ? (
@@ -417,15 +525,23 @@ function Row({ task: t, group, ctx, draft, monday, today, labels, act, selected,
           >
             <span className="truncate">{mine.join(", ") || "+ label"}</span>
           </Menu>
-          {late && (
-            <Menu
-              label={`Date for ${t.title}`}
-              className={cn(chip, fill.when ? ideaChip : when === "keep" && emptyChip)}
-              options={(Object.keys(whenNames) as (keyof typeof whenNames)[]).map((w) => ({ key: w, name: whenNames[w], on: w === when, idea: idea?.when === w, pick: () => setWhen(w) }))}
-            >
-              {whenNames[when]}
-            </Menu>
-          )}
+          <Menu
+            label={`Date for ${t.title}`}
+            className={cn(chip, fill.when ? ideaChip : !day && !words && emptyChip)}
+            options={dateChoices.map((c) => ({ key: c.key, name: c.name, on: c === on, idea: idea?.when === c.key, pick: c.pick ?? (() => pickDay(c.day ?? null)) }))}
+            footer={(close) => (
+              <Month
+                day={day}
+                today={today}
+                onPick={(d) => {
+                  close();
+                  pickDay(d);
+                }}
+              />
+            )}
+          >
+            {dateText}
+          </Menu>
         </div>
         {notes && (
           <p className="tidy-why m-0 mt-2 flex items-start gap-1.5 text-[12px] text-[#a09e97] italic">

@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SyncCommand, Task } from "../widgets/todoist";
 import { savePlan } from "./savePlan";
+import { mergePair, mergeTasks } from "./merge";
 import { accept, resolve, setEdit } from "./tidy";
-import { type PlanContext, type PlanDraft, addNew, emptyDraft, moveToNextWeek, planAnyDay, planOnDay, planTasks, setMinutes, unplan } from "./weekPlan";
+import { type PlanContext, type PlanDraft, addNew, emptyDraft, moveToNextWeek, planByFriday, planOnDay, planTasks, setMinutes, unplan } from "./weekPlan";
 
 const MON = "2026-12-28";
 let server: Task[] = [];
 let sent: SyncCommand[] = [];
 let failId: string | null = null;
 let badDate = false;
+let failAdds = false;
 
 vi.mock("../sdk/http", () => ({
   httpText: vi.fn(),
@@ -16,7 +18,7 @@ vi.mock("../sdk/http", () => ({
     if (url.includes("ids=")) return { results: server };
     const commands = JSON.parse(new URLSearchParams(init!.body).get("commands")!) as SyncCommand[];
     sent.push(...commands);
-    return { sync_status: Object.fromEntries(commands.map((c) => [c.uuid, (c.args.id ?? c.temp_id) === failId || (badDate && (c.args.due as { string?: string } | null)?.string) ? { error: "Nope" } : "ok"])) };
+    return { sync_status: Object.fromEntries(commands.map((c) => [c.uuid, (failAdds && c.type === "item_add") || (c.args.id ?? c.temp_id) === failId || (badDate && (c.args.due as { string?: string } | null)?.string) ? { error: "Nope" } : "ok"])) };
   },
 }));
 
@@ -35,14 +37,73 @@ beforeEach(() => {
   sent = [];
   failId = null;
   badDate = false;
+  failAdds = false;
+});
+
+describe("merging and moving", () => {
+  const merged = (tasks: Task[]) => {
+    const ctx = context(tasks);
+    const [a, b] = planTasks(ctx.data, emptyDraft());
+    return { ctx, draft: mergeTasks(emptyDraft(), mergePair(ctx.data, b, a)!) };
+  };
+  const twins = () => [task("a"), task("b", { description: "Ask Tom", due: { date: "2027-01-05" }, labels: ["quick"] })];
+
+  it("deletes a merged task only after the other one has everything", async () => {
+    const { ctx, draft } = merged(twins());
+    const result = await savePlan(ctx.data, draft, MON);
+    expect(sent.map((c) => [c.type, c.args])).toEqual([
+      ["item_update", { id: "a", description: "Also: Task b\n\nAsk Tom", labels: ["quick"], due: { date: "2027-01-05" } }],
+      ["item_delete", { id: "b" }],
+    ]);
+    expect(result).toMatchObject({ saved: 2, failed: [], draft: { merged: {}, outcomes: {}, edits: {} } });
+  });
+
+  it("deletes nothing when the other one didn't save or is gone", async () => {
+    const { ctx, draft } = merged(twins());
+    failId = "a";
+    const result = await savePlan(ctx.data, draft, MON);
+    expect(sent.map((c) => c.type)).toEqual(["item_update"]);
+    expect(result.draft).toMatchObject({ merged: draft.merged, outcomes: draft.outcomes, edits: draft.edits });
+    failId = null;
+    sent = [];
+    server = [ctx.data.tasks[1]];
+    expect((await savePlan(ctx.data, draft, MON)).failed[0]).toContain("Task b");
+    expect(sent).toEqual([]);
+  });
+
+  const family = (extra: Partial<Task> = {}) => {
+    const ctx = context([task("a", { priority: 3, description: "Notes", due: { date: "2027-01-05" }, deadline: { date: "2027-01-09" }, ...extra })]);
+    ctx.data.projects.push({ id: "agent", name: "Agent", workspace_id: "w" });
+    return { ctx, draft: setEdit(emptyDraft(), "a", { projectId: "agent", sectionId: "ready" }) };
+  };
+  it("copies a task to another workspace, then deletes the original", async () => {
+    const { ctx, draft } = family();
+    const result = await savePlan(ctx.data, draft, MON);
+    expect(sent.map((c) => [c.type, c.args])).toEqual([
+      ["item_add", { content: "Task a", description: "Notes", priority: 3, labels: [], project_id: "agent", section_id: "ready", due: { date: "2027-01-05" }, deadline: { date: "2027-01-09" } }],
+      ["item_delete", { id: "a" }],
+    ]);
+    expect(result).toMatchObject({ saved: 1, failed: [], draft: { edits: {} } });
+  });
+  it("keeps the original when the copy fails, or has notes that can't go along", async () => {
+    const { ctx, draft } = family();
+    failAdds = true;
+    expect((await savePlan(ctx.data, draft, MON)).draft.edits).toEqual(draft.edits);
+    expect(sent.map((c) => c.type)).toEqual(["item_add"]);
+    failAdds = false;
+    sent = [];
+    const noted = family({ note_count: 1 });
+    expect((await savePlan(noted.ctx.data, noted.draft, MON)).failed[0]).toContain("notes");
+    expect(sent).toEqual([]);
+  });
 });
 
 describe("savePlan", () => {
-  it("writes the day, time, estimate and label, keeping other labels", async () => {
+  it("writes the day, time, and estimate, and leaves labels alone", async () => {
     const ctx = context([task("a", { labels: ["quick"] })]);
     const draft = setMinutes(planOnDay(emptyDraft(), ctx, "a", MON), ctx, "a", 45);
     const result = await savePlan(ctx.data, draft, MON);
-    expect(updates()).toEqual([{ id: "a", due: { date: `${MON}T09:00:00` }, labels: ["quick", "this-week"], duration: { amount: 45, unit: "minute" } }]);
+    expect(updates()).toEqual([{ id: "a", due: { date: `${MON}T09:00:00` }, duration: { amount: 45, unit: "minute" } }]);
     expect(result).toMatchObject({ saved: 1, failed: [], draft: { places: {}, minutes: {} } });
   });
 
@@ -52,26 +113,22 @@ describe("savePlan", () => {
     expect(updates()).toEqual([{ id: "a", duration: { amount: 90, unit: "minute" } }]);
   });
 
-  it("keeps a real due date as the deadline when planned earlier or taken out", async () => {
-    const ctx = context([task("early", { due: { date: "2026-12-31" } }), task("out", { due: { date: "2026-12-30" } }), task("has", { due: { date: "2026-12-31" }, deadline: { date: "2027-01-02" } })]);
-    let draft = planOnDay(emptyDraft(), ctx, "early", MON);
-    draft = planOnDay(draft, ctx, "has", MON);
-    draft = unplan(draft, "out", ctx.data.tasks[1], MON);
-    await savePlan(ctx.data, draft, MON);
-    expect(updates().filter((a) => a.deadline)).toEqual([{ id: "early", deadline: { date: "2026-12-31" } }, { id: "out", deadline: { date: "2026-12-30" } }]);
-    expect(updates().find((a) => a.id === "out" && "due" in a)).toEqual({ id: "out", due: null });
+  it("never touches a deadline, and takes the date off a task that's taken out", async () => {
+    const ctx = context([task("early", { due: { date: "2026-12-31" }, deadline: { date: "2027-01-02" } }), task("out", { due: { date: "2026-12-30" } })]);
+    await savePlan(ctx.data, unplan(planOnDay(emptyDraft(), ctx, "early", MON), "out", ctx.data.tasks[1], MON), MON);
+    expect(updates()).toEqual([{ id: "early", due: { date: `${MON}T09:00:00` } }, { id: "out", due: null }]);
   });
 
-  it("moves one occurrence of a recurring task, without the label", async () => {
+  it("moves one occurrence of a recurring task", async () => {
     const ctx = context([task("a", { due: { date: "2026-12-29T08:00:00", is_recurring: true, string: "every tue 8am" } })]);
     await savePlan(ctx.data, planOnDay(emptyDraft(), ctx, "a", MON, 600), MON);
     expect(updates()).toEqual([{ id: "a", due: { date: `${MON}T10:00:00`, is_recurring: true, string: "every tue 8am" } }]);
   });
 
-  it("saves any day as the label alone, and next week as next Monday", async () => {
-    const ctx = context([task("any"), task("next", { labels: ["this-week"], due: { date: MON } })]);
-    await savePlan(ctx.data, moveToNextWeek(planAnyDay(emptyDraft(), "any"), "next", MON), MON);
-    expect(updates()).toEqual([{ id: "any", labels: ["this-week"] }, { id: "next", due: { date: "2027-01-04" }, labels: [] }]);
+  it("saves by Friday as that Friday, and next week as next Monday", async () => {
+    const ctx = context([task("friday"), task("next", { due: { date: MON } })]);
+    await savePlan(ctx.data, moveToNextWeek(planByFriday(emptyDraft(), "friday", MON), "next", MON), MON);
+    expect(updates()).toEqual([{ id: "friday", due: { date: "2027-01-01" } }, { id: "next", due: { date: "2027-01-04" } }]);
   });
 
   it("creates new tasks under their goal, and closes an accepted suggestion", async () => {
@@ -79,7 +136,7 @@ describe("savePlan", () => {
     const ctx = context([suggestion]);
     const added = addNew(emptyDraft(), { title: "Call Sam", goalId: "ship", suggestion }, 15);
     await savePlan(ctx.data, planOnDay(added.draft, ctx, added.id, MON), MON);
-    expect(sent[0]).toMatchObject({ type: "item_add", uuid: added.id, args: { content: "Call Sam", project_id: "qf", section_id: "s1", labels: ["this-week"], duration: { amount: 15, unit: "minute" } } });
+    expect(sent[0]).toMatchObject({ type: "item_add", uuid: added.id, args: { content: "Call Sam", project_id: "qf", section_id: "s1", labels: [], duration: { amount: 15, unit: "minute" } } });
     expect(sent.slice(1).map((c) => [c.type, c.args])).toEqual([["item_update", { id: "s", labels: ["approved"] }], ["item_close", { id: "s" }]]);
   });
 
@@ -143,11 +200,5 @@ describe("savePlan", () => {
     expect(sent[1].args).not.toHaveProperty("due");
     expect(sent.slice(2).map((c) => c.type)).toEqual(["item_update", "item_close"]);
     expect(result).toMatchObject({ saved: 1, failed: [], draft: { added: {} } });
-  });
-
-  it("doesn't turn a date that already passed into a deadline", async () => {
-    const ctx = context([task("a", { due: { date: "2026-11-20" } })]);
-    await savePlan(ctx.data, planAnyDay(emptyDraft(), "a"), MON);
-    expect(updates()).toEqual([{ id: "a", due: null, labels: ["this-week"] }]);
   });
 });

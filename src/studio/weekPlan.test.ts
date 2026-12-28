@@ -9,8 +9,7 @@ import {
   changedTasks,
   duration,
   emptyDraft,
-  hasSavedPlan,
-  isLeftOver,
+  sourceTasks, isLeftOver,
   moveToNextWeek,
   parseDuration,
   planDay,
@@ -85,7 +84,7 @@ describe("placing tasks", () => {
   const ctx = context([task("a", { duration: { amount: 60, unit: "minute" } }), task("b"), task("c", { duration: { amount: 360, unit: "minute" } })], [event("Standup", MON, "09:30", "10:00")]);
   it("uses the first gap that fits, or no time when none does", () => {
     let draft = planOnDay(emptyDraft(), ctx, "a", MON);
-    expect(at(ctx, draft, "a")).toEqual({ day: MON, start: 600, picked: true });
+    expect(at(ctx, draft, "a")).toEqual({ day: MON, start: 600 });
     draft = planOnDay(draft, ctx, "b", MON);
     expect(at(ctx, draft, "b").start).toBe(540);
     draft = planOnDay(draft, ctx, "c", MON);
@@ -93,7 +92,7 @@ describe("placing tasks", () => {
   });
   it("moves to another day", () => {
     const draft = planOnDay(planOnDay(emptyDraft(), ctx, "a", MON), ctx, "a", TUE);
-    expect(at(ctx, draft, "a")).toEqual({ day: TUE, start: 540, picked: true });
+    expect(at(ctx, draft, "a")).toEqual({ day: TUE, start: 540 });
     expect(planDay(MON, ctx.data.events, planTasks(ctx.data, draft), hours, now).taskMinutes).toBe(0);
   });
   it("pushes later tasks along, past meetings, when one is dropped before them or gets longer", () => {
@@ -105,22 +104,22 @@ describe("placing tasks", () => {
     expect(at(ctx, draft, "a").start).toBe(630);
   });
   it("moves to next week without a time", () => {
-    expect(at(ctx, moveToNextWeek(emptyDraft(), "a", MON), "a")).toEqual({ day: "2027-01-04", start: null, picked: false });
+    expect(at(ctx, moveToNextWeek(emptyDraft(), "a", MON), "a")).toEqual({ day: "2027-01-04", start: null });
   });
 });
 
 describe("removing tasks", () => {
   const overdue = task("a", { due: { date: "2026-12-22" } });
-  const picked = task("b", { due: { date: `${MON}T10:00:00` }, labels: ["this-week"] });
+  const saved = task("b", { due: { date: `${MON}T10:00:00` } });
   const daily = task("c", { due: { date: MON, is_recurring: true, string: "every day" } });
-  const ctx = context([overdue, picked, daily]);
+  const ctx = context([overdue, saved, daily]);
   it("puts an overdue task back where it was", () => {
     const draft = unplan(planOnDay(emptyDraft(), ctx, "a", MON), "a", overdue, MON);
-    expect(changedTasks(ctx.data, draft)).toEqual([]);
+    expect(changedTasks(ctx.data, draft, MON)).toEqual([]);
   });
   it("clears one that was saved in the plan", () => {
-    const draft = unplan(emptyDraft(), "b", picked, MON);
-    expect(changedTasks(ctx.data, draft).map((t) => t.place)).toEqual([{ day: null, start: null, picked: false }]);
+    const draft = unplan(emptyDraft(), "b", saved, MON);
+    expect(changedTasks(ctx.data, draft, MON).map((t) => t.place)).toEqual([{ day: null, start: null }]);
   });
   it("puts a recurring task back on its day", () => {
     const draft = unplan(planOnDay(emptyDraft(), ctx, "c", TUE), "c", daily, MON);
@@ -128,8 +127,8 @@ describe("removing tasks", () => {
   });
   it("drops a new task completely", () => {
     const added = addNew(emptyDraft(), { title: "New", goalId: null });
-    expect(changedTasks(ctx.data, added.draft)).toHaveLength(1);
-    expect(changedTasks(ctx.data, unplan(added.draft, added.id, null, MON))).toEqual([]);
+    expect(changedTasks(ctx.data, added.draft, MON)).toHaveLength(1);
+    expect(changedTasks(ctx.data, unplan(added.draft, added.id, null, MON), MON)).toEqual([]);
   });
 });
 
@@ -137,9 +136,9 @@ describe("estimates", () => {
   const ctx = context([task("a"), task("b")]);
   const guess = (id: string): PlanDraft => ({ ...emptyDraft(), minutes: { [id]: { value: 45, by: "claude" } } });
   it("keeps Claude's estimate unsaved until you plan the task or confirm the time", () => {
-    expect(changedTasks(ctx.data, guess("a"))).toEqual([]);
-    expect(changedTasks(ctx.data, planOnDay(guess("a"), ctx, "a", MON))[0]).toMatchObject({ minutes: 45, guessed: true });
-    expect(changedTasks(ctx.data, setMinutes(guess("a"), ctx, "a", 45))[0]).toMatchObject({ minutes: 45, guessed: false });
+    expect(changedTasks(ctx.data, guess("a"), MON)).toEqual([]);
+    expect(changedTasks(ctx.data, planOnDay(guess("a"), ctx, "a", MON), MON)[0]).toMatchObject({ minutes: 45, guessed: true });
+    expect(changedTasks(ctx.data, setMinutes(guess("a"), ctx, "a", 45), MON)[0]).toMatchObject({ minutes: 45, guessed: false });
   });
 });
 
@@ -147,7 +146,7 @@ describe("task lists", () => {
   const goals = [{ id: "ship", title: "Ship" }, { id: "hire", title: "Hire" }];
   const tasks = [
     task("late", { due: { date: "2026-12-20" } }),
-    task("left", { due: { date: "2026-12-22" }, labels: ["this-week"] }),
+    task("left", { due: { date: "2026-12-22" } }),
     task("goal", { project_id: "qf", section_id: "s1" }),
     task("someday", { labels: ["Someday"], due: { date: "2026-12-20" } }),
     task("urgent", { priority: 4 }),
@@ -162,14 +161,15 @@ describe("task lists", () => {
     goals,
   });
   const all = planTasks(ctx.data, emptyDraft());
-  it("leaves out notes and agents' own work", () => expect(all.map((t) => t.id)).not.toEqual(expect.arrayContaining(["bullet"])));
+  it("leaves out notes", () => expect(all.map((t) => t.id)).not.toEqual(expect.arrayContaining(["bullet"])));
   it("recommends everything late first, then goals, then P1, without Claude", () => {
     expect(recommended(all, ctx.data, MON, MON).map((g) => [g.id, g.tasks.map((t) => t.id)])).toEqual([
       ["left", ["late", "left"]],
       ["ship", ["goal"]],
       ["priority", ["urgent"]],
     ]);
-    expect(isLeftOver(all.find((t) => t.id === "late")!, MON)).toBe(false);
+    // Only what was due the week before.
+    expect(["late", "left"].map((id) => isLeftOver(all.find((t) => t.id === id)!, MON))).toEqual([false, true]);
   });
   it("stops at five undated tasks for a goal, and leaves out what's delegated or waiting unless it has a deadline", () => {
     const labels = ["ship"];
@@ -195,18 +195,20 @@ describe("task lists", () => {
     expect(ids).not.toContain("goal");
     expect(ids).toContain("left");
   });
+  it("shows your agents' work, but never recommends it", () => {
+    const agent = all.filter((t) => t.agent).map((t) => t.id);
+    expect(agent.length).toBeGreaterThan(0);
+    expect(sourceTasks("project:ag", all, ctx.data, "2026-12-26").map((t) => t.id)).toEqual(expect.arrayContaining(agent));
+    expect(recommended(all, ctx.data, MON, MON).flatMap((g) => g.tasks).filter((t) => t.agent)).toEqual([]);
+  });
   it("counts each Todoist list", () => {
     const s = planSources(all, ctx.data, "2026-12-26");
     expect(s.main.map((i) => [i.name, i.count])).toEqual([["Inbox", 1], ["Overdue", 3]]);
-    expect(s.projects.map((i) => i.name)).toEqual(["Work", "Quarterly Focus"]);
+    expect(s.projects.map((i) => i.name)).toEqual(["Work", "Quarterly Focus", "Agent"]);
     expect(s.labels.map((i) => i.name)).toEqual(["Someday", "quick"]);
   });
   it("reads goals from Quarterly Focus, with the week file's ids", () => {
     expect(planGoals(ctx.data.projects, ctx.data.sections, [{ id: "ship-it", title: "ship" }])).toEqual([{ id: "ship-it", title: "Ship" }]);
     expect(planGoals([], [], goals)).toEqual(goals);
-  });
-  it("sees a saved plan only when a picked task is due that week", () => {
-    expect(hasSavedPlan(tasks, MON)).toBe(false);
-    expect(hasSavedPlan(tasks, "2026-12-21")).toBe(true);
   });
 });
