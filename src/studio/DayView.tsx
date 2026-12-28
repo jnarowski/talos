@@ -3,6 +3,7 @@ import { type DragEvent, type ReactNode, useState } from "react";
 import { cn } from "@/lib/utils";
 import { TaskBody, TaskCheck, type TaskLook } from "./TaskItem";
 import type { TaskActions } from "./TaskList";
+import { dragTask, dragged } from "./dragTask";
 import { Estimate } from "./Estimate";
 import { IconButton, plainButton, textField } from "./planUi";
 import { type DayPlan, type PlanTask, clock, duration, shortDay, weekday } from "./weekPlan";
@@ -83,16 +84,11 @@ function Card({ task: t, selected, look, actions, hideDue, clash, onDropHere }: 
   return (
     <div
       data-card={t.id}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/plain", t.id);
-        e.dataTransfer.effectAllowed = "move";
-        actions.drag(t.id);
-      }}
-      onDragEnd={() => actions.drag(null)}
+      {...dragTask(t, actions)}
       {...drop.props}
       className={cn(
         "group/card my-1 flex cursor-grab items-start gap-2.5 rounded-lg bg-[#3a3020] px-3 py-2 text-[#f8edd6]",
+        dragged,
         selected === t.id && "outline-1 outline-solid outline-[#c9a45c]",
         drop.over && "shadow-[0_-2px_0_#c9a45c]",
       )}

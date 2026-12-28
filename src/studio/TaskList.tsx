@@ -1,6 +1,7 @@
 import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TaskBody, TaskCheck, type TaskLook, placeLabel } from "./TaskItem";
+import { dragTask, dragged } from "./dragTask";
 import { Estimate } from "./Estimate";
 import { IconButton } from "./planUi";
 import type { PlanTask, TaskGroup } from "./weekPlan";
@@ -53,14 +54,8 @@ function Row({ task: t, heading, selected, isPlanned, addTo, actions, ...look }:
       data-task={t.id}
       data-planned={planned}
       data-selected={selected === t.id}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/plain", t.id);
-        e.dataTransfer.effectAllowed = "move";
-        actions.drag(t.id);
-      }}
-      onDragEnd={() => actions.drag(null)}
-      className={cn("group/row -mx-2 flex cursor-grab items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-white/[0.04]", selected === t.id && "bg-white/[0.06]!")}
+      {...dragTask(t, actions)}
+      className={cn("group/row -mx-2 flex cursor-grab items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-white/[0.04]", dragged, selected === t.id && "bg-white/[0.06]!")}
     >
       <TaskCheck task={t} onComplete={actions.complete} />
       <TaskBody task={t} heading={heading} planned={here} place={here ? placeLabel(t, planned) : null} onOpen={() => actions.open(t.id)} {...look} />
