@@ -133,6 +133,7 @@ describe("what a decision does", () => {
   });
   it("writes down a rejection only where it would come back", () => {
     expect(rejectAct(card("i"))).toBeNull();
+    expect(rejectAct(card("a"))).toEqual({ kind: "change", id: "a", change: {}, note: "Reviewed: fine where it is." });
     expect(rejectAct(card("s"))).toEqual({ kind: "close", id: "s", outcome: "dismissed", note: "Dismissed." });
     expect(rejectAct(card("late"))).toEqual({ kind: "change", id: "late", change: {}, note: "Reviewed: left as it is. Claude suggested no date: Nothing depends on it." });
     expect(rejectAct(card("x"))).toEqual({ kind: "change", id: "x", change: {}, note: "Not the same as “Book the dentist”." });

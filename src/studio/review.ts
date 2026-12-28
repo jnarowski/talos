@@ -59,6 +59,8 @@ export function writeReviews(reviews: Reviews) {
 const REVIEWED = "Reviewed: ";
 /** A comment that says what you decided about a task, for next time. */
 export const reviewNote = (what: string) => `${REVIEWED}${what}`;
+/** On a lingering task you ignored. It never comes up as lingering again while it has this comment. */
+export const IGNORE_NOTE = reviewNote("fine where it is.");
 export const isReviewNote = (text: string) => text.startsWith(REVIEWED);
 
 /** Reviews saved from another Mac or another copy of Talos count here too. */
@@ -103,7 +105,7 @@ export function lingering(tasks: PlanTask[], inbox: string | undefined, reviews:
   const ahead = (day: string | null) => day !== null && day >= today;
   return tasks
     .filter((t) => {
-      if (!isOwn(t) || isIgnored(t, reviews.ignored) || !isOver(reviews.reviewed[t.id], REST_DAYS, today)) return false;
+      if (!isOwn(t) || isIgnored(t, reviews.ignored) || !isOver(reviews.reviewed[t.id], REST_DAYS, today) || t.comments.some((c) => c.content === IGNORE_NOTE)) return false;
       if (isSomeday(t)) return isOver(reviews.parked?.[t.id] ?? today, REST_DAYS, today);
       return !isParked(t) && t.task.project_id !== inbox && isOld(t, today) && !ahead(t.day) && !ahead(t.deadline);
     })

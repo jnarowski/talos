@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Task } from "../widgets/todoist";
-import { type Reviews, isSettled, lingering, readReviewed, readReviews, reviewNote, trackLinger, trackParked, writeReviews } from "./review";
+import { IGNORE_NOTE, type Reviews, isSettled, lingering, readReviewed, readReviews, reviewNote, trackLinger, trackParked, writeReviews } from "./review";
 import { MON, OLD, TODAY, context, task as base } from "./testing";
 import { type PlanTask, planTasks } from "./weekPlan";
 
@@ -23,6 +23,11 @@ describe("lingering", () => {
   it("leaves out lists you ignore, and what you decided on in the last 90 days", () => {
     expect(lingers(tasks, { ...fresh, ignored: ["admin"], reviewed: { old: "2026-12-01", older: "2026-09-01" } })).toEqual(["older", "late"]);
     expect(lingers(tasks, { ...fresh, ignored: ["work"] })).toEqual([]);
+  });
+  it("never brings back one you ignored, but does after any other review", () => {
+    const noted = (content: string) => tasks.map((t) => (t.id === "old" ? { ...t, comments: [{ id: "c", content, posted_at: "2026-06-01T00:00:00Z" }] } : t));
+    expect(lingers(noted(IGNORE_NOTE), fresh, "2028-01-01")).not.toContain("old");
+    expect(lingers(noted(reviewNote("left as it is.")))).toContain("old");
   });
   it("comes back for Someday after 90 days there", () => {
     const reviews = { ...fresh, parked: { parked: "2026-09-20" } };

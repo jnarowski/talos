@@ -249,9 +249,14 @@ describe("PlanScreen", () => {
     await render();
     const score = () => el.querySelector('[aria-label="Lingering"]')!.textContent;
     expect(score()).toContain("0 of 3 cleared");
-    // No way to keep one as it is.
+    // Ignoring one counts too, and only leaves a comment.
+    const before = get("a");
     await press("x");
-    expect(decided()).toEqual([]);
+    expect(score()).toContain("1 of 3 cleared");
+    expect([get("a"), todoist.comments.a[0].content]).toEqual([before, "Reviewed: fine where it is."]);
+    await press("z");
+    expect(todoist.comments.a).toEqual([]);
+    expect(score()).toContain("0 of 3 cleared");
     await press("aa");
     expect(get("a")!.content).toBe("Sell the bike");
     expect(get("b")!.labels).toEqual(["Someday"]);

@@ -2,7 +2,7 @@ import { isoDay } from "../widgets/todoist";
 import { fromTask } from "../widgets/pendingTasks";
 import { type Pair, findPairs, mergeBlock, mergeChange, pairKey } from "./merge";
 import { addDaysIso } from "./recapUtils";
-import { type Reviews, ageOf, isForSomeone, isIgnored, isOld, isOwn, isSettled, lingering, reviewNote } from "./review";
+import { IGNORE_NOTE, type Reviews, ageOf, isForSomeone, isIgnored, isOld, isOwn, isSettled, lingering, reviewNote } from "./review";
 import type { Act, Change, Place } from "./saveCard";
 import {
   DEFAULT_MINUTES,
@@ -292,7 +292,8 @@ export function rejectAct(card: Card): Act | null {
   const { id } = card.task;
   if (card.kind === "merge") return { kind: "change", id, change: {}, note: `Not the same as “${card.pair.drop.title}”.` };
   if (card.group === "suggested") return { kind: "close", id, outcome: "dismissed", note: "Dismissed." };
-  if (card.kind === "linger" || card.group !== "tidy") return null;
+  if (card.kind === "linger") return { kind: "change", id, change: {}, note: IGNORE_NOTE };
+  if (card.group !== "tidy") return null;
   return { kind: "change", id, change: {}, note: reviewNote(`left as it is. Claude suggested ${chipText(card.chips)}${card.why ? `: ${card.why}` : "."}`) };
 }
 

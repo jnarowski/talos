@@ -47,7 +47,7 @@ const SECTIONS: Record<GroupId, { name: string; about: string }> = {
 const KEYS: [string, string][] = [
   ["↑ ↓", "move"],
   ["A", "approve"],
-  ["X", "reject"],
+  ["X", "reject or ignore"],
   ["S", "keep the other one"],
   ["D", "done already"],
   ["O", "open in Todoist"],
@@ -180,13 +180,12 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
     finish(card, "yes", card.act, chipText(card.chips));
     return true;
   };
-  const reject = (card: Card): boolean => {
-    if (card.kind === "linger") return false;
+  const reject = (card: Card) => {
     if (card.kind === "merge") {
       const { keep, drop } = card.pair;
       setReviews((r) => ({ ...r, apart: [...r.apart, pairKey(keep.id, drop.id)] }));
       finish(card, "no", rejectAct(card), `not the same as “${keep.title}”`, drop.title);
-    } else finish(card, "no", rejectAct(card), card.group === "suggested" ? "dismissed" : "left as it is");
+    } else finish(card, "no", rejectAct(card), card.group === "suggested" ? "dismissed" : card.kind === "linger" ? "ignored, fine where it is" : "left as it is");
     return true;
   };
   const done = (card: Card): boolean => {
@@ -332,7 +331,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
                   </div>
                   <div className="mb-2 text-xs text-[#807e77]">
                     {isLinger
-                      ? `Your oldest tasks with nothing coming up. Each one gets a clear next step or leaves the list. ${linger.count} lingering in all${linger.before === null ? "" : linger.count < linger.before ? `, down from ${linger.before} last week` : linger.count > linger.before ? `, up from ${linger.before} last week` : ", the same as last week"}.`
+                      ? `Your oldest tasks with nothing coming up. Give each one a clear next step, take it off the list, or ignore it for good. ${linger.count} lingering in all${linger.before === null ? "" : linger.count < linger.before ? `, down from ${linger.before} last week` : linger.count > linger.before ? `, up from ${linger.before} last week` : ", the same as last week"}.`
                       : about}
                   </div>
                   {its.map((item) => {

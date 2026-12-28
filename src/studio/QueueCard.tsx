@@ -223,7 +223,7 @@ const EXITS: [Exit, string][] = [
   ["delete", "Delete"],
 ];
 
-function LingerBody({ card, look, onExit }: CardProps<LingerCard>) {
+function LingerBody({ card, look, onExit, onReject }: CardProps<LingerCard>) {
   const { task, age, sharper, pick, why } = card;
   return (
     <>
@@ -249,6 +249,9 @@ function LingerBody({ card, look, onExit }: CardProps<LingerCard>) {
             </ActButton>
           ),
         )}
+        <ActButton tone="quiet" hotkey="X" title="Adds a comment that it’s fine where it is, and never brings it up here again" onClick={onReject}>
+          Ignore
+        </ActButton>
       </Acts>
     </>
   );
