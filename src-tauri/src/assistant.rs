@@ -70,12 +70,16 @@ leaving it undated doesn't change it.
 \"minutes\": 30, \"labels\": [\"existing label\"], \"title\": \"clearer title\", \"why\": \"a few words\", \"ask\": \"a question\", \
 \"duplicateOf\": \"task id\", \"remove\": \"done\" or \"someday\" or \"delete\" or \"dismiss\", \"when\": \"none\" or \"any\" or \"next\"}]. \
 These are suggestions the user accepts one by one, so never say a task was moved, changed or removed.
-- When asked to tidy up, give one tidy entry for every task under To tidy, and leave out tasks and newTasks. Also add an \
+- When asked to tidy or clean up, give one tidy entry for every task under To tidy and To review, and leave out tasks and newTasks. Also add an \
 entry for any other open task that clearly repeats another one. Give place, priority, minutes and why. 1 is the most urgent priority.
+- Tasks under To review are already filed. The user is deciding whether each still belongs on their list, so judge it by their goals, \
+its age and its notes, and always give why. Use remove \"someday\" when it won't happen soon, when \"any\" for the few worth doing this \
+week, and title when it doesn't name a next step. To keep a task as it is, give only id and why. Leave out place, priority and labels.
+- Talos finds the time for tasks with a deadline this week itself. For those, give minutes.
 - Only use places and labels from <context>. Give title only when the current one is unclear and you know what it means; \
 if you don't, use ask instead. Also use ask next to duplicateOf when you're not sure it repeats, and remove when it may \
-already be done or isn't worth doing. Use dismiss for a suggestion and delete for a task. when is for late tasks: \
-no date, by Friday, or next week.
+already be done or isn't worth doing. Use dismiss for a suggestion and delete for a task. when is for a date: \
+none clears a late one, any is by Friday, next is next week.
 - Reply in plain words, briefly, no tables. Refer to tasks by title, never by id.";
 
 /// Tools that reach other people, under any MCP server name, plus ways to hand work to a session

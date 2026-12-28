@@ -1,9 +1,11 @@
+import type { QuarterlyFocus } from "../widgets/quarterlyFocus";
 import { dayLabel, isoDay } from "../widgets/todoist";
 import type { WeekData } from "../widgets/week";
 import guide from "./planning-guide.md?raw";
 import { addDaysIso } from "./recapUtils";
 import { applyIdeas, tidyContext } from "./tidy";
 import {
+  type Goal,
   type PlanContext,
   type PlanDraft,
   type PlanTask,
@@ -17,6 +19,7 @@ import {
   planDay,
   planOnDay,
   planTasks,
+  sameName,
   unplan,
   weekDays,
 } from "./weekPlan";
@@ -31,13 +34,16 @@ const clip = (text: string, max: number) => {
   return line.length > max ? `${line.slice(0, max)}…` : line;
 };
 
-function taskLine(t: PlanTask, monday: string): string {
+const daysBetween = (from: string, to: string) => Math.round((new Date(`${to}T12:00`).getTime() - new Date(`${from}T12:00`).getTime()) / 86_400_000);
+
+function taskLine(t: PlanTask, monday: string, today: string): string {
   const facts = [
     t.goalId && `goal ${t.goalId}`,
     t.parent ? `subtask of "${t.parent}"` : [t.project, t.section].filter(Boolean).join(" / "),
     t.minutes && `${t.minutes}m${t.guessed ? " (your estimate)" : " (agreed)"}`,
-    t.dueDay && `due ${t.dueDay}`,
+    t.dueDay && `due ${t.dueDay}${t.dueDay < today ? ` (${daysBetween(t.dueDay, today)} days late)` : ""}`,
     t.deadline && `deadline ${t.deadline}`,
+    t.task?.added_at && `added ${isoDay(new Date(t.task.added_at))}`,
     (t.task?.priority ?? 1) > 1 && `p${5 - t.task!.priority}`,
     isRecurring(t) && `repeats ${t.task!.due!.string ?? ""}`.trim(),
     t.task?.labels?.length && `labels ${t.task.labels.join(", ")}`,
@@ -49,6 +55,14 @@ function taskLine(t: PlanTask, monday: string): string {
   for (const c of t.comments.slice(-3)) lines.push(`  note ${c.posted_at.slice(0, 10)}: ${clip(c.content, 300)}`);
   return lines.join("\n");
 }
+
+/** Your goals with what's still open of their success criteria. */
+export const withSuccess = (goals: Goal[], focus: QuarterlyFocus | null): Goal[] =>
+  goals.map((goal) => {
+    const plan = focus?.goals.find((g) => g.id === goal.id || sameName(g.title, goal.title));
+    const success = [...(plan?.success ?? []).filter((s) => !s.done).map((s) => s.text), ...(plan?.projects ?? []).flatMap((p) => (p.success ? [`${p.label}: ${p.success}`] : []))];
+    return success.length ? { ...goal, success } : goal;
+  });
 
 /** What last week's recap said to practice. */
 export const changeToTry = (week: WeekData | null, monday: string) => (week && addDaysIso(week.period.start, 7) === monday ? (week.recap?.practice ?? "").trim() : "");
@@ -64,6 +78,10 @@ export function planContext(
     /** Your Todoist labels, and the tasks still to tidy up. */
     labels: string[];
     waiting: PlanTask[];
+    /** Which of those you're deciding whether to keep. */
+    review?: Set<string>;
+    /** The quarter's plan, for what each goal means. */
+    focus?: QuarterlyFocus | null;
     /** What couldn't be loaded. */
     problems: string[];
   },
@@ -77,7 +95,10 @@ export function planContext(
 
   out.push("\n## The user's planning guide", guide.trim());
 
-  out.push("\n## Goals", ...(data.goals.length ? data.goals.map((g) => `- [${g.id}] ${g.title}`) : ["- None. Plan from due dates and notes, and say so."]));
+  out.push("\n## Goals", ...(data.goals.length ? data.goals.flatMap((g) => [`- [${g.id}] ${g.title}`, ...(g.success ?? []).map((s) => `  success: ${clip(s, 200)}`)]) : ["- None. Plan from due dates and notes, and say so."]));
+
+  const ended = options.focus?.quarter.end_date;
+  if (ended && ended < monday) out.push(`These goals are from a quarter that ended on ${ended}. Say so once.`);
 
   const priorities = week?.plan?.priorities.map((p) => p.title) ?? [];
   const practice = changeToTry(week, monday) || week?.plan?.practice;
@@ -97,10 +118,10 @@ export function planContext(
   }
 
   const own = tasks.filter((t) => !t.suggested && !t.agent);
-  const list = (title: string, items: PlanTask[]) => items.length && out.push(`\n## ${title}`, ...items.map((t) => taskLine(t, monday)));
+  const list = (title: string, items: PlanTask[]) => items.length && out.push(`\n## ${title}`, ...items.map((t) => taskLine(t, monday, today)));
   list("Open tasks", own.filter((t) => !isParked(t)));
   list("Suggested from meetings, not accepted yet", tasks.filter((t) => t.suggested));
-  out.push(...tidyContext(data, options.labels, options.waiting));
+  out.push(...tidyContext(data, options.labels, options.waiting, options.review));
   const parked = own.filter(isParked).length;
   if (parked) out.push(`\n${parked} parked tasks (someday) are left out.`);
   return out.join("\n");

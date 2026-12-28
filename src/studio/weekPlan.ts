@@ -14,7 +14,8 @@ export const DEFAULT_MINUTES = 30;
 /** Shorter gaps between meetings aren't offered. */
 const MIN_GAP = 15;
 
-export type Goal = { id: string; title: string };
+/** `success` is what done looks like, from the quarter's plan. */
+export type Goal = { id: string; title: string; success?: string[] };
 
 /** Everything the screen reads. */
 export type PlanData = {
@@ -159,6 +160,10 @@ const PARKED = /^(?:(?:maybe )?someday|not doing|later|waiting|delegated)\b/i;
 /** Put aside in Todoist, so never recommended unless it has a deadline. */
 export const isParked = (t: PlanTask) =>
   !t.deadline && [...(t.task?.labels ?? []), t.section, t.project].some((name) => PARKED.test(name?.trim() ?? ""));
+
+const SOMEDAY = /^(?:maybe )?someday\b/i;
+/** Parked for no particular time, unlike what's waiting or delegated. */
+export const isSomeday = (t: PlanTask) => isParked(t) && [...(t.task?.labels ?? []), t.section, t.project].some((name) => SOMEDAY.test(name?.trim() ?? ""));
 
 export const isRecurring = (t: PlanTask) => t.task?.due?.is_recurring === true;
 

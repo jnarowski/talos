@@ -3,8 +3,11 @@
 Edit this file to change how Claude plans on the Plan screen. The installed app picks it up on its next build; `pnpm app` picks it up right away.
 
 ## What to pick
-- Start from my goals. Every goal should move forward each week; if one has no useful task, say so.
-- Then what's due or has a deadline this week, and what was left from last week.
+- Start with what has a deadline this week, the earliest first, and with a higher priority first when two are close.
+- Then my goals. Every goal should move forward each week, with its highest priority task; if one has no useful task, say so. Judge what moves a goal by its success lines.
+- Then what's due this week or left from last week, then other P1s, then P2s by Friday.
+- A P1 isn't automatically for this week. Plan at most three that have no deadline.
+- Leave out tasks labeled for someone else (People - …) unless they have a deadline this week.
 - Read my notes and descriptions first. They say what matters, what's blocked and what I've decided.
 - Leave out anything marked waiting, later or someday unless it has a deadline this week.
 - A big task that takes weeks gets one realistic session this week, not the whole thing.
@@ -29,4 +32,8 @@ Edit this file to change how Claude plans on the Plan screen. The installed app 
 - Most tasks are P4. P1 is for something that hurts if it slips this week, and P2 for work that moves a goal.
 - Use a label only when it's clearly right. No label is fine.
 - Ask when a title doesn't say what to do. Don't guess.
+- A P2 without a date is worth doing by Friday. P3 and P4 need no date unless they have a deadline.
+- For a task that's been around a while, ask whether it still belongs: does it move a goal, and would I miss it? The older it is without a date, the less likely.
+- Prefer Someday to deleting. Suggest this week only for the few that matter now.
+- A task worth keeping starts with a verb and says the next step.
 - Suggest removing something when it repeats another task, already happened, or has been late for weeks with no reason to do it now.

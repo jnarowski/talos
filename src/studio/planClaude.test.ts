@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import weekFixture from "../widgets/fixtures/week.json";
 import type { Task } from "../widgets/todoist";
 import type { WeekData } from "../widgets/week";
-import { applyPatch, planContext, readPatches, showReply } from "./planClaude";
+import type { QuarterlyFocus } from "../widgets/quarterlyFocus";
+import { applyPatch, planContext, readPatches, showReply, withSuccess } from "./planClaude";
 import { type PlanContext, emptyDraft, planTasks, setMinutes } from "./weekPlan";
 
 const MON = "2026-12-28";
@@ -71,5 +72,20 @@ describe("planContext", () => {
   it("leaves out Personal Context when it's hidden", () => {
     expect(build(true)).not.toContain("SECRET NOTE");
     expect(build(false)).toContain("SECRET NOTE");
+  });
+  it("tells Claude what a goal means, how old a task is, and which ones to review", () => {
+    const focus = {
+      quarter: { name: "Q4", start_date: "2026-10-01", end_date: "2026-12-20" },
+      goals: [{ id: "ship", title: "Ship", projects: [{ label: "Beta", success: "20 people use it" }], success: [{ text: "Launch", done: false }, { text: "Hire", done: true }] }],
+    } as unknown as QuarterlyFocus;
+    const goals = withSuccess(ctx.data.goals, focus);
+    expect(goals[0].success).toEqual(["Launch", "Beta: 20 people use it"]);
+    const data = { ...ctx.data, goals, tasks: [task("old", { added_at: "2026-06-01T12:00:00Z", due: { date: "2026-12-16" } }), task("new")] };
+    const waiting = planTasks(data, emptyDraft());
+    const text = planContext({ ...ctx, data }, emptyDraft(), week, { monday: MON, includeWeekend: false, personalHidden: true, labels: [], waiting, review: new Set(["old"]), focus, problems: [] });
+    expect(text).toContain("success: Launch");
+    expect(text).toContain("a quarter that ended on 2026-12-20");
+    expect(text).toContain("due 2026-12-16 (10 days late) · added 2026-06-01");
+    expect(text).toContain("## To tidy\n- [new] Task new\n\n## To review\n- [old] Task old");
   });
 });

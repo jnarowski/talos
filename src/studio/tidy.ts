@@ -42,28 +42,46 @@ export const TIDY_BATCH = 40;
 
 const isStale = (t: PlanTask, today: string) => t.dueDay !== null && t.dueDay < addDaysIso(today, -STALE_DAYS) && !isRecurring(t);
 
-export type TidyGroup = { id: "suggested" | "inbox" | "attention" | "project"; title: string; tasks: PlanTask[] };
+/** `list:` is a section or project being cleaned up. */
+export type TidyGroup = { id: "slot" | "suggested" | "inbox" | "attention" | "someday" | "project" | `list:${string}`; title: string; tasks: PlanTask[] };
+
+/** Groups that ask whether a task belongs, not where it goes. */
+export const isDecision = (id: TidyGroup["id"]) => id === "attention" || id === "someday" || id.startsWith("list:");
 
 export const inboxId = (data: PlanData) => data.projects.find((p) => p.inbox_project)?.id;
 
+/** Something about it needs you, however old it is: a repeat, a question or idea from Claude, or a date that can't be right. */
+export function needsYou(t: PlanTask, tasks: PlanTask[], draft: PlanDraft, today: string, repeats: Map<string, PlanTask>): boolean {
+  const idea = draft.ideas[t.id];
+  if (repeats.has(t.id) || (idea?.duplicateId && tasks.some((x) => x.id === idea.duplicateId)) || idea?.ask || idea?.remove || idea?.title) return true;
+  // Already given a day in this plan: taken care of.
+  const planned = t.place.day !== null && t.place.day >= today;
+  if (isStale(t, today) && !planned) return true;
+  if (!t.deadline || isRecurring(t)) return false;
+  return t.deadline < today ? !planned : t.place.day !== null && t.place.day > t.deadline;
+}
+
+/** This week's review: tasks that need a time, and the ones picked to decide about. */
+export type TidyWeek = { slots: string[]; decide: string[]; someday: string[] };
+
 /** Tasks to go through. `project` adds everything in one project, when you ask for it. */
-export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, today: string, project: string | null = null, repeats: Map<string, PlanTask> = new Map()): TidyGroup[] {
+export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, today: string, project: string | null = null, repeats: Map<string, PlanTask> = new Map(), week?: TidyWeek): TidyGroup[] {
   const inbox = inboxId(data);
   const known = new Set(data.tasks.map((t) => t.id));
   // A subtask goes where its parent goes.
-  const open = tasks.filter((t) => t.task && !draft.tidied[t.id] && !(t.task.parent_id && known.has(t.task.parent_id)));
+  const open = tasks.filter((t) => t.task && !draft.tidied[t.id] && (week?.slots.includes(t.id) || !(t.task.parent_id && known.has(t.task.parent_id))));
   const groupOf = (t: PlanTask): TidyGroup["id"] | null => {
     if (t.suggested) return "suggested";
+    if (week?.slots.includes(t.id)) return "slot";
     // Where Todoist has it, so a task stays in its group while you change its project.
     const saved = data.tasks.find((x) => x.id === t.id)?.project_id;
     if (saved === inbox && !isParked(t)) return "inbox";
     // What your agents work on is theirs to sort, unless you ask for the project.
     if (t.agent) return project !== null && saved === project ? "project" : null;
-    const idea = draft.ideas[t.id];
-    if (repeats.has(t.id) || (idea?.duplicateId && tasks.some((x) => x.id === idea.duplicateId)) || idea?.ask || idea?.remove || idea?.title) return "attention";
-    // Already given a day in this plan: taken care of.
+    if (week?.someday.includes(t.id) && isParked(t)) return "someday";
+    const flagged = needsYou(t, tasks, draft, today, repeats);
     const planned = t.place.day !== null && t.place.day >= today;
-    if (isStale(t, today) && !planned) return "attention";
+    if (week ? week.decide.includes(t.id) && (flagged || (!planned && !isParked(t))) : flagged) return "attention";
     return project !== null && saved === project && !isParked(t) ? "project" : null;
   };
   const byGroup = new Map<string, PlanTask[]>();
@@ -72,12 +90,24 @@ export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, 
     if (id) byGroup.set(id, [...(byGroup.get(id) ?? []), t]);
   }
   const titles: [TidyGroup["id"], string][] = [
+    ["slot", "Needs a slot"],
     ["project", data.projects.find((p) => p.id === project)?.name ?? ""],
     ["suggested", "Suggested for you"],
     ["inbox", "Inbox"],
-    ["attention", "Needs attention"],
+    ["attention", "Decide"],
+    ["someday", "Still want these?"],
   ];
   return titles.flatMap(([id, title]) => (byGroup.has(id) ? [{ id, title, tasks: byGroup.get(id)! }] : []));
+}
+
+/** What's left to go through in one project, by section. */
+export function cleanupGroups(old: PlanTask[], data: PlanData, draft: PlanDraft, project: string): TidyGroup[] {
+  const mine = old.filter((t) => t.projectId === project && !draft.tidied[t.id]);
+  const name = data.projects.find((p) => p.id === project)?.name ?? "";
+  const lists = [{ id: project, name }, ...data.sections.filter((s) => s.project_id === project)];
+  return lists
+    .map((l) => ({ id: `list:${l.id}` as const, title: l.name, tasks: mine.filter((t) => (t.task!.section_id ?? project) === l.id) }))
+    .filter((g) => g.tasks.length > 0);
 }
 
 /** What Claude's idea adds to a task: only what's missing, and never over something you chose. */
@@ -94,7 +124,7 @@ export function filledIn(t: PlanTask, draft: PlanDraft, data: PlanData): Edit & 
   if (idea.priority && idea.priority > 1 && edit?.priority === undefined && t.task.priority === 1) out.priority = idea.priority;
   if (idea.labels?.length && !edit?.labels && !shownLabels(t.task).length) out.labels = idea.labels;
   if (idea.title && edit?.title === undefined) out.title = idea.title;
-  if (idea.when && !(t.id in draft.places) && t.dueDay && !isRecurring(t)) out.when = idea.when;
+  if (idea.when && !(t.id in draft.places) && (t.dueDay || (idea.when !== "none" && !t.suggested)) && !isRecurring(t)) out.when = idea.when;
   return out;
 }
 
@@ -133,10 +163,36 @@ export function accept(draft: PlanDraft, data: PlanData, t: PlanTask, monday: st
 
 /** Park it: filed where it belongs, labeled Someday, without a date. */
 export function someday(draft: PlanDraft, data: PlanData, t: PlanTask, monday: string, known: string[]): PlanDraft {
-  const label = known.find((l) => sameName(l, "Someday")) ?? "Someday";
-  const labels = [...new Set([...(filledIn(t, draft, data).labels ?? shownLabels(t.task!)), label])];
+  const labels = [...new Set([...(filledIn(t, draft, data).labels ?? shownLabels(t.task!)), somedayLabel(known)])];
   const labeled = setEdit(draft, t.id, t.suggested ? { labels, day: null } : { labels });
   return accept(t.suggested || !t.dueDay || isRecurring(t) ? labeled : clearDate(labeled, t.id), data, t, monday);
+}
+
+const somedayLabel = (known: string[]) => known.find((l) => sameName(l, "Someday")) ?? "Someday";
+
+/** Move a list of tasks to Someday, changing nothing else about them. */
+export const parkAll = (draft: PlanDraft, tasks: PlanTask[], known: string[]): PlanDraft =>
+  tasks.reduce((d, t) => {
+    const labeled = setEdit(d, t.id, { labels: [...new Set([...shownLabels(t.task!), somedayLabel(known)])] });
+    return markTidied(t.dueDay && !isRecurring(t) ? clearDate(labeled, t.id) : labeled, t.id);
+  }, draft);
+
+/** Out of Someday: the label goes, and so does a Someday section. */
+export function bringBack(draft: PlanDraft, t: PlanTask): PlanDraft {
+  const parked = /^(?:maybe )?someday\b/i;
+  const labels = shownLabels(t.task!).filter((l) => !parked.test(l.trim()));
+  const move = t.projectId && parked.test(t.section?.trim() ?? "") ? { projectId: t.projectId, sectionId: null } : {};
+  return markTidied(setEdit(draft, t.id, { labels, ...move }), t.id);
+}
+
+/** Take only a clearer title or a date from Claude's idea. */
+export function acceptChange(draft: PlanDraft, data: PlanData, t: PlanTask, monday: string): PlanDraft {
+  const { title, when } = filledIn(t, draft, data);
+  let next = title ? setEdit(draft, t.id, { title }) : draft;
+  if (when === "none") next = clearDate(next, t.id);
+  if (when === "any") next = planByFriday(next, t.id, monday);
+  if (when === "next") next = moveToNextWeek(next, t.id, monday);
+  return markTidied(next, t.id);
 }
 
 export const resolve = (draft: PlanDraft, id: string, outcome: Outcome): PlanDraft => ({
@@ -187,11 +243,14 @@ export function places(data: PlanData, withAgent = false): { projectId: string; 
     ]);
 }
 
-/** What Claude needs to file tasks. */
-export function tidyContext(data: PlanData, labels: string[], waiting: PlanTask[]): string[] {
+/** What Claude needs to file tasks, and to judge the ones in `review`. */
+export function tidyContext(data: PlanData, labels: string[], waiting: PlanTask[], review: Set<string> = new Set()): string[] {
   const out = ["\n## Places a task can go", ...places(data).map((p) => `- [${p.sectionId ?? p.projectId}] ${p.name}`)];
   if (labels.length) out.push("\n## Labels", labels.join(", "));
-  if (waiting.length) out.push("\n## To tidy", ...waiting.slice(0, TIDY_BATCH).map((t) => `- [${t.id}] ${t.title}`));
+  const batch = waiting.slice(0, TIDY_BATCH);
+  const list = (title: string, items: PlanTask[]) => items.length && out.push(`\n## ${title}`, ...items.map((t) => `- [${t.id}] ${t.title}`));
+  list("To tidy", batch.filter((t) => !review.has(t.id)));
+  list("To review", batch.filter((t) => review.has(t.id)));
   return out;
 }
 
