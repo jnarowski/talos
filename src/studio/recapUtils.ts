@@ -21,6 +21,17 @@ const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 // --- The quarter ---
 
+/** The Monday of an ISO week: "2026-W41" -> "2026-10-05". */
+export function mondayOfWeek(week: string): string {
+  const [year, n] = week.split("-W").map(Number);
+  // January 4 is always in week 1.
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  return addDaysIso(`${year}-01-04`, (n - 1) * 7 - ((jan4.getUTCDay() + 6) % 7));
+}
+
+/** The month a week's Friday falls in: "Oct". */
+export const monthOf = (monday: string) => new Date(`${addDaysIso(monday, 4)}T12:00`).toLocaleDateString("en-US", { month: "short" });
+
 export const dayOf = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 /** The Mondays of the quarter `monday` is in. A week belongs to the quarter its Friday is in. */

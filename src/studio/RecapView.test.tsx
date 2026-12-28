@@ -150,23 +150,25 @@ describe("protected time", () => {
   it("shows this week's minutes, the change and the note, and the trend when opened", async () => {
     await showWeeks([before, now]);
     for (const part of ["AI in family time", "1 h 15 min", "All week: 40 prompts"]) expect(row()!.textContent).toContain(part);
-    expect(change()).toBe("8 h 30 min less than last week");
+    expect(change()).toBe("8 h 30 min less than the week before");
     await act(async () => row()!.querySelector("button")!.click());
-    expect(row()!.textContent).toContain("Mornings 15 min · Evenings 0 min · Sunday 1 h");
+    expect(row()!.textContent).toContain("Week of Feb 15: mornings 15 min · evenings 0 min · Sunday 1 h");
     expect(host.querySelectorAll(".recap-protected-bar")).toHaveLength(2);
     await showWeeks([now, before]);
-    expect(change()).toBe("8 h 30 min more than last week");
+    expect(change()).toBe("8 h 30 min more than the week before");
     await showWeeks([now, { ...now, week: "2027-W08" }]);
-    expect(change()).toBe("Same as last week");
+    expect(change()).toBe("Same as the week before");
     await showWeeks([now]);
     expect(change()).toBeUndefined();
   });
-  it("keeps the trend to 12 weeks", async () => {
-    await showWeeks(Array.from({ length: 14 }, (_, i) => ({ ...now, week: `2027-W${String(i + 1).padStart(2, "0")}` })));
+  it("shows up to a year of weeks, with the months under them", async () => {
+    await showWeeks(Array.from({ length: 60 }, (_, i) => ({ ...now, week: i < 53 ? `2026-W${String(i + 1).padStart(2, "0")}` : `2027-W0${i - 52}` })));
     await act(async () => row()!.querySelector("button")!.click());
     const bars = host.querySelectorAll(".recap-protected-bar");
-    expect(bars).toHaveLength(12);
-    expect(bars[11].getAttribute("aria-label")).toBe("2027-W14: 1 h 15 min");
+    expect(bars).toHaveLength(52);
+    expect(bars[0].getAttribute("aria-label")).toBe("Week of Feb 23: 1 h 15 min");
+    expect(bars[51].getAttribute("aria-label")).toBe("Week of Feb 15: 1 h 15 min");
+    expect(row()!.textContent).toContain("MarAprMayJunJulAugSepOctNovDecJanFeb");
   });
   it("is left out when the week has none", async () => {
     await show(week((x) => delete x.protectedTime));

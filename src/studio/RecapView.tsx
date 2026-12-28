@@ -4,7 +4,7 @@ import type { WeekData } from "../widgets/week";
 import { plainButton } from "./planUi";
 import RecapCoaches from "./RecapCoaches";
 import { RecapDone } from "./RecapTasks";
-import { type GoalRow, addDaysIso, dayOf, goalRows, goalsHeadline, journalNotes, quarterWeeks } from "./recapUtils";
+import { type GoalRow, dayOf, goalRows, goalsHeadline, journalNotes, monthOf, quarterWeeks } from "./recapUtils";
 
 export const textLink = cn(
   plainButton,
@@ -15,8 +15,6 @@ export const heading = "m-0 font-serif text-[23px] leading-[1.25] font-normal tr
 export const ruled = "border-0 border-t border-solid border-white/[0.09]";
 const muted = "text-[#aca69c]";
 export const faint = "text-[13px] text-[#8f897f]";
-
-const monthOf = (monday: string) => new Date(`${addDaysIso(monday, 4)}T12:00`).toLocaleDateString("en-US", { month: "short" });
 
 type Props = {
   week: WeekData;

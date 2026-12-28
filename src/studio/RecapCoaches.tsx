@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { WeekCoach, WeekCoachWeek, WeekProtectedTime } from "../widgets/week";
 import { plainButton } from "./planUi";
 import { faint, heading, textLink } from "./RecapView";
-import { dayOf, formatMinutes, formatPercent, measureStats, protectedMinutes, type MeasureStats } from "./recapUtils";
+import { dayOf, formatMinutes, formatPercent, measureStats, mondayOfWeek, monthOf, protectedMinutes, type MeasureStats } from "./recapUtils";
 
 const eyebrow = "text-[10.5px] tracking-wider uppercase";
 
@@ -24,7 +24,7 @@ function CoachTrendIndicator({ trend }: { trend: WeekCoach["trend"] }) {
 }
 
 function protectedStats(data: WeekProtectedTime) {
-  const weeks = data.weeks.slice(-12);
+  const weeks = data.weeks.slice(-52);
   const current = weeks[weeks.length - 1];
   const total = protectedMinutes(current);
   const change = weeks.length > 1 ? total - protectedMinutes(weeks[weeks.length - 2]) : null;
@@ -81,7 +81,7 @@ function Row({ id, title, score, facts, note, children }: RowProps) {
 }
 
 /** "2026-W52" reads as "week 52". */
-const weekText = (week: string) => `week ${Number(week.slice(-2))}`;
+const weekText = (week: string) => `week of ${dayOf(mondayOfWeek(week))}`;
 
 const outOf = "text-[16px] text-[#eeece6]/45";
 
@@ -323,7 +323,7 @@ function ProtectedTimeRow({ data }: { data: WeekProtectedTime }) {
       facts={
         change !== null && (
           <span className={cn("recap-protected-change", change < 0 && "text-[#c9a45c]")}>
-            {change === 0 ? "Same as last week" : `${formatMinutes(Math.abs(change))} ${change < 0 ? "less" : "more"} than last week`}
+            {change === 0 ? "Same as the week before" : `${formatMinutes(Math.abs(change))} ${change < 0 ? "less" : "more"} than the week before`}
           </span>
         )
       }
@@ -337,12 +337,13 @@ function ProtectedTimeRow({ data }: { data: WeekProtectedTime }) {
 function ProtectedTimeDetail({ data }: { data: WeekProtectedTime }) {
   const { weeks, current } = protectedStats(data);
   const max = Math.max(1, ...weeks.map(protectedMinutes));
+  const months = weeks.map((w) => monthOf(mondayOfWeek(w.week)));
   return (
     <>
-      <div className="flex h-20 items-end gap-1.5">
+      <div className="flex h-20 items-end gap-[3px]">
         {weeks.map((w) => {
           const minutes = protectedMinutes(w);
-          const label = `${w.week}: ${formatMinutes(minutes)}`;
+          const label = `Week of ${dayOf(mondayOfWeek(w.week))}: ${formatMinutes(minutes)}`;
           return (
             <div
               key={w.week}
@@ -355,12 +356,15 @@ function ProtectedTimeDetail({ data }: { data: WeekProtectedTime }) {
           );
         })}
       </div>
-      <div className="mt-1.5 flex justify-between text-[11px] text-[#eeece6]/48 tabular-nums">
-        {weeks.length > 1 && <span>Week {Number(weeks[0].week.slice(-2))}</span>}
-        <span>Week {Number(current.week.slice(-2))}</span>
+      <div className="mt-1.5 flex gap-[3px] text-[11px] text-[#eeece6]/48" aria-hidden="true">
+        {weeks.map((w, i) => (
+          <span key={w.week} className="min-w-0 flex-1 overflow-visible whitespace-nowrap">
+            {months[i] !== months[i - 1] && months[i]}
+          </span>
+        ))}
       </div>
       <div className="mt-4 border-0 border-t border-solid border-white/[0.065] pt-3 text-[12.5px] text-[#eeece6]/65 tabular-nums">
-        Mornings {formatMinutes(current.morning)} · Evenings {formatMinutes(current.evening)} · Sunday {formatMinutes(current.sunday)}
+        {`W${weekText(current.week).slice(1)}`}: mornings {formatMinutes(current.morning)} · evenings {formatMinutes(current.evening)} · Sunday {formatMinutes(current.sunday)}
       </div>
     </>
   );
