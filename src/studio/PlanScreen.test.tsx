@@ -172,10 +172,13 @@ describe("PlanScreen", () => {
     await wait(150);
     for (const place of [row("a"), '[data-card="a"]']) {
       const text = $(place).textContent;
-      for (const part of ["Dec 22", "⚑ Thu, Dec 31", "# Work", "quick", "Sam is waiting"]) expect(text).toContain(part);
+      for (const part of ["⚑ Thu, Dec 31", "# Work", "quick", "Sam is waiting"]) expect(text).toContain(part);
       expect($(`${place} .todoist-tag`).style.color).not.toBe("");
       expect($(`${place} .todoist-meta`).textContent).not.toContain("Sam is waiting");
     }
+    // Its new day takes the place of the old date.
+    expect(where("a")).toContain("Mon");
+    expect($(`${row("a")} .plan-where`).title).toBe("Planned. It was due Tue, Dec 22.");
   });
 
   it("shows a missed day as late, ready to be planned again", async () => {
@@ -544,7 +547,7 @@ describe("PlanScreen", () => {
       tasks.push(task("twin", "Review the brief!", { description: "Page 3 first", priority: 3 }));
       await render();
       const side = (which: string) => $(`${row("twin")} [data-merge=${which}]`).textContent;
-      expect(side("keep")).toContain("Review the briefdue Tue, Dec 22 # Work");
+      expect(side("keep")).toContain("Review the brief# Work");
       expect(side("drop")).toContain("Review the brief!# WorkP2");
       expect($(`${row("twin")} .tidy-merge`).textContent).toContain("Carried over: description, priority P2.");
       await act(async () => [...$(row("twin")).querySelectorAll("button")].find((b) => b.textContent === "Merge")!.click());

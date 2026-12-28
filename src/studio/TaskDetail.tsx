@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { inlineMarkdown } from "../widgets/inlineMarkdown";
-import { Labels } from "../widgets/TaskList";
+import { Labels } from "../widgets/TaskLine";
 import { taskUrl, taskWebUrl } from "../widgets/todoist";
 import type { View } from "./DayView";
 import { shownLabels } from "./TaskItem";

@@ -10,6 +10,7 @@ import { useAssistantThreads } from "../ai/useAssistantThreads";
 import { subscribe } from "../sdk/events";
 import { usePopover } from "../sdk/popover";
 import { inlineMarkdown } from "./inlineMarkdown";
+import { Labels, TaskLine } from "./TaskLine";
 import { type PendingTask, SUGGESTED, approvePending, dismissPending, donePending } from "./pendingTasks";
 import {
   type Due,
@@ -392,44 +393,27 @@ export function TaskRow({ task: t, actions, colors, now }: { task: Task; actions
       onPointerDown={(e) => pressTask(e, t)}
       onClick={(e) => !(e.target as HTMLElement).closest("input, a") && toggleTask(t, e.currentTarget, colors)}
     >
-      <span className="todoist-check">
-        <input type="checkbox" onChange={() => complete(t.id)} title="Complete" />
-      </span>
-      <div className="todoist-body">
-        <span className="todoist-content">{inlineMarkdown(t.content, openLink)}</span>
-        <TaskMeta task={t} colors={colors} now={now} />
-      </div>
-      <AssistantStatus status={chatStatus(t.id)} />
-      {t.due?.is_recurring && <span className="todoist-time todoist-repeat">↻</span>}
-      {dueTime(t) && <span className="todoist-time">{dueTime(t)}</span>}
+      <TaskLine
+        title={inlineMarkdown(t.content, openLink)}
+        deadline={t.deadline}
+        labels={t.labels}
+        colors={colors}
+        now={now}
+        check={
+          <span className="todoist-check">
+            <input type="checkbox" onChange={() => complete(t.id)} title="Complete" />
+          </span>
+        }
+        end={
+          <>
+            <AssistantStatus status={chatStatus(t.id)} />
+            {t.due?.is_recurring && <span className="todoist-time todoist-repeat">↻</span>}
+            {dueTime(t) && <span className="todoist-time">{dueTime(t)}</span>}
+          </>
+        }
+      />
     </div>
   );
-}
-
-/** Deadline and labels under a task's title; nothing when it has neither. */
-function TaskMeta({ task: t, colors, now }: { task: Task; colors: Record<string, string>; now: Date }) {
-  const deadline = deadlineInfo(t, now);
-  const labels = t.labels ?? [];
-  if (!deadline && !labels.length) return null;
-  return (
-    <div className="todoist-meta">
-      {deadline && <span className={`todoist-deadline ${deadline.state}`}>⚑ {deadline.label}</span>}
-      <Labels labels={labels} colors={colors} />
-    </div>
-  );
-}
-
-/** Each label's name after a tag icon, both in its Todoist color, as in Todoist. */
-export function Labels({ labels, colors }: { labels: string[]; colors: Record<string, string> }) {
-  return labels.map((l) => (
-    <span key={l} className="todoist-tag" style={colors[l] ? { color: colors[l] } : undefined}>
-      <svg className="todoist-tag-icon" viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M8.6 2.5H13a.5.5 0 0 1 .5.5v4.4a1 1 0 0 1-.3.7l-5.6 5.6a1 1 0 0 1-1.4 0L2.3 9.8a1 1 0 0 1 0-1.4l5.6-5.6a1 1 0 0 1 .7-.3Z" />
-        <circle cx="10.75" cy="5.25" r="1" />
-      </svg>
-      {l}
-    </span>
-  ));
 }
 
 /** `pending` when the task is a suggestion that hasn't been decided on. */

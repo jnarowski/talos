@@ -1,7 +1,7 @@
 import { Plus, X } from "lucide-react";
 import { type DragEvent, type ReactNode, useState } from "react";
 import { cn } from "@/lib/utils";
-import { TaskBody, TaskCheck, type TaskLook } from "./TaskItem";
+import { PlanTaskLine, TaskCheck, type TaskLook, TaskWhen, TaskWhy, TitleButton } from "./TaskItem";
 import type { TaskActions } from "./TaskList";
 import { dragTask, dragged } from "./dragTask";
 import { Estimate } from "./Estimate";
@@ -87,16 +87,25 @@ function Card({ task: t, selected, look, actions, hideDue, clash, onDropHere }: 
       {...dragTask(t, actions)}
       {...drop.props}
       className={cn(
-        "group/card my-1 flex cursor-grab items-start gap-2.5 rounded-lg bg-[#3a3020] px-3 py-2 text-[#f8edd6]",
+        "group/card my-1 flex cursor-grab items-start gap-2.5 rounded-lg bg-[#3a3020] px-3 py-2 leading-[1.35] text-[#f8edd6]",
         dragged,
         selected === t.id && "outline-1 outline-solid outline-[#c9a45c]",
         drop.over && "shadow-[0_-2px_0_#c9a45c]",
       )}
     >
-      <TaskCheck task={t} onComplete={actions.complete} />
-      <TaskBody task={t} planned hideDue={hideDue} onOpen={() => actions.open(t.id)} {...look}>
+      <PlanTaskLine
+        task={t}
+        title={<TitleButton>{t.title}</TitleButton>}
+        today={look.today}
+        colors={look.colors}
+        check={<TaskCheck task={t} onComplete={actions.complete} />}
+        // Planned, so its old date isn't late anymore.
+        end={!hideDue && t.dueDay && t.dueDay >= look.today && <TaskWhen task={t} today={look.today} />}
+        onOpen={() => actions.open(t.id)}
+      >
+        <TaskWhy task={t} goalTitle={look.goalTitle} />
         {clash && <span className="mt-0.5 block text-[12px] text-[#e5674e]">Overlaps {clash}</span>}
-      </TaskBody>
+      </PlanTaskLine>
       <Estimate title={t.title} minutes={t.minutes} guessed={t.guessed} className="text-[#d3bf94]" onChange={(m) => actions.setMinutes(t.id, m)} />
       <IconButton
         label={`Remove ${t.title} from the plan`}

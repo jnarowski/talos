@@ -1,6 +1,6 @@
 import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { TaskBody, TaskCheck, type TaskLook, placeLabel } from "./TaskItem";
+import { PlanTaskLine, TaskCheck, type TaskLook, TaskWhen, TaskWhy, TitleButton, placeLabel } from "./TaskItem";
 import { dragTask, dragged } from "./dragTask";
 import { Estimate } from "./Estimate";
 import { IconButton } from "./planUi";
@@ -55,10 +55,20 @@ function Row({ task: t, heading, selected, isPlanned, addTo, actions, ...look }:
       data-planned={planned}
       data-selected={selected === t.id}
       {...dragTask(t, actions)}
-      className={cn("group/row -mx-2 flex cursor-grab items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-white/[0.04]", dragged, selected === t.id && "bg-white/[0.06]!")}
+      className={cn("group/row -mx-2 flex cursor-grab items-start gap-2.5 rounded-lg px-2 py-1.5 leading-[1.35] hover:bg-white/[0.04]", dragged, selected === t.id && "bg-white/[0.06]!")}
     >
-      <TaskCheck task={t} onComplete={actions.complete} />
-      <TaskBody task={t} heading={heading} planned={here} place={here ? placeLabel(t, planned) : null} onOpen={() => actions.open(t.id)} {...look} />
+      <PlanTaskLine
+        task={t}
+        title={<TitleButton>{t.title}</TitleButton>}
+        heading={heading}
+        today={look.today}
+        colors={look.colors}
+        check={<TaskCheck task={t} onComplete={actions.complete} />}
+        end={<TaskWhen task={t} place={here ? placeLabel(t, planned) : null} today={look.today} />}
+        onOpen={() => actions.open(t.id)}
+      >
+        <TaskWhy task={t} goalTitle={look.goalTitle} />
+      </PlanTaskLine>
       <Estimate title={t.title} minutes={t.minutes} guessed={t.guessed} className="text-[#c9c6be]" onChange={(m) => actions.setMinutes(t.id, m)} />
       {here ? (
         <IconButton

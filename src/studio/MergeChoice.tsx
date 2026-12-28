@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import { type Pair, mergeBlock, mergeGains } from "./merge";
-import { TaskMeta } from "./TaskItem";
+import { PlanTaskLine, TaskWhen } from "./TaskItem";
 import { plainButton } from "./planUi";
 import { type PlanData, type PlanDraft, type PlanTask, plainTitle } from "./weekPlan";
 
@@ -29,13 +29,22 @@ export function MergeChoice({ task, pair, data, draft, today, colors, onKeep, op
               onClick={() => !kept && onKeep(t.id)}
             >
               <span className={cn("font-semibold", kept ? "text-[#c9a45c]" : "text-[#ec8678]")}>{kept ? "Keep" : t.suggested ? "Dismiss" : "Delete"}</span>
-              <span className="w-full min-w-0">
-                <span className={cn("block text-[13px] wrap-anywhere", kept ? "text-[#f4f2ec]" : "text-[#a09e97]")}>{t.title}</span>
-                <TaskMeta task={t} today={today} colors={colors}>
-                  {(t.task?.priority ?? 1) > 1 && <span>P{5 - t.task!.priority}</span>}
-                  {open && <span>{t.id === task.id ? "This task" : "The other one"}</span>}
-                </TaskMeta>
-                {!t.suggested && t.task?.description && <span className="line-clamp-2 wrap-anywhere text-[#807e77]">{plainTitle(t.task.description)}</span>}
+              <span className="flex w-full items-start gap-2.5 text-[13px] leading-[1.35]">
+                <PlanTaskLine
+                  task={t}
+                  title={<span className={cn("wrap-anywhere", kept ? "text-[#f4f2ec]" : "text-[#a09e97]")}>{t.title}</span>}
+                  today={today}
+                  colors={colors}
+                  facts={
+                    <>
+                      {(t.task?.priority ?? 1) > 1 && <span>P{5 - t.task!.priority}</span>}
+                      {open && <span>{t.id === task.id ? "This task" : "The other one"}</span>}
+                    </>
+                  }
+                  end={<TaskWhen task={t} today={today} />}
+                >
+                  {!t.suggested && t.task?.description && <span className="line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(t.task.description)}</span>}
+                </PlanTaskLine>
               </span>
             </button>
           );

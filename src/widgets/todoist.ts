@@ -361,7 +361,7 @@ export function dayLabel(day: string, now: Date): string {
 }
 
 /** Deadline display: label plus whether it's passed ("late") or is today ("soon"). */
-export function deadlineInfo(t: Task, now: Date): { label: string; state: "late" | "soon" | "" } | null {
+export function deadlineInfo(t: Pick<Task, "deadline">, now: Date): { label: string; state: "late" | "soon" | "" } | null {
   const day = t.deadline?.date.slice(0, 10);
   if (!day) return null;
   const today = isoDay(now);

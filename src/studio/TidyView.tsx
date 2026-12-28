@@ -4,12 +4,12 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fromTask } from "../widgets/pendingTasks";
 import { type Task, taskUrl } from "../widgets/todoist";
-import { Labels } from "../widgets/TaskList";
+import { Labels } from "../widgets/TaskLine";
 import { type Cleanup, CleanupActions, CleanupBar, IgnoredLists, suggestsLettingGo } from "./CleanupBar";
 import { Estimate } from "./Estimate";
 import { Menu, type Option } from "./Menu";
 import { Field, NotesField, TodoistButtons, choice, openLink, timeLabel } from "./TaskDetail";
-import { TaskCheck, TaskMeta, shownLabels } from "./TaskItem";
+import { PlanTaskLine, TaskCheck, TaskWhen, TitleButton, shownLabels } from "./TaskItem";
 import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { MergeChoice } from "./MergeChoice";
 import { type Pair, type Twin, mergeAll, mergeBlock, mergePair, mergeTasks } from "./merge";
@@ -607,14 +607,17 @@ function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, tod
       <Ellipsis />
     </Menu>
   );
-  const facts = (
+  const line = {
+    task: t,
+    unfiled: !bare,
+    today,
+    colors,
+    facts: more.map((m, i) => (
+      <span key={i} className="wrap-anywhere">{m}</span>
+    )),
     // The date is below, unless it changed or is late.
-    <TaskMeta task={t} unfiled={!bare} hideDue={!moved && !late} today={today} colors={colors}>
-      {more.map((m, i) => (
-        <span key={i} className="wrap-anywhere">{m}</span>
-      ))}
-    </TaskMeta>
-  );
+    end: (moved || late > 0) && <TaskWhen task={t} today={today} />,
+  };
   const merge = (open: boolean) => pair && <MergeChoice task={t} pair={pair} data={data} draft={draft} today={today} colors={colors} open={open} onKeep={(id) => act.keepOf(t, id)} />;
   const why = notes && (
     <p className="tidy-why m-0 mt-2 flex items-start gap-1.5 text-[12px] text-[#a09e97] italic">
@@ -632,7 +635,7 @@ function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, tod
       {slotMenu ?? (group !== "someday" && group !== "duplicate" && dateMenu)}
     </>
   );
-  return { merge, bare, chips, slotMenu, reason, enter, fill, from, priority, setPriority, mine, toggleLabel, minutes, projectMenu, priorityMenu, estimate, labelMenu, dateMenu, buttons, moreMenu, facts, why };
+  return { merge, bare, chips, slotMenu, reason, enter, fill, from, priority, setPriority, mine, toggleLabel, minutes, projectMenu, priorityMenu, estimate, labelMenu, dateMenu, buttons, moreMenu, line, why };
 }
 
 function Row({ selected, onSelect, check, ...props }: TaskProps & { selected: boolean; onSelect: () => void; check?: { on: boolean; set: (on: boolean) => void } }) {
@@ -640,43 +643,53 @@ function Row({ selected, onSelect, check, ...props }: TaskProps & { selected: bo
   const p = taskParts(props);
   const merge = p.merge(false);
   const description = p.from ? p.from.context : t.task!.description;
+  const below = (
+    <>
+      {p.reason}
+      {!p.bare && (
+        <div data-controls className="mt-2 flex cursor-default flex-wrap items-center gap-1.5">
+          {p.chips}
+        </div>
+      )}
+      {p.why}
+      <div data-controls className="mt-2 flex cursor-default flex-wrap items-center justify-end gap-1">
+        {/* Few enough to share a line. */}
+        {p.bare && <div className="mr-auto flex items-center gap-1.5">{p.chips}</div>}
+        <div className="ml-auto flex items-center gap-1">
+          {p.buttons}
+          {!merge && p.moreMenu}
+        </div>
+      </div>
+    </>
+  );
   return (
     <div
       data-task={t.id}
       data-selected={selected}
       onClick={(e) => !(e.target as HTMLElement).closest("input, [data-controls]") && onSelect()}
-      className={cn("tidy-row -mx-3 flex cursor-pointer items-start gap-3 rounded-lg px-3 py-3 hover:bg-white/[0.03]", selected && "bg-white/[0.06]!")}
+      className={cn("tidy-row -mx-3 flex cursor-pointer items-start gap-2.5 rounded-lg px-3 py-3 leading-[1.35] hover:bg-white/[0.03]", selected && "bg-white/[0.06]!")}
     >
-      {merge ? null : check ? (
-        <input type="checkbox" aria-label={`Let go of ${t.title}`} className="mt-[3px] size-3.5 shrink-0 cursor-pointer accent-[#c9a45c] [color-scheme:dark]" checked={check.on} onChange={(e) => check.set(e.target.checked)} />
-      ) : (
-        <TaskCheck task={t} waits onComplete={() => act.done(t)} />
-      )}
-      <div className="min-w-0 flex-1">
-        {/* The merge box shows both tasks. */}
-        {merge || (
-          <button type="button" aria-pressed={selected} className={cn(plainButton, "tidy-title block w-full wrap-anywhere", p.fill.title && "text-[#e8d3a4]")}>
-            {p.fill.title ?? t.title}
-          </button>
-        )}
-        {!merge && p.facts}
-        {!merge && description && <p className="m-0 mt-0.5 line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(description)}</p>}
-        {p.reason}
-        {!p.bare && (
-          <div data-controls className="mt-2 flex cursor-default flex-wrap items-center gap-1.5">
-            {p.chips}
-          </div>
-        )}
-        {p.why}
-        <div data-controls className="mt-2 flex cursor-default flex-wrap items-center justify-end gap-1">
-          {/* Few enough to share a line. */}
-          {p.bare && <div className="mr-auto flex items-center gap-1.5">{p.chips}</div>}
-          <div className="ml-auto flex items-center gap-1">
-            {p.buttons}
-            {!merge && p.moreMenu}
-          </div>
+      {merge ? (
+        <div className="min-w-0 flex-1">
+          {merge}
+          {below}
         </div>
-      </div>
+      ) : (
+        <PlanTaskLine
+          {...p.line}
+          title={<TitleButton aria-pressed={selected} className={cn("tidy-title", p.fill.title && "text-[#e8d3a4]")}>{p.fill.title ?? t.title}</TitleButton>}
+          check={
+            check ? (
+              <input type="checkbox" aria-label={`Let go of ${t.title}`} className="mt-[2px] size-3.5 shrink-0 cursor-pointer accent-[#c9a45c] [color-scheme:dark]" checked={check.on} onChange={(e) => check.set(e.target.checked)} />
+            ) : (
+              <TaskCheck task={t} waits onComplete={() => act.done(t)} />
+            )
+          }
+        >
+          {description && <p className="m-0 mt-0.5 line-clamp-2 text-[12px] wrap-anywhere text-[#807e77]">{plainTitle(description)}</p>}
+          {below}
+        </PlanTaskLine>
+      )}
     </div>
   );
 }
@@ -696,14 +709,20 @@ function TidyDetail({ subtasks, editing, onCancel, onTitle, onNote, ...props }: 
         </div>
       </div>
       <div className="mb-6">
-        {editing ? (
-          <TitleField title={p.fill.title ?? t.task!.content} onSave={onTitle} onCancel={onCancel} />
-        ) : (
-          <button type="button" title="Edit title" className={cn(plainButton, "block w-full text-[17px] leading-snug font-semibold wrap-anywhere text-[#f4f2ec]", p.fill.title && "text-[#e8d3a4]")} onClick={onEdit}>
-            {p.fill.title ?? t.title}
-          </button>
-        )}
-        {p.facts}
+        <div className="flex items-start gap-2.5">
+          <PlanTaskLine
+            {...p.line}
+            title={
+              editing ? (
+                <TitleField title={p.fill.title ?? t.task!.content} onSave={onTitle} onCancel={onCancel} />
+              ) : (
+                <TitleButton title="Edit title" className={cn("text-[17px] leading-snug font-semibold text-[#f4f2ec]", p.fill.title && "text-[#e8d3a4]")} onClick={onEdit}>
+                  {p.fill.title ?? t.title}
+                </TitleButton>
+              )
+            }
+          />
+        </div>
         {p.reason}
         {p.why}
         {p.merge(true) && <div className="mt-3">{p.merge(true)}</div>}
