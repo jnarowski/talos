@@ -51,8 +51,8 @@ paraphrase anything from it.
 - Reply with only one fenced ```talos-plan-patch``` block holding JSON:
   {\"proposals\": [{\"id\": \"exact task id\", \"place\": \"id from Places a task can go\", \"priority\": 1 to 4, \"minutes\": 30, \
 \"labels\": [\"existing label\"], \"title\": \"clearer title\", \"day\": \"YYYY-MM-DD\" or null, \"remove\": \"done\" or \"someday\" or \"delete\", \
-\"duplicateOf\": \"task id\", \"why\": \"one short sentence\"}]}
-- Only id is required. Leave out whatever should stay as it is. Use only ids, places and labels from <context>. \
+\"duplicateOf\": \"task id\", \"why\": \"one short sentence\"}], \"ideas\": []}
+- For a proposal only id is required. Leave out whatever should stay as it is. Use only ids, places and labels from <context>. \
 1 is the most urgent priority. A day of null takes the date off.
 - Give one entry for every task in the Propose lists, and none for other tasks.
   - suggestions: work the user took on in a meeting or message. Give place, priority and minutes, and a day when it \
@@ -65,6 +65,10 @@ your advice. Give title when you can name a real next step, also next to remove,
 task doesn't say what it means, leave title out and say so in why.
   - this week: choose which ones to do and give each a day with open time for it, on or before its deadline. Give \
 minutes when it has no estimate. For one that isn't worth doing this week, or is on the right day, give only its id.
+- ideas: only when <context> has \"Suggest new tasks\". Each is a new task that moves one of the user's goals and that \
+no open task covers: {\"goal\": \"goal id\", \"title\", \"place\", \"priority\", \"minutes\", \"labels\", \"day\", \"why\"}. Give goal, title, \
+minutes and why. Give a day only when it belongs this week and there's open time. Leave place out to file it under the \
+goal. why says what in <context> shows it's missing. Don't invent facts, people or commitments. No ideas is a good answer.
 - Use duplicateOf when a task clearly repeats another open one, wherever that one is.
 - Give title only when the current one is unclear and you know what it means.
 - why says what the screen doesn't already show: why now, why that day, or what makes it safe to drop. At most \

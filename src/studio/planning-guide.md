@@ -24,6 +24,12 @@ Edit this file to change what Claude proposes on the Plan screen. The installed 
 - At most three demanding tasks a day.
 - Something worth doing this week that can wait for a quiet moment goes on Friday.
 
+## New tasks for my goals
+- Look for what I may not be thinking about: a success line nothing open moves, a decision or a person that holds work up, a risk nobody is on, or something to prepare for a date that's coming.
+- Skip what an open task covers already, also in other words. A good idea I didn't have beats an obvious one.
+- Make it something I can finish in one session.
+- None is fine. Don't fill the list.
+
 ## Tidying up
 - File a task where similar ones already are. If two places fit, pick the more specific one.
 - Most tasks are P4. P1 is for something that hurts if it slips this week, and P2 for work that moves a goal.

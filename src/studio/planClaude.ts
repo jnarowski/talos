@@ -2,7 +2,8 @@ import type { QuarterlyFocus } from "../widgets/quarterlyFocus";
 import { dayLabel, isoDay } from "../widgets/todoist";
 import type { WeekData } from "../widgets/week";
 import guide from "./planning-guide.md?raw";
-import type { Proposal, Targets } from "./queue";
+import { sameTitle } from "./merge";
+import type { Idea, Proposal, Targets } from "./queue";
 import { addDaysIso } from "./recapUtils";
 import { isReviewNote } from "./review";
 import type { Place } from "./saveCard";
@@ -69,6 +70,9 @@ export type ContextOptions = {
   focus: QuarterlyFocus | null;
   /** What you turned down this week. */
   rejected: string[];
+  /** Whether to ask for new tasks too, and the ones it had before that you decided on. */
+  wantsIdeas: boolean;
+  pastIdeas: string[];
   calendarError: string | null;
 };
 
@@ -113,6 +117,11 @@ export function planContext(ctx: PlanContext, tasks: PlanTask[], week: WeekData 
   list("Propose: lingering", asked(o.targets.linger));
   list("Propose: this week, the most important first", asked(o.targets.week));
   list("Other open tasks", tasks.filter((t) => !o.asked.has(t.id) && !t.suggested && !t.agent && !isParked(t)));
+  if (o.wantsIdeas) {
+    out.push("\n## Suggest new tasks", `Up to ${MAX_IDEAS}, for the goals above.`);
+    list("Put aside or with agents, so already known", tasks.filter((t) => t.agent || (isParked(t) && !t.suggested)));
+    if (o.pastIdeas.length) out.push("\n## Ideas the user has decided on, so don't suggest them again", ...o.pastIdeas.map((i) => `- ${i}`));
+  }
   if (o.rejected.length) out.push("\n## Turned down this week, so don't propose it again", ...o.rejected.map((r) => `- ${r}`));
   return out.join("\n");
 }
@@ -120,44 +129,78 @@ export function planContext(ctx: PlanContext, tasks: PlanTask[], week: WeekData 
 const FENCE = /```talos-plan-patch\s*\n([\s\S]*?)```/;
 
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+/** The most new tasks to suggest in a week. */
+const MAX_IDEAS = 3;
 const REMOVALS = ["done", "someday", "delete"] as const;
 
-/** Read Claude's proposals. Whatever isn't valid is left out. Null when the answer can't be read at all. */
-export function readProposals(reply: string, ctx: PlanContext, tasks: PlanTask[], monday: string, labels: string[]): Record<string, Proposal> | null {
-  let items: unknown;
+export type Answer = { proposals: Record<string, Proposal>; ideas: Idea[] };
+
+/** Read Claude's answer. Whatever isn't valid is left out. Null when it can't be read at all. */
+export function readAnswer(reply: string, ctx: PlanContext, tasks: PlanTask[], monday: string, labels: string[], pastIdeas: string[]): Answer | null {
+  let answer: { proposals?: unknown; ideas?: unknown };
   try {
-    items = JSON.parse(FENCE.exec(reply)?.[1] ?? "").proposals;
+    answer = JSON.parse(FENCE.exec(reply)?.[1] ?? "");
   } catch {
     return null;
   }
+  const items = answer?.proposals;
   if (!Array.isArray(items)) return null;
   const today = isoDay(ctx.now);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const all = places(ctx.data);
   const isDay = (v: unknown): v is string =>
     typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= today && v < addDaysIso(monday, 14) && !openDay(v, ctx.data.events, ctx.hours, ctx.now).closed;
-  const out: Record<string, Proposal> = {};
-  for (const item of items as Record<string, unknown>[]) {
-    const t = byId.get(String(item?.id));
-    if (!t || t.agent) continue;
+  const clean = <T extends object>(v: T) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as T;
+  /** What a proposal and an idea both have. */
+  const details = (item: Record<string, unknown>) => {
     const place = all.find((p) => p.id === item.place);
     const [priority, minutes] = [Number(item.priority), Number(item.minutes)];
     const wanted = Array.isArray(item.labels) ? (item.labels as unknown[]).filter((l) => typeof l === "string") : [];
     const known = labels.filter((l) => wanted.some((w) => sameName(w, l)));
-    const twin = byId.get(String(item.duplicateOf));
-    const proposal: Proposal = {
+    return {
       place: place && { projectId: place.projectId, sectionId: place.sectionId },
       priority: [1, 2, 3, 4].includes(priority) ? 5 - priority : undefined,
       minutes: minutes >= 5 && minutes <= 480 ? Math.round(minutes) : undefined,
       labels: known.length ? known : undefined,
+      why: text(item.why),
+    };
+  };
+
+  const proposals: Record<string, Proposal> = {};
+  for (const item of items as Record<string, unknown>[]) {
+    const t = byId.get(String(item?.id));
+    if (!t || t.agent) continue;
+    const twin = byId.get(String(item.duplicateOf));
+    proposals[t.id] = clean<Proposal>({
+      ...details(item),
       // Claude reads titles without their links, so a rewrite would lose them.
       title: /\]\(/.test(t.task.content) ? undefined : text(item.title),
       day: item.day === null ? null : isDay(item.day) ? item.day : undefined,
       remove: REMOVALS.find((r) => r === item.remove),
       duplicateOf: twin && twin !== t ? twin.id : undefined,
-      why: text(item.why),
-    };
-    out[t.id] = Object.fromEntries(Object.entries(proposal).filter(([, v]) => v !== undefined));
+    });
   }
-  return out;
+
+  const taken = [...tasks.map((t) => t.title), ...pastIdeas];
+  const ideas: Idea[] = [];
+  for (const item of (Array.isArray(answer.ideas) ? answer.ideas : []) as Record<string, unknown>[]) {
+    const goal = ctx.data.goals.find((g) => g.id === item?.goal);
+    const title = text(item?.title);
+    // "* text" is a note in Todoist.
+    if (!goal || !title || title.startsWith("*") || taken.some((x) => sameTitle(x, title)) || ideas.length === MAX_IDEAS) continue;
+    taken.push(title);
+    const found = details(item);
+    const own = ctx.data.sections.find((s) => sameName(s.name, goal.title));
+    ideas.push(
+      clean<Idea>({
+        ...found,
+        id: `idea-${crypto.randomUUID()}`,
+        goalId: goal.id,
+        title,
+        place: found.place ?? (own && { projectId: own.project_id, sectionId: own.id }),
+        day: isDay(item.day) ? item.day : undefined,
+      }),
+    );
+  }
+  return { proposals, ideas };
 }

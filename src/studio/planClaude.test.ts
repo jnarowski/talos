@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import weekFixture from "../widgets/fixtures/week.json";
 import type { QuarterlyFocus } from "../widgets/quarterlyFocus";
 import type { WeekData } from "../widgets/week";
-import { type ContextOptions, planContext, readProposals, withSuccess } from "./planClaude";
+import { type ContextOptions, planContext, readAnswer, withSuccess } from "./planClaude";
 import { type Selection, findTargets } from "./queue";
 import { reviewNote } from "./review";
 import { MON, OLD, TUE, WED, context, event, minutes, task } from "./testing";
@@ -25,8 +25,9 @@ const ctx = context(
 );
 const tasks = planTasks(ctx.data);
 
-describe("readProposals", () => {
-  const read = (proposals: unknown) => readProposals(`\`\`\`talos-plan-patch\n${JSON.stringify({ proposals })}\n\`\`\``, ctx, tasks, MON, LABELS);
+describe("readAnswer", () => {
+  const answer = (value: unknown, past: string[] = []) => readAnswer(`\`\`\`talos-plan-patch\n${JSON.stringify(value)}\n\`\`\``, ctx, tasks, MON, LABELS, past);
+  const read = (proposals: unknown) => answer({ proposals })?.proposals ?? null;
   it("turns ids into places and P1 into Todoist's 4", () => {
     expect(read([{ id: "in", place: "admin", priority: 1, minutes: 45, labels: ["Quick"], title: "Tell it", day: MON, why: "Due soon." }, { id: "late", day: null, remove: "done" }, { id: "goal" }])).toEqual({
       in: { place: { projectId: "work", sectionId: "admin" }, priority: 4, minutes: 45, labels: ["quick"], title: "Tell it", day: MON, why: "Due soon." },
@@ -47,19 +48,40 @@ describe("readProposals", () => {
     expect(read(bad)).toEqual({ in: {}, late: { minutes: 30 }, goal: {}, link: {} });
     expect(read([{ id: "goal", day: WED, duplicateOf: "in" }])).toEqual({ goal: { day: WED, duplicateOf: "in" } });
   });
+  it("reads up to three new tasks for your goals, and files them there", () => {
+    const ideas = [
+      { goal: "ship", title: "Ask Ana to test it", minutes: 15, day: MON, place: "nowhere", why: "Nobody has." },
+      { goal: "ship", title: "Write the notes", place: "admin", priority: 2, day: TUE, remove: "done" },
+      { goal: "made up", title: "Learn Rust" },
+      { goal: "ship", title: "task GOAL" },
+      { goal: "ship", title: "Hire a band" },
+      { goal: "ship", title: "ask Ana to test it!" },
+      null,
+      { goal: "ship", title: "Pick a date" },
+      { goal: "ship", title: "One too many" },
+    ];
+    const found = answer({ proposals: [], ideas }, ["Hire a band"])!.ideas;
+    expect(found.map(({ id: _, ...idea }) => idea)).toEqual([
+      { goalId: "ship", title: "Ask Ana to test it", minutes: 15, day: MON, place: { projectId: "qf", sectionId: "ship" }, why: "Nobody has." },
+      { goalId: "ship", title: "Write the notes", place: { projectId: "work", sectionId: "admin" }, priority: 3 },
+      { goalId: "ship", title: "Pick a date", place: { projectId: "qf", sectionId: "ship" } },
+    ]);
+    expect(new Set(found.map((i) => i.id)).size).toBe(3);
+    expect(answer({ proposals: [] })!.ideas).toEqual([]);
+  });
   it("is nothing when there's no readable answer", () => {
-    expect(readProposals("I can't.", ctx, tasks, MON, LABELS)).toBeNull();
-    expect(readProposals("```talos-plan-patch\n{oops\n```", ctx, tasks, MON, LABELS)).toBeNull();
+    expect(readAnswer("I can't.", ctx, tasks, MON, LABELS, [])).toBeNull();
+    expect(readAnswer("```talos-plan-patch\n{oops\n```", ctx, tasks, MON, LABELS, [])).toBeNull();
     expect(read({})).toBeNull();
   });
 });
 
 describe("planContext", () => {
   const week = { ...weekFixture, personal: { planningNote: "SECRET NOTE" } } as unknown as WeekData;
-  const selection: Selection = { monday: MON, proposals: {}, reviews: { reviewed: {}, parked: {}, ignored: [], apart: [], linger: null }, settled: new Set(), tidied: 0, asked: new Set() };
+  const selection: Selection = { monday: MON, proposals: {}, reviews: { reviewed: {}, parked: {}, ignored: [], apart: [], ideas: [], linger: null }, settled: new Set(), tidied: 0, asked: new Set() };
   const targets = findTargets(ctx, tasks, selection);
   const build = (extra: Partial<ContextOptions> = {}) =>
-    planContext(ctx, tasks, week, { monday: MON, personalHidden: true, labels: LABELS, targets, asked: new Set(["in", "late", "goal"]), focus: null, rejected: [], calendarError: null, ...extra });
+    planContext(ctx, tasks, week, { monday: MON, personalHidden: true, labels: LABELS, targets, asked: new Set(["in", "late", "goal"]), focus: null, rejected: [], wantsIdeas: false, pastIdeas: [], calendarError: null, ...extra });
   it("says what to propose for, with what's known about it", () => {
     const text = build();
     expect(text).toContain(`Monday ${MON}: open 10:00-15:00`);
@@ -79,9 +101,15 @@ describe("planContext", () => {
   });
   it("passes on what last week's recap said to practice, and only that week", () => {
     const recapped = { ...week, period: { ...week.period, start: "2026-12-21" }, plan: { ...week.plan, practice: "" }, recap: { ...week.recap, practice: "Stop at five" } } as WeekData;
-    const ask = (monday: string) => planContext(ctx, tasks, recapped, { monday, personalHidden: true, labels: [], targets, asked: new Set(), focus: null, rejected: [], calendarError: null });
+    const ask = (monday: string) => planContext(ctx, tasks, recapped, { monday, personalHidden: true, labels: [], targets, asked: new Set(), focus: null, rejected: [], wantsIdeas: false, pastIdeas: [], calendarError: null });
     expect(ask(MON)).toContain("Practice: Stop at five");
     expect(ask("2027-01-04")).not.toContain("Practice:");
+  });
+  it("asks for new tasks only when wanted, with what you know about already", () => {
+    expect(build()).not.toContain("Suggest new tasks");
+    const text = build({ wantsIdeas: true, pastIdeas: ["Hire a band"] });
+    expect(text).toMatch(/## Suggest new tasks[^]*Task later[^]*don't suggest them again\n- Hire a band/);
+    expect(text).not.toMatch(/already known[^]*Task goal/);
   });
   it("leaves out Personal Context when it's hidden", () => {
     expect(build()).not.toContain("SECRET NOTE");
@@ -94,7 +122,7 @@ describe("planContext", () => {
     } as unknown as QuarterlyFocus;
     const goals = withSuccess(ctx.data.goals, focus);
     expect(goals[0].success).toEqual(["Launch", "Beta: 20 people use it"]);
-    const text = planContext({ ...ctx, data: { ...ctx.data, goals } }, tasks, week, { monday: MON, personalHidden: true, labels: [], targets, asked: new Set(), focus, rejected: [], calendarError: null });
+    const text = planContext({ ...ctx, data: { ...ctx.data, goals } }, tasks, week, { monday: MON, personalHidden: true, labels: [], targets, asked: new Set(), focus, rejected: [], wantsIdeas: false, pastIdeas: [], calendarError: null });
     expect(text).toContain("success: Launch");
     expect(text).toContain("a quarter that ended on 2026-12-20");
   });

@@ -33,16 +33,18 @@ export type Reviews = {
   ignored: string[];
   /** Pairs you said aren't the same task, as `pairKey`s. */
   apart: string[];
+  /** Titles of Claude's ideas you decided on, so it doesn't have them again. */
+  ideas: string[];
   linger: Linger | null;
 };
 
 const STORE = "talos-tidy-reviews";
-const none: Reviews = { reviewed: {}, parked: null, ignored: [], apart: [], linger: null };
+const none: Reviews = { reviewed: {}, parked: null, ignored: [], apart: [], ideas: [], linger: null };
 
 export function readReviews(): Reviews {
   try {
-    const { reviewed, parked, ignored, apart, linger } = { ...none, ...(JSON.parse(localStorage.getItem(STORE) ?? "null") as Partial<Reviews> | null) };
-    return { reviewed, parked, ignored, apart, linger };
+    const { reviewed, parked, ignored, apart, ideas, linger } = { ...none, ...(JSON.parse(localStorage.getItem(STORE) ?? "null") as Partial<Reviews> | null) };
+    return { reviewed, parked, ignored, apart, ideas, linger };
   } catch {
     return none;
   }

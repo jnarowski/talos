@@ -402,7 +402,11 @@ mockIPC(
         { id: "o2", day: thu, minutes: 45, why: "Quick once the cutover is done." },
         { id: "b4", day: fri, why: "One message, whenever there’s a gap." },
       ];
-      const replyText = ["```talos-plan-patch", JSON.stringify({ proposals }, null, 2), "```"].join("\n");
+      const ideas = [
+        { goal: focus.goals[0].id, title: "Write down how to roll back one tenant", priority: 2, minutes: 45, day: wed, why: "The cutover is this week, and nothing open says how to undo it." },
+        { goal: focus.goals[1].id, title: "Ask Jordan what a good handoff looks like", minutes: 15, why: "Your project ends in a handoff, and no task prepares it." },
+      ];
+      const replyText = ["```talos-plan-patch", JSON.stringify({ proposals, ideas }, null, 2), "```"].join("\n");
       turns.push({
         message: String(a.message ?? ""),
         lines: [JSON.stringify({ type: "assistant", message: { id: `m-plan-${turns.length + 1}`, content: [{ type: "text", text: replyText }] } })],

@@ -151,8 +151,14 @@ function ChangeBody({ card, look, onApprove, onReject, onDone }: CardProps<Chang
     <>
       <span aria-label={`P${5 - task.task.priority}`} title={`P${5 - task.task.priority} now`} className={cn("mt-0.5 box-border size-3.5 shrink-0 self-start rounded-full border-[1.5px] border-solid border-[#807e77]", RINGS[task.task.priority])} />
       <div className="min-w-0 flex-[1_1_240px]">
-        <Title task={task} />
-        <Now task={task} look={look} />
+        {card.group === "ideas" ? (
+          <div className="text-sm wrap-anywhere">{task.title}</div>
+        ) : (
+          <>
+            <Title task={task} />
+            <Now task={task} look={look} />
+          </>
+        )}
         <Chips chips={chips} />
         <Why>{why ?? (act ? null : "Claude has nothing to propose for this one. Change it in Todoist.")}</Why>
       </div>

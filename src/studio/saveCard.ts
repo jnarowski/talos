@@ -24,6 +24,8 @@ export type Act = { id: string } & (
   | { kind: "change"; change: Change; note?: string }
   /** Make a real task out of a suggestion, and close the suggestion. */
   | { kind: "accept"; change: Change }
+  /** A task that isn't in Todoist yet. Its id is only the screen's until then. */
+  | { kind: "add"; change: Change }
   /** A suggestion keeps a label saying how it ended, so agents learn from it. */
   | { kind: "close"; outcome: "done" | "dismissed"; note?: string }
   | { kind: "delete" }
@@ -33,6 +35,8 @@ export type Act = { id: string } & (
 
 /** `made` is the new task's id, when there is one. */
 type Saved = { undo: SyncCommand[]; made?: string };
+
+export const blankTask = (id: string): Task => ({ id, content: "", description: "", priority: 1, due: null, labels: [] });
 
 const PHRASE = /^Due: .*\n?/m;
 
@@ -69,6 +73,7 @@ export function isFinal(data: PlanData, act: Act): boolean {
 export function applyAct(data: PlanData, act: Act): Task[] {
   const change = (id: string, c: Change) => (t: Task) => (t.id === id ? applyChange(t, c) : t);
   if (act.kind === "change") return data.tasks.map(change(act.id, act.change));
+  if (act.kind === "add") return [...data.tasks, { project_id: inboxId(data), ...applyChange(blankTask(act.id), act.change) }];
   if (act.kind === "accept") {
     const place = act.change.place ?? { projectId: inboxId(data) ?? "", sectionId: null };
     return data.tasks.map(change(act.id, { ...act.change, place, dropLabels: ["suggested"] }));
@@ -192,6 +197,11 @@ async function copyAcross(data: PlanData, t: Task, change: Change, note?: string
 
 /** Write one decision. Throws when it didn't save, with everything as it was. */
 export async function saveAct(data: PlanData, act: Act): Promise<Saved> {
+  if (act.kind === "add") {
+    const task = applyChange(blankTask(act.id), act.change);
+    const { undo, ids } = await run([addStep(act.id, task, task.due)]);
+    return { undo, made: Object.values(ids)[0] };
+  }
   const fresh = new Map((await fetchTasksById(act.kind === "merge" ? [act.id, act.into] : [act.id])).map((t) => [t.id, t]));
   const t = fresh.get(act.id);
   if (!t) throw new Error("it’s no longer open in Todoist");

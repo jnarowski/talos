@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newThread, sendTurn } from "../ai/assistant";
 import { messageText, readReply } from "../ai/transport";
+import type { Answer } from "./planClaude";
 import type { Stored } from "./planStore";
-import type { Proposal } from "./queue";
 import { message } from "./usePlanData";
 
 type Question = {
@@ -13,8 +13,10 @@ type Question = {
   ready: boolean;
   /** The tasks that need a proposal. */
   ids: string[];
+  /** Whether to ask for new tasks for your goals too. */
+  wantsIdeas: boolean;
   context: (ids: string[]) => string;
-  read: (reply: string) => Record<string, Proposal> | null;
+  read: (reply: string) => Answer | null;
 };
 
 /** Asks Claude about each task that needs a look, once. Its answer still counts when you close the window meanwhile. */
@@ -37,8 +39,8 @@ export function useProposals(q: Question, stored: Stored, change: (update: (s: S
         let now = resumed;
         if (!now) {
           await newThread(thread);
-          const turn = await sendTurn({ threadId: thread, title, context: context(ids), mode: "weekly-plan" }, "Propose what to do with every task in the “Propose” lists.");
-          now = { turn, ids };
+          const turn = await sendTurn({ threadId: thread, title, context: context(ids), mode: "weekly-plan" }, "Propose what to do with every task in the “Propose” lists, and suggest new tasks if <context> asks for them.");
+          now = { turn, ids, at: Date.now() };
           change((s) => ({ ...s, pending: now }));
         }
         const { turn, ids: about } = now;
@@ -46,9 +48,9 @@ export function useProposals(q: Question, stored: Stored, change: (update: (s: S
         if (signal.aborted) return;
         if (!reply) throw new Error("its answer is gone");
         if (reply.metadata?.status !== "replied") throw new Error(reply.metadata?.error ?? "it was stopped");
-        const proposals = latest.current.read(messageText(reply));
-        if (!proposals) throw new Error("its answer had no proposals");
-        change((s) => ({ ...s, pending: null, asked: [...new Set([...s.asked, ...about])], proposals: { ...s.proposals, ...proposals } }));
+        const answer = latest.current.read(messageText(reply));
+        if (!answer) throw new Error("its answer had no proposals");
+        change((s) => ({ ...s, pending: null, asked: [...new Set([...s.asked, ...about])], proposals: { ...s.proposals, ...answer.proposals }, ideas: s.ideas ?? answer.ideas }));
       } catch (e) {
         if (signal.aborted) return;
         change((s) => ({ ...s, pending: null }));
@@ -61,11 +63,12 @@ export function useProposals(q: Question, stored: Stored, change: (update: (s: S
 
   useEffect(() => {
     if (!q.ready || busy || error) return;
-    if (pending || unasked.length) void run(pending, unasked);
+    if (pending || unasked.length || q.wantsIdeas) void run(pending, unasked);
   });
 
   return {
     error,
+    busy,
     /** How many tasks Claude is looking at. */
     asking: busy ? (pending?.ids.length ?? unasked.length) : 0,
     retry: () => setError(null),

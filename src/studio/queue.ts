@@ -3,7 +3,7 @@ import { fromTask } from "../widgets/pendingTasks";
 import { type Pair, findPairs, mergeBlock, mergeChange, pairKey } from "./merge";
 import { addDaysIso } from "./recapUtils";
 import { IGNORE_NOTE, type Reviews, ageOf, isForSomeone, isIgnored, isOld, isOwn, isSettled, lingering, reviewNote } from "./review";
-import type { Act, Change, Place } from "./saveCard";
+import { type Act, type Change, type Place, blankTask } from "./saveCard";
 import {
   DEFAULT_MINUTES,
   type PlanContext,
@@ -18,6 +18,7 @@ import {
   isSomeday,
   isWeekend,
   openDay,
+  planTasks,
   sameName,
   weekday,
 } from "./weekPlan";
@@ -27,7 +28,7 @@ import {
  * tasks need a look, and Claude proposes what to do with them.
  */
 
-export const GROUPS = ["suggested", "inbox", "tidy", "linger", "week"] as const;
+export const GROUPS = ["suggested", "inbox", "tidy", "linger", "week", "ideas"] as const;
 export type GroupId = (typeof GROUPS)[number];
 
 /** What Claude proposes for a task. Only valid places, labels, days and ids get this far. */
@@ -44,6 +45,9 @@ export type Proposal = {
   duplicateOf?: string;
   why?: string;
 };
+
+/** A new task Claude suggests for one of your goals. The id is only for its card. */
+export type Idea = Omit<Proposal, "remove" | "duplicateOf"> & { id: string; goalId: string; title: string };
 
 export type Chip = { text: string; from?: string; kind?: "place" | "day" | "remove" | "goal" | "p1" | "p2" | "p3" };
 
@@ -185,7 +189,7 @@ function changeOf(t: PlanTask, group: keyof typeof FIELDS, proposal: Proposal, l
   return { ...(place && { place }), ...(title && { title }), ...toSomeday(t, labels) };
 }
 
-function chipsOf(t: PlanTask, c: Change, data: PlanData, monday: string): Chip[] {
+function chipsOf(t: PlanTask, c: Change, data: PlanData, monday: string, isNew = t.suggested): Chip[] {
   const project = data.projects.find((p) => p.id === c.place?.projectId)?.name;
   const section = data.sections.find((s) => s.id === c.place?.sectionId)?.name;
   const p = c.priority && 5 - c.priority;
@@ -194,7 +198,7 @@ function chipsOf(t: PlanTask, c: Change, data: PlanData, monday: string): Chip[]
   const chips: (Chip | false | undefined | "" | 0 | null)[] = [
     c.title && { text: `“${c.title}”` },
     project && { kind: "place", text: section ? `${project} / ${section}` : project },
-    p && { text: `P${p}`, ...(!t.suggested && { from: `P${5 - t.task.priority}` }), ...(p < 4 && { kind: `p${p}` as "p1" }) },
+    p && { text: `P${p}`, ...(!isNew && { from: `P${5 - t.task.priority}` }), ...(p < 4 && { kind: `p${p}` as "p1" }) },
     ...(c.addLabels ?? []).map((l) => ({ text: `+ ${l}` })),
     c.minutes && { text: duration(c.minutes) },
     c.day && { kind: "day", text: dayName(c.day, monday) + at },
@@ -215,9 +219,15 @@ function dayBefore(t: PlanTask, ctx: PlanContext, tasks: PlanTask[]): string {
 export const plannedOn = (tasks: PlanTask[], day: string) => tasks.filter((t) => t.day === day && !t.agent && !t.suggested).reduce((sum, t) => sum + (t.minutes ?? DEFAULT_MINUTES), 0);
 
 /** The cards to decide on. `isWaiting` is true for a task Claude hasn't answered about yet, which gets no card until then. */
-export function buildCards(ctx: PlanContext, tasks: PlanTask[], targets: Targets, s: Selection, labels: string[], isWaiting: (id: string) => boolean): Card[] {
+export function buildCards(ctx: PlanContext, tasks: PlanTask[], targets: Targets, s: Selection, labels: string[], isWaiting: (id: string) => boolean, ideas: Idea[] = []): Card[] {
   const { data } = ctx;
   const today = isoDay(ctx.now);
+
+  const goalChip = (id: string | null): Chip[] => {
+    const goal = data.goals.find((g) => g.id === id);
+    // Not a goal to focus on, just where the rest goes.
+    return goal && !sameName(goal.title, "Other Projects") ? [{ kind: "goal", text: `Goal: ${goal.title}` }] : [];
+  };
 
   const changeCard = (t: PlanTask, group: keyof typeof FIELDS, proposal: Proposal, why = proposal.why ?? null): ChangeCard => {
     const base = { key: t.id, group, task: t, why, kind: "change" as const, day: null, minutes: 0 };
@@ -225,9 +235,7 @@ export function buildCards(ctx: PlanContext, tasks: PlanTask[], targets: Targets
     if (removes) return { ...base, act: proposal.remove === "done" ? { kind: "close", id: t.id, outcome: "done" } : { kind: "delete", id: t.id }, chips: [{ kind: "remove", text: proposal.remove === "done" ? "Mark done" : "Delete" }] };
     const change = changeOf(t, group, proposal, labels);
     const chips = chipsOf(t, change, data, s.monday);
-    const goal = group === "week" && data.goals.find((g) => g.id === t.goalId);
-    // Not a goal to focus on, just where the rest goes.
-    if (goal && !sameName(goal.title, "Other Projects")) chips.push({ kind: "goal", text: `Goal: ${goal.title}` });
+    if (group === "week") chips.push(...goalChip(t.goalId));
     const act: Act | null = !Object.keys(change).length ? null : { kind: t.suggested ? "accept" : "change", id: t.id, change };
     const minutes = t.minutes ?? change.minutes ?? DEFAULT_MINUTES;
     // A task that's on that day already takes up its time, so only its estimate is new.
@@ -270,6 +278,14 @@ export function buildCards(ctx: PlanContext, tasks: PlanTask[], targets: Targets
     // What has a deadline this week gets a day, whether or not Claude found one.
     if (late && !fits) cards.push(changeCard(t, "week", { ...proposal, day: dayBefore(t, ctx, tasks) }, `The deadline is ${weekday(t.deadline!)}.`));
     else if (fits && proposal.day !== t.day) cards.push(changeCard(t, "week", proposal));
+  }
+
+  for (const { id, goalId, title, day, why, place, priority, minutes, labels: addLabels } of ideas) {
+    if (s.settled.has(id)) continue;
+    const [t] = planTasks({ ...data, tasks: [{ ...blankTask(id), content: title }] });
+    const change: Change = { place, priority, minutes, addLabels, ...(day && day >= today && { day }) };
+    const chips = [...chipsOf(t, change, data, s.monday, true), ...goalChip(goalId)];
+    cards.push({ kind: "change", key: id, group: "ideas", task: t, why: why ?? null, act: { kind: "add", id, change: { ...change, title } }, chips, day: change.day ?? null, minutes: change.day ? (minutes ?? DEFAULT_MINUTES) : 0 });
   }
   return cards;
 }

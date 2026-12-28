@@ -11,7 +11,7 @@ import { FakeTodoist, MON, OLD, PROJECTS, SECTIONS, TODAY, event, minutes, task 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let todoist: FakeTodoist;
-let claude: { found: boolean; busy: boolean; fails: boolean; proposals: unknown };
+let claude: { found: boolean; busy: boolean; fails: boolean; proposals: unknown; ideas: unknown };
 let turns: { message: string; context: string; lines: string[] }[];
 let todoistDown: boolean;
 let calendar: "ok" | "fails" | "hangs";
@@ -28,7 +28,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "assistant_threads") return { threads: [], folder: "/notes", folder_exists: true, claude_found: claude.found };
     if (cmd === "assistant_new") return void (turns = []);
     if (cmd === "assistant_send") {
-      const text = `\`\`\`talos-plan-patch\n${JSON.stringify({ proposals: claude.proposals })}\n\`\`\``;
+      const text = `\`\`\`talos-plan-patch\n${JSON.stringify({ proposals: claude.proposals, ideas: claude.ideas })}\n\`\`\``;
       return turns.push({ message: args.message, context: args.context, lines: [JSON.stringify({ type: "assistant", message: { id: "r", content: [{ type: "text", text }] } })] });
     }
     if (cmd === "assistant_read") {
@@ -96,7 +96,7 @@ beforeEach(() => {
   localStorage.clear();
   todoist = new FakeTodoist();
   turns = [];
-  claude = { found: true, busy: false, fails: false, proposals: [] };
+  claude = { found: true, busy: false, fails: false, proposals: [], ideas: [] };
   todoistDown = false;
   calendar = "ok";
   opened.length = 0;
@@ -286,7 +286,10 @@ describe("PlanScreen", () => {
     start(inbox, answers);
     claude.busy = true;
     await render();
-    expect(text(".plan-asking")[0]).toContain("Claude is looking at 3 tasks");
+    expect(text(".plan-asking")[0]).toMatch(/Claude is looking at 3 tasks and your goals.*0:00/);
+    vi.setSystemTime(new Date(`${TODAY}T10:01:05`));
+    await wait(1100);
+    expect(text(".plan-asking")[0]).toContain("1:05");
     expect(cards()).toEqual([]);
     unmount();
     claude.busy = false;
@@ -372,6 +375,33 @@ describe("PlanScreen", () => {
     start([task("ok")]);
     await render();
     expect(text(".plan-finished")).toEqual(["Nothing to decide. Todoist is tidy and the week is planned."]);
-    expect(turns).toEqual([]);
+    // Only asked about your goals.
+    expect(turns).toHaveLength(1);
+    await render();
+    expect(turns).toHaveLength(1);
+  });
+
+  it("proposes new tasks for your goals, and never the same one twice", async () => {
+    start([task("ok")]);
+    const idea = (title: string) => ({ goal: "ship", title, minutes: 15, day: MON, why: "Nothing covers it." });
+    claude.ideas = [idea("Ask Ana to test it"), idea("Pick a date")];
+    await render();
+    expect(el.querySelector('[aria-label="AI proposed"]')).not.toBeNull();
+    expect(cards()[0]).toMatch(/^Ask Ana to test it→#Quarterly Focus \/ Ship15mMonGoal: ShipNothing covers it\./);
+    expect(text(".plan-day")[0]).toBe("Mon30m of 5h");
+    // It isn't in Todoist, so there's nothing to open or write yet.
+    await press("o");
+    expect([opened, todoist.sent]).toEqual([[], []]);
+    await press("ax");
+    expect(todoist.list()).toMatchObject([{ id: "ok" }, { content: "Ask Ana to test it", section_id: "ship", due: { date: MON }, duration: minutes(15) }]);
+    expect(decided()).toEqual(["✓Ask Ana to test it#Quarterly Focus / Ship · 15m · MonOpen ↗Undo", "✕Pick a datenot addedUndo"]);
+    await press("z");
+    expect(cards()[0]).toContain("Pick a date");
+    await press("x");
+    await click("Re-propose");
+    expect(turns[0].context).toContain("don't suggest them again\n- Ask Ana to test it\n- Pick a date");
+    expect(cards()).toEqual([]);
+    await click("Undo");
+    expect(todoist.list()).toHaveLength(1);
   });
 });

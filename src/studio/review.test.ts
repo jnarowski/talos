@@ -6,7 +6,7 @@ import { MON, OLD, TODAY, context, task as base } from "./testing";
 import { type PlanTask, planTasks } from "./weekPlan";
 
 const task = (id: string, extra: Partial<Task> = {}) => base(id, { added_at: OLD, ...extra });
-const fresh: Reviews = { reviewed: {}, parked: {}, ignored: [], apart: [], linger: null };
+const fresh: Reviews = { reviewed: {}, parked: {}, ignored: [], apart: [], ideas: [], linger: null };
 const all = (...tasks: Task[]) => planTasks(context(tasks).data);
 const lingers = (tasks: PlanTask[], reviews = fresh, today = TODAY) => lingering(tasks, "in", reviews, today).map((t) => t.id);
 

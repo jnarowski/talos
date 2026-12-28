@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useAssistantThreads } from "../ai/useAssistantThreads";
 import { isoDay } from "../widgets/todoist";
 import { type WeekData, resolveWorkHours } from "../widgets/week";
 import { DecidedRow, type Look, QueueCard, openTask } from "./QueueCard";
 import { pairKey } from "./merge";
-import { planContext, planThreadId, readProposals } from "./planClaude";
+import { planContext, planThreadId, readAnswer } from "./planClaude";
 import { type Decision, type Stored, readStore, writeStore } from "./planStore";
 import { ActButton } from "./planUi";
 import { type Card, type Exit, GROUPS, type GroupId, type Selection, buildCards, chipText, exitAct, findTargets, mergeAct, plannedOn, rejectAct } from "./queue";
@@ -41,6 +42,7 @@ const SECTIONS: Record<GroupId, { name: string; about: string }> = {
   inbox: { name: "Inbox", about: "Everything in your Todoist Inbox." },
   tidy: { name: "Tidy up", about: "Duplicates, dates that can’t be right, tasks due this week with no estimate, and old P1s with no date." },
   linger: { name: "Lingering", about: "" },
+  ideas: { name: "AI proposed", about: "New tasks for your goals that you may not be thinking about. Nothing is in Todoist until you approve it." },
   week: { name: "This week", about: "Deadlines first, then your quarterly goals, then what’s due or left over. Placed in the open time on your calendar." },
 };
 
@@ -55,6 +57,8 @@ const KEYS: [string, string][] = [
 ];
 
 const EXITED: Record<Exit, (title: string) => string> = { sharpen: (t) => `now “${t}”`, someday: () => "moved to Someday", delete: () => "deleted" };
+
+const REJECTED: Record<GroupId, string> = { suggested: "dismissed", inbox: "left as it is", tidy: "left as it is", linger: "ignored, fine where it is", week: "left as it is", ideas: "not added" };
 
 type Item = { key: string; group: GroupId } & ({ card: Card; decision?: undefined } | { decision: Decision; card?: undefined });
 
@@ -87,7 +91,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
     change,
     // Changing your mind also takes back what's remembered about it.
     useCallback((d: Decision) => {
-      setReviews((r) => ({ ...r, apart: r.apart.filter((key) => key !== d.key), reviewed: Object.fromEntries(Object.entries(r.reviewed).filter(([id]) => id !== d.key)) }));
+      setReviews((r) => ({ ...r, ideas: r.ideas.filter((title) => d.group !== "ideas" || title !== d.title), apart: r.apart.filter((key) => key !== d.key), reviewed: Object.fromEntries(Object.entries(r.reviewed).filter(([id]) => id !== d.key)) }));
     }, []),
   );
 
@@ -114,12 +118,14 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
   const claude = info?.claude_found && info.folder_exists;
   const picked = reviews.linger?.monday === monday;
   const toAsk = [...targets.suggested, ...targets.inbox, ...targets.tidy.map((t) => t.task), ...targets.linger, ...targets.week].map((t) => t.id);
+  const wantsIdeas = stored.ideas === null && data.goals.length > 0;
   const ask = useProposals(
     {
       thread: planThreadId(monday),
       title: `Plan the week of ${weekLabel(monday)}`,
       ready: active && loaded && picked && (source.calendarReady || source.calendarError !== null) && claude === true,
       ids: toAsk,
+      wantsIdeas,
       context: (ids) =>
         planContext(ctx, tasks, week, {
           monday,
@@ -129,9 +135,11 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
           asked: new Set(ids),
           focus: source.focus,
           rejected: decisions.filter((d) => d.state === "no").map((d) => d.title),
+          wantsIdeas,
+          pastIdeas: reviews.ideas,
           calendarError: source.calendarError,
         }),
-      read: (reply) => readProposals(reply, ctx, tasks, monday, labels),
+      read: (reply) => readAnswer(reply, ctx, tasks, monday, labels, reviews.ideas),
     },
     stored,
     change,
@@ -139,9 +147,9 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
   // Without Claude the rest still works, so only wait while it can answer.
   const canWait = claude !== false && !ask.error;
   const isWaiting = (id: string) => canWait && !selection.asked.has(id);
-  const waiting = canWait && loaded ? toAsk.filter(isWaiting).length : 0;
+  const isAsking = canWait && loaded && (toAsk.some(isWaiting) || wantsIdeas);
 
-  const cards = loaded ? buildCards(ctx, tasks, targets, selection, labels, isWaiting) : [];
+  const cards = loaded ? buildCards(ctx, tasks, targets, selection, labels, isWaiting, stored.ideas ?? []) : [];
   const items = itemsOf(cards, decisions);
   const [swapped, setSwapped] = useState<string[]>([]);
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -164,6 +172,8 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
     next(card.key);
   };
 
+  const rememberIdea = (card: Card) => setReviews((r) => ({ ...r, ideas: [...r.ideas, card.task.title] }));
+
   const exit = (card: Card, how: Exit) => {
     if (card.kind !== "linger" || (how === "sharpen" && !card.sharper)) return false;
     finish(card, "yes", exitAct(card, how, labels), EXITED[how](card.sharper ?? ""));
@@ -177,6 +187,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
       return true;
     }
     if (!card.act) return false;
+    if (card.group === "ideas") rememberIdea(card);
     finish(card, "yes", card.act, chipText(card.chips));
     return true;
   };
@@ -185,7 +196,10 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
       const { keep, drop } = card.pair;
       setReviews((r) => ({ ...r, apart: [...r.apart, pairKey(keep.id, drop.id)] }));
       finish(card, "no", rejectAct(card), `not the same as “${keep.title}”`, drop.title);
-    } else finish(card, "no", rejectAct(card), card.group === "suggested" ? "dismissed" : card.kind === "linger" ? "ignored, fine where it is" : "left as it is");
+    } else {
+      if (card.group === "ideas") rememberIdea(card);
+      finish(card, "no", rejectAct(card), REJECTED[card.group]);
+    }
     return true;
   };
   const done = (card: Card): boolean => {
@@ -208,8 +222,8 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
     history.current.push(all.map((c) => c.key));
   };
 
-  // Approving a suggestion makes a new task, and that's the one still open.
-  const openOf = (d: Decision) => (d.saving ? undefined : tasks.find((t) => d.ids.includes(t.id)));
+  // Approving a suggestion or an idea makes a new task, and that's the one to open.
+  const openOf = (d: Decision) => (d.saving ? undefined : tasks.find((t) => t.id === d.ids[d.ids.length - 1]));
 
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
@@ -227,7 +241,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
       while (last && !last.some(isBack)) last = history.current.pop();
       if (last) takeBack(last.filter(isBack));
     } else if (key === "o") {
-      const task = card ? card.task : openOf(focus.decision);
+      const task = !card ? openOf(focus.decision) : card.group === "ideas" ? undefined : card.task;
       if (!task) return;
       openTask(task);
     } else if (!card) return;
@@ -248,7 +262,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
 
   const look: Look = { monday, colors: source.colors };
   const yes = decisions.filter((d) => d.state === "yes").length;
-  const isDone = loaded && picked && !cards.length && !waiting && !ask.error;
+  const isDone = loaded && picked && !cards.length && !isAsking && !ask.error;
   const linger = picked ? reviews.linger : null;
   const pickCount = Object.keys(linger?.picked ?? {}).length;
 
@@ -274,10 +288,10 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
             )}
             <ActButton
               title="Ask Claude for a fresh set for what’s left"
-              disabled={!loaded || !claude || ask.asking > 0 || !asked.length}
+              disabled={!loaded || !claude || ask.busy || (!asked.length && !stored.ideas)}
               onClick={() => {
                 ask.retry();
-                change((s) => ({ ...s, proposals: {}, asked: [] }));
+                change((s) => ({ ...s, proposals: {}, ideas: null, asked: [] }));
               }}
             >
               Re-propose
@@ -299,16 +313,19 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
         )}
 
         {!loaded ? (
-          !source.taskError && <div className="py-6 text-[#a09e97]">Loading your tasks…</div>
+          !source.taskError && <Working>Loading your tasks from Todoist…</Working>
         ) : (
           <>
+            {isAsking &&
+              (ask.busy ? (
+                <Working since={stored.pending?.at}>
+                  Claude is looking at {ask.asking ? `${ask.asking} ${ask.asking === 1 ? "task" : "tasks"}${wantsIdeas ? " and your goals" : ""}` : "your goals"}.{" "}
+                  <span className="text-[#a09e97]">Usually a few minutes. You can close the window.</span>
+                </Working>
+              ) : (
+                <Working>{claude && !source.calendarReady && !source.calendarError ? "Waiting for your calendar, then asking Claude…" : "Getting ready to ask Claude…"}</Working>
+              ))}
             <Days ctx={ctx} days={weekDays(monday, hours.includeWeekend, tasks)} today={today} known={source.calendarReady && !source.calendarError} planned={(day) => plannedOn(tasks, day)} proposed={(day) => cards.reduce((sum, c) => sum + (c.kind === "change" && c.day === day ? c.minutes : 0), 0)} />
-
-            {waiting > 0 && (
-              <div role="status" className="plan-asking mt-4 text-[#a09e97]">
-                {ask.asking ? `Claude is looking at ${ask.asking} ${ask.asking === 1 ? "task" : "tasks"}. This can take a few minutes, and you can close the window.` : "Getting ready to ask Claude…"}
-              </div>
-            )}
 
             {GROUPS.map((group) => {
               const its = items.filter((i) => i.group === group);
@@ -381,6 +398,23 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Stays in view while something runs. `since` is when it started. */
+function Working({ since, children }: { since?: number; children: ReactNode }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = since === undefined ? 0 : Math.max(0, Math.floor((now - since) / 1000));
+  return (
+    <div role="status" className="plan-asking sticky top-2 z-10 my-3 flex items-center gap-2.5 rounded-lg border border-solid border-[#c9a45c]/50 bg-[#1d1b16] px-3.5 py-2.5 text-[#f4f2ec] shadow-lg">
+      <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-[#c9a45c]" />
+      <span className="min-w-0 flex-1">{children}</span>
+      {since !== undefined && <span className="shrink-0 text-xs text-[#a09e97] tabular-nums">{`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}</span>}
     </div>
   );
 }

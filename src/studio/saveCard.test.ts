@@ -98,6 +98,16 @@ describe("a suggestion", () => {
   });
 });
 
+it("adds an idea as a real task, and takes it back", async () => {
+  const act: Act = { kind: "add", id: "idea-1", change: { title: "Ask Ana", place: { projectId: "work", sectionId: "admin" }, minutes: 15, day: MON } };
+  const { after, sent, made } = await roundTrip([task("a")], act);
+  expect(sent).toEqual(["item_add"]);
+  expect(after[1]).toMatchObject({ id: made, content: "Ask Ana", section_id: "admin", duration: minutes(15), due: { date: MON } });
+  const data = open([task("a")]);
+  expect(applyAct(data, act)[1]).toMatchObject({ id: "idea-1", content: "Ask Ana", project_id: "work" });
+  expect(isFinal(data, act)).toBe(false);
+});
+
 describe("what can't be undone", () => {
   const team = { projectId: "team", sectionId: null };
   it("is deleting, merging and moving to another workspace", () => {

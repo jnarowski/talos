@@ -5,7 +5,7 @@ import type { Reviews } from "./review";
 import { FRI, MON, OLD, THU, TODAY, TUE, WED, context, event, minutes, task } from "./testing";
 import { type PlanData, planTasks } from "./weekPlan";
 
-const reviews: Reviews = { reviewed: {}, parked: {}, ignored: [], apart: [], linger: null };
+const reviews: Reviews = { reviewed: {}, parked: {}, ignored: [], apart: [], ideas: [], linger: null };
 const make = (tasks: Task[], proposals: Record<string, Proposal> = {}, extra: Partial<Selection> = {}, data: Partial<PlanData> = {}) => {
   const ctx = context(tasks, data);
   const all = planTasks(ctx.data);
