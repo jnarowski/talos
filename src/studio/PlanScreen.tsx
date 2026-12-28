@@ -32,7 +32,7 @@ import { savePlan } from "./savePlan";
 import { findRepeats } from "./merge";
 import { backlog, isIgnored, isSettled, longParked, markReviewed, pickWeek, readReviews, trackParked, unplannedP1, weekSummary, writeReviews } from "./review";
 import { findSlots } from "./slots";
-import { TIDY_BATCH, cleanupGroups, inboxId, isDecision, needsYou, subtasksOf, tidyGroups } from "./tidy";
+import { TIDY_BATCH, cleanupGroups, inboxId, isDecision, isFlagged, needsYou, subtasksOf, tidyGroups } from "./tidy";
 import {
   type PlanContext,
   type PlanData,
@@ -249,6 +249,8 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
       const rest = open.filter((t) => !timed.has(t.id));
       const known = new Set(data.tasks.map((t) => t.id));
       const urgent = rest.filter((t) => t.task && !t.suggested && !t.agent && t.projectId !== inboxId(data) && !(t.task.parent_id && known.has(t.task.parent_id)) && !isIgnored(t, r.ignored) && !isSettled(t, r, today) && needsYou(t, tasks, live, today, repeats));
+      const flagged = (t: PlanTask) => Number(isFlagged(t, tasks, live, repeats));
+      urgent.sort((a, b) => flagged(b) - flagged(a));
       return pickWeek(first, planWeek, { ...none, urgent, backlog: backlog(rest, data, tracked, today) });
     });
   }, [loaded, tasks, live, data, today, planWeek, repeats, slots]);

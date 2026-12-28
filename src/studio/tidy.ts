@@ -56,10 +56,15 @@ export function isFiled(t: PlanTask, data: PlanData): boolean {
   return !t.suggested && saved !== undefined && saved.project_id !== inboxId(data);
 }
 
+/** It repeats another task, or Claude has a question or a change for it. */
+export function isFlagged(t: PlanTask, tasks: PlanTask[], draft: PlanDraft, repeats: Map<string, PlanTask>): boolean {
+  const idea = draft.ideas[t.id];
+  return Boolean(repeats.has(t.id) || (idea?.duplicateId && tasks.some((x) => x.id === idea.duplicateId)) || idea?.ask || idea?.remove || idea?.title);
+}
+
 /** Something about it needs you, however old it is: a repeat, a question or idea from Claude, or a date that can't be right. */
 export function needsYou(t: PlanTask, tasks: PlanTask[], draft: PlanDraft, today: string, repeats: Map<string, PlanTask>): boolean {
-  const idea = draft.ideas[t.id];
-  if (repeats.has(t.id) || (idea?.duplicateId && tasks.some((x) => x.id === idea.duplicateId)) || idea?.ask || idea?.remove || idea?.title) return true;
+  if (isFlagged(t, tasks, draft, repeats)) return true;
   // Already given a day in this plan: taken care of.
   const planned = t.place.day !== null && t.place.day >= today;
   if (isStale(t, today) && !planned) return true;
@@ -94,6 +99,11 @@ export function tidyGroups(tasks: PlanTask[], data: PlanData, draft: PlanDraft, 
   for (const t of open) {
     const id = groupOf(t);
     if (id) byGroup.set(id, [...(byGroup.get(id) ?? []), t]);
+  }
+  if (week) {
+    // What's flagged first, then what's late, then the rest.
+    const rank = (t: PlanTask) => (isFlagged(t, tasks, draft, repeats) ? 0 : needsYou(t, tasks, draft, today, repeats) ? 1 : 2);
+    byGroup.get("attention")?.sort((a, b) => rank(a) - rank(b));
   }
   const titles: [TidyGroup["id"], string][] = [
     ["slot", "Needs a slot"],

@@ -116,7 +116,7 @@ it("shows only this week's picks to decide, and needs you for dates that can't b
   const data = make(task("pick"), task("other"), task("late", { due: { date: "2026-08-01" } }), task("after", { due: { date: "2027-02-10" }, deadline: { date: "2027-02-01" } }));
   const groups = (decide: string[]) => tidyGroups(all(data), data, emptyDraft(), TODAY, null, new Map(), { slots: [], decide, someday: [] }).map((g) => [g.id, ids(g.tasks)]);
   expect(groups(["pick"])).toEqual([["attention", ["pick"]]]);
-  expect(groups(["pick", "after"])).toEqual([["attention", ["pick", "after"]]]);
+  expect(groups(["pick", "after"])).toEqual([["attention", ["after", "pick"]]]);
   expect(tidyGroups(all(data), data, emptyDraft(), TODAY).flatMap((g) => ids(g.tasks))).toEqual(["late", "after"]);
 });
 

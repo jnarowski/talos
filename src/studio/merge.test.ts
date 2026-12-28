@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../widgets/todoist";
-import { findRepeats, mergePair, mergeTasks, sameTitle } from "./merge";
+import { findRepeats, mergeBlock, mergeGains, mergePair, mergeTasks, sameTitle } from "./merge";
 import { undoTidy } from "./tidy";
 import { type PlanData, clearPlan, emptyDraft, hasPlanChanges, planTasks } from "./weekPlan";
 
@@ -51,4 +51,26 @@ describe("mergeTasks", () => {
     expect(pairOf(make(task("a", "X y"), task("b", "X y"), task("c", "Sub", { parent_id: "b" }), task("d", "Sub", { parent_id: "a" })))).toBeNull();
     expect(pairOf(make(task("a", "X y", { note_count: 1 }), task("b", "X y", { note_count: 1 })))).toBeNull();
   });
+});
+
+it("says why two tasks can't merge", () => {
+  const block = (...tasks: Task[]) => {
+    const data = make(...tasks);
+    const [keep, drop] = planTasks(data, emptyDraft());
+    return mergeBlock(data, { keep, drop });
+  };
+  expect(block(task("a", "X y"), task("b", "X y"))).toBeNull();
+  expect(block(task("a", "X y"), task("b", "X y"), task("c", "Sub", { parent_id: "b" }))).toContain("has subtasks");
+  expect(block(task("a", "X y"), task("b", "X y", { due: { date: "2026-12-28", is_recurring: true } }))).toContain("repeats");
+  expect(block(task("a", "X y", { labels: ["suggested"] }), task("b", "X y"))).toContain("suggestion");
+});
+
+it("says what the task you keep gets", () => {
+  const gains = (a: Task, b: Task) => {
+    const [keep, drop] = planTasks(make(a, b), emptyDraft());
+    return mergeGains(emptyDraft(), { keep, drop });
+  };
+  expect(gains(task("a", "X y"), task("b", "X y"))).toEqual([]);
+  expect(gains(task("a", "Book dentist"), task("b", "Book the dentist"))).toEqual(["title (as a note)"]);
+  expect(gains(task("a", "X y"), task("b", "X y", { description: "Hm", priority: 4, labels: ["home"], due: { date: "2027-01-05" }, duration: { amount: 10, unit: "minute" } }))).toEqual(["description and notes", "date Jan 5", "priority P1", "label home", "estimate 10m"]);
 });
