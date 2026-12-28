@@ -227,6 +227,11 @@ describe("coaches", () => {
       await act(async () => icons[i].blur());
     }
   });
+  it("leaves out the best moment and miss when there are none", async () => {
+    await show(week((x) => (x.coaches = [{ ...base(), best: null, miss: null, moments: [] }])));
+    await open(base().slug);
+    expect(card(base().slug).querySelector(".recap-coach-points")).toBeNull();
+  });
   it("shows the moments with a miss first", async () => {
     const m = (date: string, hit: boolean) => ({ date, measure: "Clear brief", hit, whatHappened: `On ${date}` });
     await show(week((x) => (x.coaches = [{ ...base(), moments: [m("2027-02-15", true), m("2027-02-16", false), m("2027-02-17", true), m("2027-02-18", false)] }])));

@@ -306,10 +306,12 @@ function CoachDetail({ coach }: { coach: WeekCoach }) {
   return (
     <>
       {history.length > 0 && <CoachHistory history={history} levelAbout={coach.level?.about} />}
-      <div className={cn("space-y-3", history.length > 0 && "mt-5 border-0 border-t border-solid border-white/[0.065] pt-4")}>
-        {coach.best && <Point label="Best moment" text={coach.best} accent />}
-        {coach.miss && <Point label="Miss" text={coach.miss} />}
-      </div>
+      {(coach.best || coach.miss) && (
+        <div className={cn("recap-coach-points space-y-3", history.length > 0 && "mt-5 border-0 border-t border-solid border-white/[0.065] pt-4")}>
+          {coach.best && <Point label="Best moment" text={coach.best} accent />}
+          {coach.miss && <Point label="Miss" text={coach.miss} />}
+        </div>
+      )}
 
       {moments.length > 0 && (
         <div className="mt-5 border-0 border-t border-solid border-white/[0.065] pt-3.5">
