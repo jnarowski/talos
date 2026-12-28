@@ -79,12 +79,6 @@ export function freeSlots(events: CalEvent[], day: string, now: Date): Slot[] | 
 
 export const slotMinutes = (s: Slot) => Math.round((s.end - s.start) / 60_000);
 
-/** Minutes left without events in `day`'s 9-3 window, or null once it has passed. */
-export function freeMinutes(events: CalEvent[], day: string, now: Date): number | null {
-  const slots = freeSlots(events, day, now);
-  return slots && slots.reduce((sum, s) => sum + slotMinutes(s), 0);
-}
-
 /** "2h 15m", "45m", or "0m". */
 export function durationLabel(minutes: number) {
   const h = Math.floor(minutes / 60);

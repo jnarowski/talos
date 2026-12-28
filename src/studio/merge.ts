@@ -1,6 +1,7 @@
-import { isReviewNote } from "./notes";
-import { subtasksOf } from "./tidy";
-import { type Idea, type Merge, type PlanData, type PlanDraft, type PlanTask, duration, isParked, isRecurring, plainTitle, planTasks, shortDay, shownLabels } from "./weekPlan";
+import type { Proposal } from "./queue";
+import { isReviewNote } from "./review";
+import type { Change } from "./saveCard";
+import { type PlanData, type PlanTask, duration, isParked, isRecurring, isSomedayLabel, plainTitle, shortDay, shownLabels, subtasksOf } from "./weekPlan";
 
 /** Repeats: finding two tasks for the same thing, and making them one without losing what either knows. */
 
@@ -17,13 +18,10 @@ export function sameTitle(a: string, b: string): boolean {
   return shared / all >= 0.8 && !different.some((w) => /\d/.test(w));
 }
 
-const SOMEDAY = /^(?:maybe )?someday\b/i;
-
 export type Pair = { keep: PlanTask; drop: PlanTask };
 
 /** Why `drop` can't go into `keep` without losing something, or null when it can. */
 export function mergeBlock(data: PlanData, { keep, drop }: Pair): string | null {
-  if (!keep.task || !drop.task) return "one isn’t in Todoist yet";
   if (keep.suggested) return "a suggestion isn’t a real task yet";
   // A subtask is part of something else.
   if (drop.task.parent_id === keep.id || keep.task.parent_id === drop.id) return "one is a subtask of the other";
@@ -36,10 +34,10 @@ export function mergeBlock(data: PlanData, { keep, drop }: Pair): string | null 
 
 /**
  * Which of two tasks to keep: a real one over a suggestion, then the one with the most that can't be
- * carried over, then one that isn't in Someday. Null when merging would lose subtasks, a repeating schedule or notes that didn't load.
+ * carried over, then one that isn't in Someday. Null when merging would lose something.
  */
 export function mergePair(data: PlanData, a: PlanTask, b: PlanTask): Pair | null {
-  const weight = (t: PlanTask) => Number(!t.suggested) * 16 + Number(subtasksOf(data, t.id) > 0) * 8 + Number(isRecurring(t)) * 4 + Number((t.task?.note_count ?? 0) > 0) * 2 + Number(!isParked(t));
+  const weight = (t: PlanTask) => Number(!t.suggested) * 16 + Number(subtasksOf(data, t.id) > 0) * 8 + Number(isRecurring(t)) * 4 + Number((t.task.note_count ?? 0) > 0) * 2 + Number(!isParked(t));
   const [keep, drop] = weight(a) > weight(b) ? [a, b] : [b, a];
   return mergeBlock(data, { keep, drop }) ? null : { keep, drop };
 }
@@ -47,126 +45,72 @@ export function mergePair(data: PlanData, a: PlanTask, b: PlanTask): Pair | null
 /** Two tasks, whichever comes first. */
 export const pairKey = (a: string, b: string) => [a, b].sort().join("|");
 
-/** Tasks that say the same thing, as the one to let go and the one it repeats. `apart` are pairs you kept. */
-export function findRepeats(data: PlanData, tasks: PlanTask[], apart: string[] = []): Map<string, PlanTask> {
-  const repeats = new Map<string, PlanTask>();
-  const open = tasks.filter((t) => t.task && !t.agent && !t.task.parent_id && !isRecurring(t));
-  open.forEach((b, i) => {
-    for (const a of open.slice(0, i)) {
-      if (repeats.has(a.id) || repeats.has(b.id) || apart.includes(pairKey(a.id, b.id)) || !sameTitle(a.title, b.title)) continue;
-      const pair = mergePair(data, b, a) ?? { keep: a, drop: b };
-      repeats.set(pair.drop.id, pair.keep);
-    }
-  });
-  return repeats;
-}
-
-/** A task and the one it repeats. `same` when their titles say so, not just Claude. */
-export type Twin = { task: PlanTask; other: PlanTask; same: boolean };
-
-/** Every pair that may be one task: the ones that say the same, then the ones Claude noticed. */
-export function findTwins(data: PlanData, tasks: PlanTask[], draft: PlanDraft, apart: string[]): Twin[] {
+/**
+ * Pairs that may be one task and can be merged: the ones that say the same, then the ones Claude noticed.
+ * Each task is in one pair at a time. `apart` are pairs you kept.
+ */
+export function findPairs(data: PlanData, tasks: PlanTask[], proposals: Record<string, Proposal>, apart: string[]): Pair[] {
+  const open = tasks.filter((t) => !t.agent && !t.task.parent_id && !isRecurring(t));
   const byId = new Map(tasks.map((t) => [t.id, t]));
-  const twins: Twin[] = [...findRepeats(data, tasks, apart)].map(([id, other]) => ({ task: byId.get(id)!, other, same: true }));
-  const seen = new Set(twins.map((w) => pairKey(w.task.id, w.other.id)));
-  const listed = new Set(twins.map((w) => w.task.id));
-  for (const task of tasks) {
-    const other = byId.get(draft.ideas[task.id]?.duplicateId ?? "");
-    if (!other?.task || !task.task || task.agent || task.task.parent_id || listed.has(task.id)) continue;
-    const key = pairKey(task.id, other.id);
-    if (seen.has(key) || apart.includes(key)) continue;
-    seen.add(key);
-    twins.push({ task, other, same: false });
+  const taken = new Set<string>();
+  const pairs: Pair[] = [];
+  const add = (a: PlanTask, b: PlanTask) => {
+    if (a.id === b.id || taken.has(a.id) || taken.has(b.id) || apart.includes(pairKey(a.id, b.id))) return;
+    const pair = mergePair(data, a, b);
+    if (!pair) return;
+    pairs.push(pair);
+    taken.add(a.id).add(b.id);
+  };
+  open.forEach((b, i) => open.slice(0, i).forEach((a) => sameTitle(a.title, b.title) && add(b, a)));
+  for (const t of open) {
+    const other = byId.get(proposals[t.id]?.duplicateOf ?? "");
+    if (other && !other.agent) add(t, other);
   }
-  return twins;
-}
-
-/** Drop what Claude said about pairs you kept, so it doesn't ask again. */
-export function keepApart(draft: PlanDraft, apart: string[]): PlanDraft {
-  const stale = Object.entries(draft.ideas).filter(([id, i]) => i.duplicateId && apart.includes(pairKey(id, i.duplicateId)));
-  if (!stale.length) return draft;
-  const cleared = stale.map(([id, { duplicate: _d, duplicateId: _i, ask: _a, remove: _r, why: _w, ...rest }]) => [id, rest] as const);
-  return { ...draft, ideas: { ...draft.ideas, ...Object.fromEntries(cleared) } };
+  return pairs;
 }
 
 const linksIn = (text: string) => text.match(/https?:\/\/[^\s)]+/g) ?? [];
 
+/** With no description of its own, `keep` takes the other one's. A suggestion's says where it came from, so that's a note. */
+const takesDescription = ({ keep, drop }: Pair) => !keep.task.description?.trim() && Boolean(drop.task.description?.trim()) && !drop.suggested;
+
 /** What `drop` says that `keep` doesn't, to add to it as a comment. Null when there's nothing. */
-function mergeNote(draft: PlanDraft, { keep, drop }: Pair): string | null {
-  const [to, from] = [keep.task!, drop.task!];
-  const known = [to.description ?? "", ...keep.comments.map((c) => c.content), ...Object.values(draft.merged).flatMap((m) => (m.into === keep.id && m.note ? [m.note.text] : []))];
-  // Notes that came with an earlier merge into `drop` aren't in Todoist yet, and find their own way.
-  const texts = [...new Set([takesDescription({ keep, drop }) ? "" : (from.description ?? ""), ...drop.comments.map((c) => c.content).filter((c) => !isReviewNote(c))].map((x) => x.trim()))].filter((x) => x && !known.some((k) => k.includes(x)));
+function mergeNote({ keep, drop }: Pair): string | null {
+  const [to, from] = [keep.task, drop.task];
+  const known = [to.description ?? "", ...keep.comments.map((c) => c.content)];
+  const said = [takesDescription({ keep, drop }) ? "" : (from.description ?? ""), ...drop.comments.map((c) => c.content).filter((c) => !isReviewNote(c))];
+  const texts = [...new Set(said.map((x) => x.trim()))].filter((x) => x && !known.some((k) => k.includes(x)));
   const sameName = sameTitle(plainTitle(from.content), plainTitle(to.content)) && linksIn(from.content).every((l) => to.content.includes(l));
   return texts.length || !sameName ? [`Merged from “${from.content}”`, ...texts].join("\n\n") : null;
 }
 
-/** With no description of its own, `keep` takes the other one's. A suggestion's says where it came from, so that's a note. */
-const takesDescription = ({ keep, drop }: Pair) => !keep.task!.description?.trim() && Boolean(drop.task!.description?.trim()) && !drop.suggested;
-
-/** Everything `drop` knows that `keep` doesn't goes into `keep`. `drop` leaves Todoist once that's saved. */
-export function mergeTasks(draft: PlanDraft, { keep, drop }: Pair): PlanDraft {
-  const [to, from] = [keep.task!, drop.task!];
-  const before: Merge["before"] = { edit: draft.edits[keep.id], place: draft.places[keep.id], minutes: draft.minutes[keep.id] };
-
-  const note = mergeNote(draft, { keep, drop });
-  const nth = Object.values(draft.merged).filter((m) => m.into === keep.id).length;
+/** Everything `drop` knows that `keep` doesn't, and the same in words. */
+export function mergeChange(pair: Pair): { change: Change; note: string | null; gains: string[] } {
+  const { keep, drop } = pair;
+  const had = shownLabels(keep.task);
   // It's only still in Someday when both were.
   const active = isParked(keep) !== isParked(drop);
-  const labels = [...new Set([...shownLabels(to), ...shownLabels(from)])].filter((l) => !active || !SOMEDAY.test(l.trim()));
-  const edit = {
-    ...draft.edits[keep.id],
-    ...(takesDescription({ keep, drop }) && { description: from.description }),
-    ...(labels.join() !== shownLabels(to).join() && { labels }),
-    ...(from.priority > to.priority && { priority: from.priority }),
+  const addLabels = shownLabels(drop.task).filter((l) => !had.includes(l) && !(active && isSomedayLabel(l)));
+  const dropLabels = active ? had.filter(isSomedayLabel) : [];
+  const change: Change = {
+    ...(takesDescription(pair) && { description: drop.task.description }),
+    ...(addLabels.length && { addLabels }),
+    ...(dropLabels.length && { dropLabels }),
+    ...(drop.task.priority > keep.task.priority && { priority: drop.task.priority }),
     ...(drop.deadline && (!keep.deadline || drop.deadline < keep.deadline) && { deadline: drop.deadline }),
+    ...(!keep.day && drop.day && { day: drop.day }),
+    ...(keep.minutes === null && drop.minutes !== null && { minutes: drop.minutes }),
   };
-
-  const ideas: Record<string, Idea> = {};
-  for (const [id, idea] of Object.entries(draft.ideas)) {
-    const { duplicate, duplicateId, ask, ...rest } = idea;
-    // What repeated the one that's gone repeats the one that's left.
-    if (id === keep.id && duplicateId === drop.id) ideas[id] = rest;
-    else ideas[id] = duplicateId === drop.id ? { ...idea, duplicateId: keep.id, duplicate: keep.title } : idea;
-  }
-  return {
-    ...draft,
-    ideas,
-    edits: Object.keys(edit).length ? { ...draft.edits, [keep.id]: edit } : draft.edits,
-    places: !keep.place.day && drop.place.day ? { ...draft.places, [keep.id]: drop.place } : draft.places,
-    minutes: keep.minutes === null && drop.minutes !== null ? { ...draft.minutes, [keep.id]: { value: drop.minutes, by: "you" } } : draft.minutes,
-    outcomes: { ...draft.outcomes, [drop.id]: drop.suggested ? "dismissed" : "deleted" },
-    merged: { ...draft.merged, [drop.id]: { into: keep.id, nth, ...(note && { note: { uuid: crypto.randomUUID(), text: note } }), before } },
-  };
-}
-
-/** Merge several pairs in a row, leaving out any that an earlier one made impossible. */
-export function mergeAll(data: PlanData, draft: PlanDraft, pairs: Pair[]): PlanDraft {
-  return pairs.reduce((d, pair) => {
-    // As they are after the merges before this one.
-    const now = planTasks(data, d);
-    const [keep, drop] = [pair.keep, pair.drop].map((p) => now.find((t) => t.id === p.id));
-    return keep && drop && !mergeBlock(data, { keep, drop }) ? mergeTasks(d, { keep, drop }) : d;
-  }, draft);
-}
-
-/** What `keep` gets from `drop`, in words. */
-export function mergeGains(draft: PlanDraft, pair: Pair): string[] {
-  const { keep, drop } = pair;
-  const after = mergeTasks(draft, pair);
-  const edit = after.edits[keep.id] ?? {};
-  const had = shownLabels(keep.task!);
-  const added = (edit.labels ?? []).filter((l) => !had.includes(l));
-  const woken = edit.labels && had.some((l) => SOMEDAY.test(l.trim()) && !edit.labels!.includes(l));
-  const place = after.places[keep.id];
-  return [
-    takesDescription(pair) && "description",
-    after.merged[drop.id].note && (after.merged[drop.id].note!.text.includes("\n\n") ? "notes, as a comment" : "title, as a comment"),
-    place !== draft.places[keep.id] && place?.day && `date ${shortDay(place.day)}`,
-    edit.deadline && edit.deadline !== keep.deadline && `deadline ${shortDay(edit.deadline)}`,
-    edit.priority && edit.priority !== keep.task!.priority && `priority P${5 - edit.priority}`,
-    added.length > 0 && `${added.length === 1 ? "label" : "labels"} ${added.join(", ")}`,
-    woken && "out of Someday",
-    keep.minutes === null && drop.minutes !== null && `estimate ${duration(drop.minutes)}`,
+  const note = mergeNote(pair);
+  const gains = [
+    ...addLabels.map((l) => `+ ${l}`),
+    change.minutes && `+ ${duration(change.minutes)}`,
+    change.day && `+ ${shortDay(change.day)}`,
+    change.deadline && `+ deadline ${shortDay(change.deadline)}`,
+    change.priority && `+ P${5 - change.priority}`,
+    dropLabels.length > 0 && "out of Someday",
+    change.description && "+ its description",
+    note && (note.includes("\n\n") ? "+ its notes, as a comment" : "+ the other title, as a comment"),
   ].filter((x) => typeof x === "string");
+  return { change, note, gains };
 }

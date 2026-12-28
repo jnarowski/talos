@@ -44,6 +44,13 @@ export function streamTurn(thread: string, turn: number, signal?: AbortSignal): 
   });
 }
 
+/** All of Claude's reply to a turn, once it has finished. */
+export async function readReply(thread: string, turn: number, signal?: AbortSignal): Promise<AssistantMessage | undefined> {
+  let reply: AssistantMessage | undefined;
+  for await (const m of readUIMessageStream<AssistantMessage>({ stream: streamTurn(thread, turn, signal) })) reply = m;
+  return reply;
+}
+
 /** A thread's finished turns as messages, and the turn still running, if any (its reply comes from the stream). */
 export async function loadThread(thread: string): Promise<{ messages: AssistantMessage[]; running: number | null }> {
   const messages: AssistantMessage[] = [];
@@ -52,29 +59,21 @@ export async function loadThread(thread: string): Promise<{ messages: AssistantM
     if (!page) return { messages, running: null };
     messages.push(userMessage(turn, page.message));
     if (page.status === "working") return { messages, running: turn };
-    let reply: AssistantMessage | undefined;
-    for await (const m of readUIMessageStream<AssistantMessage>({ stream: streamTurn(thread, turn) })) reply = m;
+    const reply = await readReply(thread, turn);
     if (reply) messages.push(reply);
   }
 }
 
 /** Connects `useChat` to Claude Code through Talos's Rust commands; there is no server. */
-export function assistantTransport(
-  subjectOrGetter: ThreadSubject | (() => ThreadSubject),
-  running: number | null,
-): ChatTransport<AssistantMessage> {
-  const getSubject = typeof subjectOrGetter === "function" ? subjectOrGetter : () => subjectOrGetter;
+export function assistantTransport(subject: ThreadSubject, running: number | null): ChatTransport<AssistantMessage> {
   return {
     // A reconnected reply is read again from its beginning.
     resumeStreamIsReplay: true,
     async sendMessages({ messages, abortSignal }) {
-      const subject = getSubject();
       const turn = await sendTurn(subject, messageText(messages[messages.length - 1]));
       return streamTurn(subject.threadId, turn, abortSignal);
     },
     reconnectToStream: async (options) =>
-      running === null
-        ? null
-        : streamTurn(getSubject().threadId, running, (options as { abortSignal?: AbortSignal }).abortSignal),
+      running === null ? null : streamTurn(subject.threadId, running, (options as { abortSignal?: AbortSignal }).abortSignal),
   };
 }

@@ -42,8 +42,6 @@ const EVENTS = [
   ev("next-thu-sync", "Search sync", at(13, 0, 25), at(13, 45, 25), "#4f8cc9"),
   ev("next-fri-retro", "Sprint wrap & retro", at(11, 0, 26), at(12, 0, 26), "#4f8cc9"),
 ];
-let demoEvents = [...EVENTS];
-let nextDemoEventSeq = 1;
 
 const DEMO_PROJECTS = [
   { id: "proj-inbox", name: "Inbox", inbox_project: true },
@@ -111,6 +109,9 @@ const BACKLOG_TASKS: DemoTask[] = [
   task("b4", "Ask Jordan for a mid-project check-in", null, { project_id: "proj-qf", section_id: "sec-lead", labels: ["quick"], duration: minutes(15) }),
   task("b5", "Renew the passport", null, { project_id: "proj-home", deadline: { date: "2027-02-25" } }),
   task("b7", "Return the hiking boots", "2027-01-11", { project_id: "proj-home", added_at: "2027-01-04T15:00:00Z" }),
+  task("l1", "Garage", null, { project_id: "proj-home", added_at: "2026-08-02T15:00:00Z" }),
+  task("l2", "Look into note apps", null, { project_id: "proj-home", added_at: "2026-10-05T15:00:00Z" }),
+  task("l3", "Blog post", null, { project_id: "proj-search", added_at: "2026-11-20T15:00:00Z" }),
   task("b6", "Fix the kitchen light", null, { project_id: "proj-home", labels: ["quick"] }),
 ];
 const demoComments: Record<string, { id: string; content: string; posted_at: string }[]> = {
@@ -215,7 +216,7 @@ function http(url: string, method = "GET", body?: string): unknown {
   if (url.includes("/labels")) return { results: [{ name: "suggested", color: "grey" }, { name: "deep work", color: "grape" }, { name: "quick", color: "green" }] };
   if (url.includes("todoist")) {
     const decoded = decodeURIComponent(url);
-    const activeTasks = () => [...demoTasks.values()].filter((t) => !t.checked);
+    const activeTasks = () => [...demoTasks.values()].filter((t) => !t.checked).map((t) => ({ ...t, note_count: demoComments[t.id]?.length ?? 0 }));
     if (url.includes("/completed/")) {
       const done = ["Fix the staging login for Sam", "Book the dentist", "Reply to the conference organizers"];
       return { items: done.map((content, i) => task(`done-${i}`, content, null, { checked: true })) };
@@ -239,20 +240,29 @@ function http(url: string, method = "GET", body?: string): unknown {
       const commands = JSON.parse(params.get("commands") ?? "[]") as Array<{
         type: string;
         uuid?: string;
+        temp_id?: string;
         args?: Record<string, any>;
       }>;
       const sync_status: Record<string, string> = {};
+      const temp_id_mapping: Record<string, string> = {};
       for (const cmd of commands) {
         if (!cmd.uuid) continue;
         if (cmd.type === "item_add") {
           const { content, due, ...rest } = cmd.args as { content: string; due?: { date: string } } & Partial<DemoTask>;
           const id = `created-${nextDemoTaskSeq++}`;
           demoTasks.set(id, task(id, content, due?.date ?? null, { project_id: "proj-inbox", ...rest }));
+          if (cmd.temp_id) temp_id_mapping[cmd.temp_id] = id;
+        }
+        if (cmd.type === "note_add") {
+          (demoComments[cmd.args!.item_id] ??= []).push({ id: cmd.temp_id ?? cmd.uuid, content: cmd.args!.content, posted_at: new Date().toISOString() });
+        } else if (cmd.type === "note_delete") {
+          for (const [id, list] of Object.entries(demoComments)) demoComments[id] = list.filter((c) => c.id !== cmd.args!.id);
         }
         const t = cmd.args?.id ? demoTasks.get(String(cmd.args.id)) : undefined;
         if (t) {
           if (cmd.type === "item_update") {
             if ("content" in cmd.args!) t.content = cmd.args!.content;
+            if ("description" in cmd.args!) t.description = cmd.args!.description;
             if ("priority" in cmd.args!) t.priority = cmd.args!.priority;
             if ("due" in cmd.args!) t.due = cmd.args!.due ? { ...cmd.args!.due } : null;
             if (Array.isArray(cmd.args!.labels)) t.labels = [...cmd.args!.labels];
@@ -271,11 +281,13 @@ function http(url: string, method = "GET", body?: string): unknown {
             demoTasks.delete(t.id);
           } else if (cmd.type === "item_close") {
             t.checked = true;
+          } else if (cmd.type === "item_uncomplete") {
+            t.checked = false;
           }
         }
         sync_status[cmd.uuid] = "ok";
       }
-      return { sync_status };
+      return { sync_status, temp_id_mapping };
     }
     if (url.includes("/reopen") && method === "POST") {
       const t = demoTasks.get(/\/tasks\/([^/]+)\/reopen/.exec(decoded)?.[1] ?? "");
@@ -359,27 +371,7 @@ mockIPC(
     if (cmd === "http_request") {
       return { status: 200, body: JSON.stringify(http(a.request.url, a.request.method, a.request.body)) };
     }
-    if (cmd === "calendar_events") return demoEvents.filter((e) => e.start >= a.start && e.start < a.end);
-    if (cmd === "calendar_create_event") {
-      const id = `demo-cal-${nextDemoEventSeq++}`;
-      const created = {
-        id,
-        title: String(a.title ?? "Focus Block"),
-        start: Number(a.startMs),
-        end: Number(a.endMs),
-        calendarId: String(a.calendarId ?? "work"),
-        calendar: "Work",
-        notes: a.notes ?? null,
-      };
-      demoEvents.push(ev(id, created.title, created.start, created.end, "#c9a45c"));
-      return created;
-    }
-    if (cmd === "calendar_delete_event") {
-      const id = String(a.eventId ?? "");
-      if (id.includes("@")) throw new Error("Composite occurrence IDs containing '@' cannot be deleted safely.");
-      demoEvents = demoEvents.filter((e) => e.id !== id);
-      return null;
-    }
+    if (cmd === "calendar_events") return EVENTS.filter((e) => e.start >= a.start && e.start < a.end);
     if (cmd === "assistant_threads") {
       return {
         threads: [{ id: "task-t1", status: "replied" }],
@@ -392,45 +384,25 @@ mockIPC(
       const thread = String(a.thread ?? "");
       const turns = demoPlanTurns.get(thread) ?? [];
       const [mon, tue, wed, thu, fri] = [22, 23, 24, 25, 26].map((d) => `2027-02-${d}`);
-      const tidy = String(a.message ?? "").startsWith("Tidy");
-      const patch = tidy
-        ? {
-            summary: "Sorted your suggestions and inbox.",
-            tidy: [
-              { id: "s1", place: "sec-search", priority: 2, minutes: 15, labels: ["quick"], why: "Load tests are the last step before the cutover" },
-              { id: "s2", place: "sec-search", priority: 3, minutes: 30, duplicateOf: "t2" },
-              { id: "i1", place: "sec-search", priority: 2, minutes: 45, labels: ["deep work"], why: "Useful once the last tenants move" },
-              { id: "i2", place: "proj-home", priority: 4, minutes: 10, labels: ["quick"], why: "A phone call" },
-              { id: "i3", ask: "What should this one say?" },
-              { id: "b7", minutes: 30, when: "none", why: "Most shops take returns for 30 days, so this may be too late." },
-            ],
-          }
-        : String(a.message ?? "").startsWith("Draft")
-        ? {
-            summary: "Drafted Feb 22 – 26 around your meetings, with room to spare.",
-            tasks: [
-              { id: "o2", day: mon, minutes: 45, why: "Quick win before the cutover" },
-              { id: "t4", day: mon, minutes: 30 },
-              { id: "t2", day: tue, minutes: 60, why: "Unblocks the dashboard" },
-              { id: "b3", day: tue, why: "Priya wants it before Wednesday’s demo" },
-              { id: "b1", day: thu, minutes: 120, goal: "make-search-fast", why: "Longest free stretch" },
-              { id: "g1", day: wed, minutes: 90, why: "Three tenants left" },
-              { id: "b5", day: wed, minutes: 30, why: "Short, and the form takes a week" },
-              { id: "b4", day: "any", why: "One message, whenever there’s a gap" },
-              { id: "t3", minutes: 15, why: "Prices go up next month, so it can wait a week" },
-              { id: "b2", minutes: 45, goal: "make-search-fast", why: "Nice to have, nothing depends on it" },
-              { id: "i1", minutes: 45, goal: "make-search-fast", why: "Useful after the cutover" },
-              { id: "t1", day: fri, minutes: 30, why: "Priya is waiting" },
-            ],
-          }
-        : { summary: "Moved the fallback flags to Friday.", tasks: [{ id: "o2", day: fri }] };
-      const replyText = [
-        tidy ? "One suggestion repeats a task you have, and one title is too vague to file." : "The search work comes first, with the brief done before Wednesday’s demo. Wednesday is the tightest day.",
-        "",
-        "```talos-plan-patch",
-        JSON.stringify(patch, null, 2),
-        "```",
-      ].join("\n");
+      const proposals = [
+        { id: "s1", place: "sec-search", priority: 2, minutes: 15, day: mon, why: "Load tests are the last step before the cutover." },
+        { id: "s2", place: "sec-search", duplicateOf: "t2" },
+        { id: "i1", place: "sec-search", priority: 2, minutes: 45, labels: ["deep work"], day: thu, why: "Useful once the last tenants have moved." },
+        { id: "i2", place: "proj-home", minutes: 15, labels: ["quick"], day: tue, why: "A phone call between two meetings." },
+        { id: "i3" },
+        { id: "b7", remove: "delete", why: "Most shops take returns for 30 days, and this is six weeks old." },
+        { id: "l1", remove: "delete", why: "There’s no telling what done looks like, and nothing depends on it." },
+        { id: "l2", title: "List three note apps and what each costs", remove: "someday", why: "Four months old, and it moves no goal." },
+        { id: "l3", title: "Outline a post on the search cutover", why: "It fits your lead goal but had no next step." },
+        { id: "b1", day: wed, minutes: 120, why: "Your longest open stretch, two days before the deadline." },
+        { id: "b5", day: tue, minutes: 30, why: "Short, and the form takes a week." },
+        { id: "b3", day: tue, why: "Priya wants it before Wednesday’s demo." },
+        { id: "g1", day: mon, minutes: 90, why: "Three tenants left, and Monday is quiet." },
+        { id: "t1", day: mon, minutes: 30, why: "Priya is waiting on this." },
+        { id: "o2", day: thu, minutes: 45, why: "Quick once the cutover is done." },
+        { id: "b4", day: fri, why: "One message, whenever there’s a gap." },
+      ];
+      const replyText = ["```talos-plan-patch", JSON.stringify({ proposals }, null, 2), "```"].join("\n");
       turns.push({
         message: String(a.message ?? ""),
         lines: [JSON.stringify({ type: "assistant", message: { id: `m-plan-${turns.length + 1}`, content: [{ type: "text", text: replyText }] } })],

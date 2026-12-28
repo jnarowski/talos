@@ -101,7 +101,7 @@ const WEEKLY_STUDIO_LABEL: &str = "weekly-studio";
 
 /// Open (or focus) the full-screen-capable Weekly Studio window on the active display.
 /// Async so `WebviewWindowBuilder::build()` (which dispatches to the main thread) cannot deadlock.
-/// `view` goes straight to `recap`, `plan` or `tidy` (Plan's Tidy up list).
+/// `view` goes straight to `recap` or `plan`.
 pub(crate) async fn show_weekly_studio(app: AppHandle, view: Option<&str>) -> Result<(), String> {
     let bounds = {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -144,9 +144,7 @@ pub(crate) async fn show_weekly_studio(app: AppHandle, view: Option<&str>) -> Re
     .resizable(true)
     .transparent(false)
     .shadow(true)
-    .visible(false)
-    // Tauri's own file-drop handler swallows HTML drag and drop, which the Plan screen needs.
-    .disable_drag_drop_handler();
+    .visible(false);
 
     if let Some(b) = bounds {
         builder = builder
@@ -588,8 +586,6 @@ pub fn run() {
             embed::embed_close,
             calendar::calendar_events,
             calendar::calendar_list,
-            calendar::calendar_create_event,
-            calendar::calendar_delete_event,
             focus::focus_start,
             focus::focus_stop,
             focus::focus_widget_ready,

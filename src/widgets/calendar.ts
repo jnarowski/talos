@@ -28,33 +28,7 @@ export type CalEvent = {
 /** A calendar from macOS Calendar; `source` is its account (e.g. "iCloud"). */
 export type CalInfo = { id: string; title: string; source: string; color: string };
 
-/** Event returned by `calendar_create_event`. */
-export type CreatedCalEvent = {
-  id: string;
-  title: string;
-  start: number;
-  end: number;
-  calendarId: string;
-  calendar: string;
-  notes?: string | null;
-};
-
 export const fetchCalendars = () => invoke<CalInfo[]>("calendar_list");
-
-export const createCalendarEvent = (params: {
-  title: string;
-  startMs: number;
-  endMs: number;
-  calendarId?: string | null;
-  notes?: string | null;
-}) =>
-  invoke<CreatedCalEvent>("calendar_create_event", {
-    title: params.title,
-    startMs: params.startMs,
-    endMs: params.endMs,
-    calendarId: params.calendarId ?? null,
-    notes: params.notes ?? null,
-  });
 
 /** The calendars your Agenda widgets show, so the plan counts the same meetings. Null means all of them. */
 export async function agendaCalendars(): Promise<string[] | null> {
@@ -63,8 +37,6 @@ export async function agendaCalendars(): Promise<string[] | null> {
   const picked = Object.values(widgets).filter((w) => w.type === "agenda").map((w) => w.config?.calendars ?? []);
   return picked.length && picked.every((ids) => ids.length) ? [...new Set(picked.flat())] : null;
 }
-
-export const deleteCalendarEvent = (eventId: string) => invoke<void>("calendar_delete_event", { eventId });
 
 /**
  * Events from the start of today through the end of `days` days, sorted by start.

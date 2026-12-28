@@ -21,30 +21,27 @@ type LoadState =
   | { kind: "error"; message: string }
   | { kind: "ready"; week: WeekData };
 
-/** What the menu bar item you picked asks for: `tidy` is Plan's Tidy up list. */
-type View = "recap" | "plan" | "tidy";
-const viewAsked = () => new URLSearchParams(window.location.search).get("view") as View | null;
-const tabFor = (view: View | null) => (view === "plan" || view === "tidy" ? "plan" : "recap");
+type View = "recap" | "plan";
+/** What the menu bar item you picked asks for. */
+const viewAsked = (): View => (new URLSearchParams(window.location.search).get("view") === "plan" ? "plan" : "recap");
 
 export type WeeklyStudioAppProps = {
-  initialTab?: "recap" | "plan";
+  initialTab?: View;
 };
 
 export default function WeeklyStudioApp({
   initialTab,
 }: WeeklyStudioAppProps = {}) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const [tab, setTab] = useState<"recap" | "plan">(() => initialTab ?? tabFor(viewAsked()));
-  // Once opened, Plan stays mounted so Claude's reply and your changes survive a look at Recap.
+  const [tab, setTab] = useState<View>(() => initialTab ?? viewAsked());
+  // Once opened, Plan stays mounted so Claude's reply and what you decided survive a look at Recap.
   const [planOpened, setPlanOpened] = useState(tab === "plan");
-  const [tidyRequests, setTidyRequests] = useState(() => (viewAsked() === "tidy" ? 1 : 0));
   // The same menu items, when the window is already open.
   useEffect(
     () =>
       subscribe<View>("weekly-studio-view", (view) => {
-        setTab(tabFor(view));
-        if (tabFor(view) === "plan") setPlanOpened(true);
-        if (view === "tidy") setTidyRequests((n) => n + 1);
+        setTab(view);
+        if (view === "plan") setPlanOpened(true);
       }),
     [],
   );
@@ -112,11 +109,6 @@ export default function WeeklyStudioApp({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      const active = document.activeElement;
-      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
-        active.blur();
-        return;
-      }
       e.preventDefault();
       closeStudio();
     };
@@ -124,7 +116,7 @@ export default function WeeklyStudioApp({
     return () => window.removeEventListener("keydown", onKey);
   }, [closeStudio]);
 
-  const showTab = (next: "recap" | "plan") => {
+  const showTab = (next: View) => {
     setTab(next);
     if (next === "plan") setPlanOpened(true);
   };
@@ -134,7 +126,7 @@ export default function WeeklyStudioApp({
   return (
     <Tabs
       value={tab}
-      onValueChange={(v) => showTab(v as "recap" | "plan")}
+      onValueChange={(v) => showTab(v as View)}
       className="flex h-screen w-screen flex-col gap-0 bg-[#111110] text-[#eeece6] select-text"
     >
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-0 border-b border-solid border-white/[0.065] bg-[#111110] px-6">
@@ -236,7 +228,7 @@ export default function WeeklyStudioApp({
               forceMount={planOpened || undefined}
               className="mt-0 min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
             >
-              <PlanScreen week={week} personalHidden={personalHidden} active={tab === "plan"} tidyRequests={tidyRequests} />
+              <PlanScreen week={week} personalHidden={personalHidden} active={tab === "plan"} />
             </TabsContent>
           </>
         )}

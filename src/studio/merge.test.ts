@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../widgets/todoist";
-import { findRepeats, findTwins, keepApart, mergeAll, mergeBlock, mergeGains, mergePair, mergeTasks, pairKey, sameTitle } from "./merge";
-import { cleanupGroups, tidyGroups, undoTidy } from "./tidy";
-import { type PlanData, clearPlan, emptyDraft, hasPlanChanges, planTasks } from "./weekPlan";
+import { findPairs, mergeBlock, mergeChange, mergePair, pairKey, sameTitle } from "./merge";
+import type { Proposal } from "./queue";
+import { MON, context, minutes, task as base } from "./testing";
+import { type PlanData, planTasks } from "./weekPlan";
 
-const task = (id: string, content: string, extra: Partial<Task> = {}): Task => ({ id, content, priority: 1, due: null, labels: [], project_id: "work", ...extra });
-const make = (...tasks: Task[]): PlanData => ({ tasks, projects: [{ id: "work", name: "Work" }, { id: "agent", name: "Agent" }], sections: [], comments: {}, events: [], goals: [] });
-const repeats = (...tasks: Task[]) => {
-  const data = make(...tasks);
-  return [...findRepeats(data, planTasks(data, emptyDraft()))].map(([id, keep]) => [id, keep.id]);
+const task = (id: string, content: string, extra: Partial<Task> = {}) => base(id, { content, ...extra });
+const make = (...tasks: Task[]) => context(tasks).data;
+const pairs = (data: PlanData, proposals: Record<string, Proposal> = {}, apart: string[] = []) => findPairs(data, planTasks(data), proposals, apart).map((p) => [p.keep.id, p.drop.id]);
+const pairOf = (data: PlanData) => {
+  const [a, b] = planTasks(data);
+  return mergePair(data, b, a);
 };
 
 it("knows the same title when it sees one", () => {
@@ -19,122 +21,78 @@ it("knows the same title when it sees one", () => {
   expect(sameTitle("Call Tom", "Email Tom")).toBe(false);
 });
 
-describe("findRepeats", () => {
+describe("findPairs", () => {
   it("keeps the real task over the suggestion, whichever comes first", () => {
-    expect(repeats(task("s", "Book the dentist", { labels: ["suggested"], project_id: "agent" }), task("a", "Book dentist"))).toEqual([["s", "a"]]);
+    expect(pairs(make(task("s", "Book the dentist", { labels: ["suggested"], project_id: "agent" }), task("a", "Book dentist")))).toEqual([["a", "s"]]);
   });
   it("leaves out subtasks, repeating tasks and your agents' work", () => {
-    const again = { due: { date: "2026-12-28", is_recurring: true } };
-    expect(repeats(task("a", "Book dentist"), task("b", "Book dentist", { parent_id: "x" }), task("c", "Book dentist", again), task("d", "Book dentist", { project_id: "agent" }))).toEqual([]);
+    const again = { due: { date: MON, is_recurring: true } };
+    expect(pairs(make(task("a", "Book dentist"), task("b", "Book dentist", { parent_id: "x" }), task("c", "Book dentist", again), task("d", "Book dentist", { project_id: "agent" })))).toEqual([]);
+  });
+  it("has each task in one pair, the same titles first, then what Claude noticed", () => {
+    const data = make(task("a", "Book dentist"), task("b", "Book the dentist"), task("c", "Teeth"));
+    const claude = { c: { duplicateOf: "a" } };
+    expect(pairs(data, claude)).toEqual([["a", "b"]]);
+    // Once those two aren't the same, the other pair comes up. And never again one you kept apart.
+    expect(pairs(data, claude, [pairKey("b", "a")])).toEqual([["a", "c"]]);
+    expect(pairs(data, claude, [pairKey("a", "b"), pairKey("a", "c")])).toEqual([]);
   });
 });
 
-describe("mergeTasks", () => {
-  const pairOf = (data: PlanData) => {
-    const [a, b] = planTasks(data, emptyDraft());
-    return mergePair(data, b, a);
-  };
-  it("carries over what's missing, keeps what's there, and can be taken back", () => {
+describe("mergeChange", () => {
+  it("carries over what's missing and keeps what's there", () => {
     const data = make(
       task("a", "Book dentist", { description: "Dr. Lee", labels: ["quick"] }),
-      task("b", "Book the dentist", { description: "Before March", priority: 4, labels: ["home"], due: { date: "2027-01-05" }, deadline: { date: "2027-02-01" }, duration: { amount: 10, unit: "minute" } }),
+      task("b", "Book the dentist", { description: "Before March", priority: 4, labels: ["home"], due: { date: "2027-01-05" }, deadline: { date: "2027-02-01" }, duration: minutes(10) }),
     );
-    const before = emptyDraft();
-    const draft = mergeTasks(before, pairOf(data)!);
-    expect(planTasks(data, draft)).toMatchObject([{ id: "a", minutes: 10, deadline: "2027-02-01", place: { day: "2027-01-05" }, task: { priority: 4, labels: ["quick", "home"], description: "Dr. Lee" } }]);
-    expect(draft.merged.b.note?.text).toBe("Merged from “Book the dentist”\n\nBefore March");
-    expect(hasPlanChanges(draft)).toBe(false);
-    expect(clearPlan(draft, "2026-12-28")).toMatchObject({ places: draft.places, minutes: draft.minutes, edits: draft.edits, merged: draft.merged });
-    expect(undoTidy(draft, "b")).toEqual(before);
+    expect(mergeChange(pairOf(data)!)).toEqual({
+      change: { addLabels: ["home"], priority: 4, deadline: "2027-02-01", day: "2027-01-05", minutes: 10 },
+      note: "Merged from “Book the dentist”\n\nBefore March",
+      gains: ["+ home", "+ 10m", "+ Jan 5", "+ deadline Feb 1", "+ P1", "+ its notes, as a comment"],
+    });
   });
   it("makes notes a comment, and never says what's already there", () => {
-    const note = (a: Partial<Task>, b: Partial<Task>, title = "Book the dentist") => {
+    const merged = (a: Partial<Task>, b: Partial<Task>, title = "Book the dentist") => {
       const data = make(task("a", "Book dentist", a), task("b", title, b));
       data.comments = { a: [{ id: "1", content: "Ask Pam first", posted_at: "" }] };
-      const draft = mergeTasks(emptyDraft(), pairOf(data)!);
-      return [draft.edits.a?.description, draft.merged.b.note?.text];
+      const { change, note } = mergeChange(pairOf(data)!);
+      return [change.description, note];
     };
-    expect(note({ note_count: 1 }, {})).toEqual([undefined, undefined]);
+    expect(merged({ note_count: 1 }, {})).toEqual([undefined, null]);
     // An empty description takes the other one's.
-    expect(note({ note_count: 1 }, { description: "Before March" })).toEqual(["Before March", undefined]);
-    expect(note({ note_count: 1, description: "Before March, Dr. Lee" }, { description: "Before March" })).toEqual([undefined, undefined]);
-    expect(note({ note_count: 1, description: "Dr. Lee" }, { description: "Ask Pam first" })).toEqual([undefined, undefined]);
+    expect(merged({ note_count: 1 }, { description: "Before March" })).toEqual(["Before March", null]);
+    expect(merged({ note_count: 1, description: "Before March, Dr. Lee" }, { description: "Before March" })).toEqual([undefined, null]);
+    expect(merged({ note_count: 1, description: "Dr. Lee" }, { description: "Ask Pam first" })).toEqual([undefined, null]);
     // A different title or a link is worth keeping.
-    expect(note({ note_count: 1 }, {}, "Book [the dentist](https://example.com)")[1]).toBe("Merged from “Book [the dentist](https://example.com)”");
-  });
-  it("merges three into one, and takes back the later ones with an earlier one", () => {
-    const data = make(task("a", "Book dentist", { labels: ["quick"], description: "Dr. Lee" }), task("b", "Book the dentist", { labels: ["home"], description: "Same" }), task("c", "Book a dentist", { priority: 4, description: "Same" }));
-    const pairs = findTwins(data, planTasks(data, emptyDraft()), emptyDraft(), []).map((w) => mergePair(data, w.task, w.other)!);
-    const draft = mergeAll(data, emptyDraft(), pairs);
-    expect(planTasks(data, draft)).toMatchObject([{ id: "a", task: { labels: ["quick", "home"], priority: 4 } }]);
-    // They said the same, so it's added once.
-    expect(Object.values(draft.merged).filter((m) => m.note)).toHaveLength(1);
-    expect(undoTidy(draft, "b")).toEqual(emptyDraft());
-    expect(planTasks(data, undoTidy(draft, "c")).map((t) => t.id)).toEqual(["a", "c"]);
+    expect(merged({ note_count: 1 }, {}, "Book [the dentist](https://example.com)")[1]).toBe("Merged from “Book [the dentist](https://example.com)”");
   });
   it("keeps the active one of the two, and never parks it", () => {
-    const data = make(task("a", "Book dentist", { labels: ["Someday"] }), task("b", "Book the dentist", { labels: ["quick"] }));
-    const pair = pairOf(data)!;
+    const pair = pairOf(make(task("a", "Book dentist", { labels: ["Someday"] }), task("b", "Book the dentist", { labels: ["quick"] })))!;
     expect(pair.keep.id).toBe("b");
-    expect(mergeTasks(emptyDraft(), pair).edits).toEqual({});
-    const other = { keep: pair.drop, drop: pair.keep };
-    expect(mergeTasks(emptyDraft(), other).edits.a.labels).toEqual(["quick"]);
-    expect(mergeGains(emptyDraft(), other)).toEqual(["label quick", "out of Someday"]);
+    expect(mergeChange(pair).change).toEqual({});
+    expect(mergeChange({ keep: pair.drop, drop: pair.keep })).toMatchObject({ change: { addLabels: ["quick"], dropLabels: ["Someday"] }, gains: ["+ quick", "out of Someday"] });
   });
-  it("won't lose subtasks or notes that aren't loaded", () => {
-    expect(pairOf(make(task("a", "X y"), task("b", "X y"), task("c", "Sub", { parent_id: "b" })))).toMatchObject({ keep: { id: "b" }, drop: { id: "a" } });
-    expect(pairOf(make(task("a", "X y"), task("b", "X y"), task("c", "Sub", { parent_id: "b" }), task("d", "Sub", { parent_id: "a" })))).toBeNull();
+});
+
+describe("what can't be merged", () => {
+  it("won't lose subtasks, files or notes that aren't loaded", () => {
+    const sub = (id: string, parent_id: string) => task(id, "Sub", { parent_id });
+    expect(pairOf(make(task("a", "X y"), task("b", "X y"), sub("c", "b")))).toMatchObject({ keep: { id: "b" }, drop: { id: "a" } });
+    expect(pairOf(make(task("a", "X y"), task("b", "X y"), sub("c", "b"), sub("d", "a")))).toBeNull();
     expect(pairOf(make(task("a", "X y", { note_count: 1 }), task("b", "X y", { note_count: 1 })))).toBeNull();
-    const file = make(task("a", "X y"), task("b", "X y", { note_count: 1 }), task("c", "Sub", { parent_id: "a" }));
+    const file = make(task("a", "X y"), task("b", "X y", { note_count: 1 }), sub("c", "a"));
     file.comments = { b: [{ id: "1", content: "Scan", posted_at: "", file_attachment: { file_name: "scan.pdf" } }] };
     expect(pairOf(file)).toBeNull();
   });
-});
-
-it("says why two tasks can't merge", () => {
-  const block = (...tasks: Task[]) => {
-    const data = make(...tasks);
-    const [keep, drop] = planTasks(data, emptyDraft());
-    return mergeBlock(data, { keep, drop });
-  };
-  expect(block(task("a", "X y"), task("b", "X y"))).toBeNull();
-  expect(block(task("a", "X y"), task("b", "X y"), task("c", "Sub", { parent_id: "b" }))).toContain("has subtasks");
-  expect(block(task("a", "X y"), task("b", "X y", { due: { date: "2026-12-28", is_recurring: true } }))).toContain("repeats");
-  expect(block(task("a", "X y", { labels: ["suggested"] }), task("b", "X y"))).toContain("suggestion");
-});
-
-it("says what the task you keep gets", () => {
-  const gains = (a: Task, b: Task) => {
-    const [keep, drop] = planTasks(make(a, b), emptyDraft());
-    return mergeGains(emptyDraft(), { keep, drop });
-  };
-  expect(gains(task("a", "X y"), task("b", "X y"))).toEqual([]);
-  expect(gains(task("a", "Book dentist"), task("b", "Book the dentist"))).toEqual([]);
-  expect(gains(task("a", "Call the dentist"), task("b", "Teeth"))).toEqual(["title, as a comment"]);
-  expect(gains(task("a", "X y", { description: "Mine" }), task("b", "X y", { description: "Hm" }))).toEqual(["notes, as a comment"]);
-  expect(gains(task("a", "X y"), task("b", "X y", { description: "Hm", priority: 4, labels: ["home"], due: { date: "2027-01-05" }, duration: { amount: 10, unit: "minute" } }))).toEqual(["description", "date Jan 5", "priority P1", "label home", "estimate 10m"]);
-});
-
-describe("findTwins", () => {
-  const data = make(task("a", "Book dentist"), task("b", "Book the dentist", { labels: ["Someday"] }), task("c", "Teeth", { due: { date: "2026-10-01" } }));
-  const claude = { ...emptyDraft(), ideas: { c: { duplicateId: "a", duplicate: "Book dentist", ask: "Same?", projectId: "work" }, a: { duplicateId: "c" } } };
-  const find = (apart: string[], draft = claude) => findTwins(data, planTasks(data, draft), draft, apart);
-  it("lists every pair once, wherever the tasks are, the same titles first", () => {
-    expect(find([]).map((w) => [w.task.id, w.other.id, w.same])).toEqual([["b", "a", true], ["a", "c", false]]);
-  });
-  it("leaves out pairs you kept, and forgets what Claude asked about them", () => {
-    expect(find([pairKey("b", "a"), pairKey("a", "c")])).toEqual([]);
-    expect(keepApart(claude, [pairKey("a", "c")]).ideas).toEqual({ a: {}, c: { projectId: "work" } });
-    expect(keepApart(claude, [pairKey("a", "b")])).toBe(claude);
-  });
-  it("puts both tasks in Duplicates and nowhere else until you decide", () => {
-    const groups = (apart: string[]) => tidyGroups(planTasks(data, claude), data, claude, "2026-12-28", "work", find(apart)).map((g) => [g.id, g.tasks.map((t) => t.id)]);
-    expect(groups([])).toEqual([["duplicate", ["b", "a"]]]);
-    expect(groups([pairKey("a", "c")])).toEqual([["duplicate", ["b"]], ["attention", ["c"]]]);
-  });
-  it("shows a project's pairs while you clean it up", () => {
-    const tasks = planTasks(data, claude);
-    expect(cleanupGroups([tasks[2]], data, claude, "work", find([])).map((g) => [g.id, g.tasks.map((t) => t.id)])).toEqual([["duplicate", ["a"]]]);
-    expect(cleanupGroups([tasks[2]], data, claude, "agent", find([]))).toEqual([]);
+  it("says why", () => {
+    const block = (...tasks: Task[]) => {
+      const data = make(...tasks);
+      const [keep, drop] = planTasks(data);
+      return mergeBlock(data, { keep, drop });
+    };
+    expect(block(task("a", "X y"), task("b", "X y"))).toBeNull();
+    expect(block(task("a", "X y"), task("b", "X y"), task("c", "Sub", { parent_id: "b" }))).toContain("has subtasks");
+    expect(block(task("a", "X y"), task("b", "X y", { due: { date: MON, is_recurring: true } }))).toContain("repeats");
+    expect(block(task("a", "X y", { labels: ["suggested"] }), task("b", "X y"))).toContain("suggestion");
   });
 });

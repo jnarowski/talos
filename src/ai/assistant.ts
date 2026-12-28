@@ -29,9 +29,7 @@ export type ThreadSubject = {
   threadId: string;
   title: string;
   context: string;
-  /** Re-attach fresh `<context>` on resumed turns (used by Weekly Studio planner). */
-  refreshContext?: boolean;
-  /** Optional specialized mode (`"weekly-plan"` keeps external Todoist/Calendar read-only and emits plan patches). */
+  /** `"weekly-plan"` gives Claude no tools: it answers with proposals for the Plan screen. */
   mode?: "weekly-plan";
 };
 
@@ -46,12 +44,8 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export const listThreads = () => call<Threads>("assistant_threads");
 export const chooseFolder = () => call<void>("assistant_choose_folder");
-export const sendTurn = ({ threadId, title, context, refreshContext, mode }: ThreadSubject, message: string) => {
-  const args: Record<string, unknown> = { thread: threadId, title, context, message };
-  if (refreshContext !== undefined) args.refreshContext = refreshContext;
-  if (mode !== undefined) args.mode = mode;
-  return call<number>("assistant_send", args);
-};
+export const sendTurn = ({ threadId, title, context, mode }: ThreadSubject, message: string) =>
+  call<number>("assistant_send", { thread: threadId, title, context, message, ...(mode && { mode }) });
 export const readTurn = (thread: string, turn: number, offset: number) =>
   call<TurnPage | null>("assistant_read", { thread, turn, offset });
 export const stopTurn = (thread: string) => call<void>("assistant_stop", { thread });

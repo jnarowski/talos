@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agendaRange, durationLabel, freeLabel, freeMinutes, freeSlots, mergeAgenda, nowIndex } from "./agenda";
+import { agendaRange, durationLabel, freeLabel, freeSlots, mergeAgenda, nowIndex } from "./agenda";
 import type { CalEvent } from "./calendar";
 import type { Task } from "./todoist";
 
@@ -79,32 +79,6 @@ describe("nowIndex", () => {
   });
 });
 
-describe("freeMinutes", () => {
-  const early = new Date(2026, 10, 3, 6);
-  const day = "2026-11-03";
-
-  it("is the whole window on an empty day", () => {
-    expect(freeMinutes([], day, early)).toBe(360);
-  });
-
-  it("subtracts events, merging overlaps and clipping to the window", () => {
-    const events = [event("a", 3, 10), { ...event("b", 3, 10), end: new Date(2026, 10, 3, 12).getTime() }, event("c", 3, 14), event("d", 3, 8)];
-    expect(freeMinutes(events, day, early)).toBe(180); // 9-10 and 12-2
-  });
-
-  it("ignores all-day events", () => {
-    expect(freeMinutes([{ ...event("holiday", 3, 10), allDay: true }], day, early)).toBe(360);
-  });
-
-  it("only counts what's left of today", () => {
-    expect(freeMinutes([], day, new Date(2026, 10, 3, 13))).toBe(120);
-  });
-
-  it("is null once the window has passed", () => {
-    expect(freeMinutes([], day, new Date(2026, 10, 3, 15))).toBeNull();
-  });
-});
-
 describe("freeSlots", () => {
   const early = new Date(2026, 10, 3, 6);
   const at = (h: number) => new Date(2026, 10, 3, h).getTime();
@@ -115,6 +89,11 @@ describe("freeSlots", () => {
       { start: at(9), end: at(10) },
       { start: at(12), end: at(14) },
     ]);
+  });
+
+  it("ignores all-day events, clips to the window, and is null once it has passed", () => {
+    expect(freeSlots([{ ...event("holiday", 3, 10), allDay: true }, event("early", 3, 8)], "2026-11-03", early)).toEqual([{ start: at(9), end: at(15) }]);
+    expect(freeSlots([], "2026-11-03", new Date(2026, 10, 3, 15))).toBeNull();
   });
 
   it("starts from now on today", () => {

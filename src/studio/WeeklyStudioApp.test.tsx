@@ -8,7 +8,7 @@ import WeeklyStudioApp from "./WeeklyStudioApp";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let weekResponse: { content: string; mtime: number } | null | Error = null;
-let assistantTurns: Array<{ message: string; lines: string[]; status: "working" | "replied" }> = [];
+let tasks: object[] = [];
 const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
   if (cmd === "read_config_file" && args?.name === "week.json") {
     if (weekResponse instanceof Error) throw weekResponse;
@@ -16,26 +16,12 @@ const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => 
   }
   if (cmd === "write_config_file") return 99;
   if (cmd === "calendar_events") return [];
-  if (cmd === "assistant_threads") {
-    return { threads: [], folder: "/Users/alex/notes", folder_exists: true, claude_found: true };
+  if (cmd === "assistant_threads") return { threads: [], folder: "/Users/alex/notes", folder_exists: true, claude_found: false };
+  if (cmd === "http_request") {
+    const { url } = args?.request as { url: string };
+    const results = url.includes("/projects") ? [{ id: "in", name: "Inbox", inbox_project: true }] : url.includes("/tasks/filter") ? tasks : [];
+    return { status: 200, body: JSON.stringify({ results }) };
   }
-  if (cmd === "assistant_send") {
-    const a = (args ?? {}) as Record<string, unknown>;
-    return assistantTurns.push({ message: String(a.message ?? ""), lines: [], status: "working" });
-  }
-  if (cmd === "assistant_read") {
-    const a = (args ?? {}) as Record<string, unknown>;
-    const t = assistantTurns[Number(a.turn) - 1];
-    if (!t) return null;
-    return {
-      message: t.message,
-      lines: t.lines.slice(Number(a.offset ?? 0)),
-      offset: t.lines.length,
-      status: t.status,
-      error: null,
-    };
-  }
-  if (cmd === "http_request") return { status: 200, body: JSON.stringify({ results: [] }) };
   return undefined;
 });
 
@@ -55,7 +41,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 beforeEach(() => {
   invokeMock.mockClear();
   weekResponse = { content: JSON.stringify(weekFixture), mtime: 1 };
-  assistantTurns = [];
+  tasks = [];
   localStorage.clear();
 });
 
@@ -116,35 +102,10 @@ describe("WeeklyStudioApp", () => {
       const opened = await renderStudio();
       try {
         expect(shown(opened.el)).toBe(label);
-        expect(opened.el.querySelector(".tidy-view")).toBeNull();
       } finally {
         opened.unmount();
         window.history.replaceState(null, "", "?");
       }
-    }
-  });
-
-  it("goes to Tidy up from the menu bar, whether or not the window is open", async () => {
-    const { el, unmount } = await renderStudio();
-    try {
-      for (let i = 0; i < 2; i++) {
-        await act(async () => listeners["weekly-studio-view"]({ payload: "tidy" }));
-        await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
-        expect(el.querySelector(".tidy-view")).not.toBeNull();
-        await act(async () => el.querySelector<HTMLElement>(".tidy-skip")!.click());
-        expect(el.querySelector(".tidy-view")).toBeNull();
-        await switchTab(el, "Recap");
-      }
-    } finally {
-      unmount();
-    }
-    window.history.replaceState(null, "", "?view=tidy");
-    const opened = await renderStudio();
-    try {
-      expect(opened.el.querySelector(".tidy-view")).not.toBeNull();
-    } finally {
-      opened.unmount();
-      window.history.replaceState(null, "", "?");
     }
   });
 
@@ -225,7 +186,7 @@ describe("WeeklyStudioApp", () => {
       await switchTab(el, "Plan");
       await act(async () => void (await new Promise((r) => setTimeout(r, 40))));
       expect(el.querySelector(".plan-screen")).not.toBeNull();
-      expect(el.querySelector('[aria-label="New task"]')).not.toBeNull();
+      expect(el.querySelector(".plan-finished")?.textContent).toContain("Nothing to decide");
     } finally {
       unmount();
     }
@@ -275,36 +236,17 @@ describe("WeeklyStudioApp", () => {
     }
   });
 
-  it("blurs a focused field on Escape instead of closing the studio", async () => {
+  it("keeps what you decided while you look at Recap", async () => {
+    tasks = [{ id: "a", content: "Call the bank", priority: 1, due: null, labels: [], project_id: "in" }];
     const { el, unmount } = await renderStudio({ initialTab: "plan" });
     try {
-      await act(async () => void el.querySelector<HTMLButtonElement>(".plan-ask")!.click());
-      const box = el.querySelector<HTMLTextAreaElement>(".plan-chat textarea")!;
-      box.focus();
-      expect(document.activeElement).toBe(box);
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      });
-      expect(document.activeElement).not.toBe(box);
-      expect(invokeMock).not.toHaveBeenCalledWith("close_weekly_studio", undefined);
-    } finally {
-      unmount();
-    }
-  });
-
-  it("keeps your unsaved plan while you look at Recap", async () => {
-    const { el, unmount } = await renderStudio({ initialTab: "plan" });
-    try {
-      const add = el.querySelector<HTMLInputElement>('[aria-label="New task"]')!;
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(add, "Call the bank");
-        add.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await act(async () => void add.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-      expect(el.querySelector("[data-card]")?.textContent).toContain("Call the bank");
+      await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" })));
+      expect(el.querySelector(".plan-decided")?.textContent).toContain("Call the bank");
       await switchTab(el, "Recap");
+      // The keys are Plan's only while it's showing.
+      await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "z" })));
       await switchTab(el, "Plan");
-      expect(el.querySelector("[data-card]")?.textContent).toContain("Call the bank");
+      expect(el.querySelector(".plan-decided")?.textContent).toContain("Call the bank");
     } finally {
       unmount();
     }

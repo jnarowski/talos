@@ -1,91 +1,101 @@
 import { describe, expect, it } from "vitest";
 import weekFixture from "../widgets/fixtures/week.json";
-import type { Task } from "../widgets/todoist";
-import type { WeekData } from "../widgets/week";
 import type { QuarterlyFocus } from "../widgets/quarterlyFocus";
-import { applyPatch, planContext, readPatches, showReply, withSuccess } from "./planClaude";
-import { type PlanContext, emptyDraft, planTasks, setMinutes } from "./weekPlan";
+import type { WeekData } from "../widgets/week";
+import { type ContextOptions, planContext, readProposals, withSuccess } from "./planClaude";
+import { type Selection, findTargets } from "./queue";
+import { reviewNote } from "./review";
+import { MON, OLD, TUE, WED, context, event, minutes, task } from "./testing";
+import { planTasks } from "./weekPlan";
 
-const MON = "2026-12-28";
-const task = (id: string, extra: Partial<Task> = {}): Task => ({ id, content: `Task ${id}`, priority: 1, due: null, labels: [], ...extra });
-const event = { id: "e", title: "Standup", start: new Date(`${MON}T09:00`).getTime(), end: new Date(`${MON}T10:00`).getTime(), allDay: false, calendar: "Work", color: "", optional: false };
-const ctx: PlanContext = {
-  data: {
-    tasks: [task("a", { duration: { amount: 60, unit: "minute" } }), task("b", { description: "Long story" }), task("s", { labels: ["suggested"] }), task("later", { labels: ["Someday"] })],
-    projects: [], sections: [], events: [event], goals: [{ id: "ship", title: "Ship" }],
-    comments: { b: [{ id: "c", content: "Finish before January", posted_at: "2026-12-20T00:00:00Z" }] },
+const LABELS = ["quick", "deep work"];
+const ctx = context(
+  [
+    task("in", { project_id: "in", description: "Long story" }),
+    task("late", { due: { date: "2026-12-10" }, added_at: OLD, priority: 4, note_count: 2 }),
+    task("goal", { project_id: "qf", section_id: "ship", duration: minutes(60) }),
+    task("link", { content: "Read [the brief](https://example.com)" }),
+    task("later", { labels: ["Someday"] }),
+    task("bot", { project_id: "agent" }),
+  ],
+  {
+    events: [event("Standup", MON, "09:00", "10:00"), event("Holiday", TUE, "00:00", "23:59", { allDay: true })],
+    comments: { late: [{ id: "1", content: "Finish before January", posted_at: "2026-12-20T00:00:00Z" }, { id: "2", content: reviewNote("left as it is."), posted_at: "2026-12-21T00:00:00Z" }] },
   },
-  hours: { start: 9, end: 15, includeWeekend: false },
-  now: new Date("2026-12-26T10:00"),
-};
-const reply = (patch: unknown) => `Here you go.\n\n\`\`\`talos-plan-patch\n${JSON.stringify(patch)}\n\`\`\``;
-const find = (draft: ReturnType<typeof emptyDraft>, id: string) => planTasks(ctx.data, draft).find((t) => t.id === id)!;
+);
+const tasks = planTasks(ctx.data);
 
-describe("applyPatch", () => {
-  it("places tasks, falling back to a free slot when the time is taken", () => {
-    const { draft, changed, skipped } = applyPatch(emptyDraft(), ctx, { tasks: [{ id: "b", day: MON, start: "09:30", minutes: 45, goal: "ship", why: "Due soon" }, { id: "a", day: "any" }] }, MON);
-    expect([changed, skipped]).toEqual([2, []]);
-    expect(find(draft, "b")).toMatchObject({ place: { day: MON, start: 600 }, minutes: 45, guessed: true, goalId: "ship", why: "Due soon" });
-    expect(find(draft, "a").place).toEqual({ day: "2027-01-01", start: null });
+describe("readProposals", () => {
+  const read = (proposals: unknown) => readProposals(`\`\`\`talos-plan-patch\n${JSON.stringify({ proposals })}\n\`\`\``, ctx, tasks, MON, LABELS);
+  it("turns ids into places and P1 into Todoist's 4", () => {
+    expect(read([{ id: "in", place: "admin", priority: 1, minutes: 45, labels: ["Quick"], title: "Tell it", day: MON, why: "Due soon." }, { id: "late", day: null, remove: "done" }, { id: "goal" }])).toEqual({
+      in: { place: { projectId: "work", sectionId: "admin" }, priority: 4, minutes: 45, labels: ["quick"], title: "Tell it", day: MON, why: "Due soon." },
+      late: { day: null, remove: "done" },
+      goal: {},
+    });
   });
-  it("keeps your own times unless you agreed to a new one", () => {
-    expect(find(applyPatch(emptyDraft(), ctx, { tasks: [{ id: "a", minutes: 30 }] }, MON).draft, "a").minutes).toBe(60);
-    expect(find(applyPatch(setMinutes(emptyDraft(), ctx, "b", 20), ctx, { tasks: [{ id: "b", minutes: 30 }] }, MON).draft, "b").minutes).toBe(20);
-    expect(find(applyPatch(emptyDraft(), ctx, { tasks: [{ id: "a", minutes: 30, agreed: true }] }, MON).draft, "a")).toMatchObject({ minutes: 30, guessed: false });
+  it("drops what can't be done, and keeps the rest", () => {
+    const bad = [
+      { id: "zzz", day: MON },
+      { id: "bot", day: MON },
+      { id: "in", place: "agent", priority: 7, minutes: 900, labels: ["made up"], title: " ", day: "soon", remove: "burn", duplicateOf: "in", why: "" },
+      { id: "late", place: "in", day: "2026-12-25", minutes: 30 },
+      { id: "goal", day: TUE },
+      { id: "link", title: "Read it", day: "2027-01-20" },
+      null,
+    ];
+    expect(read(bad)).toEqual({ in: {}, late: { minutes: 30 }, goal: {}, link: {} });
+    expect(read([{ id: "goal", day: WED, duplicateOf: "in" }])).toEqual({ goal: { day: WED, duplicateOf: "in" } });
   });
-  it("skips what it can't do and applies the rest", () => {
-    const { draft, skipped } = applyPatch(emptyDraft(), ctx, { tasks: [{ id: "zzz", day: MON }, { id: "a", day: "2026-12-01" }, { id: "b", day: MON }] }, MON);
-    expect(skipped).toEqual(["unknown task zzz", "Task a: not a day in this plan"]);
-    expect(find(draft, "b").place.day).toBe(MON);
-  });
-  it("turns a planned suggestion into a new task, and makes a new task due by Friday unless it has a day", () => {
-    const { draft } = applyPatch(emptyDraft(), ctx, { tasks: [{ id: "s", day: MON }], newTasks: [{ title: "Call Sam", goal: "ship", minutes: 15 }] }, MON);
-    expect(Object.values(draft.added)).toMatchObject([{ title: "Task s", suggestion: { id: "s" } }, { title: "Call Sam", goalId: "ship" }]);
-    expect(planTasks(ctx.data, draft).find((t) => t.title === "Call Sam")!.place).toEqual({ day: "2027-01-01", start: null });
-  });
-});
-
-describe("replies", () => {
-  it("shows the summary in place of the JSON", () => {
-    const text = reply({ summary: "Moved one task." });
-    expect(readPatches(text)).toHaveLength(1);
-    expect(showReply(text, ["x"])).toBe("Here you go.\n\n> **Plan updated.** Moved one task.\n>\n> Skipped: x");
-  });
-  it("says so when the JSON is broken", () => {
-    const text = "```talos-plan-patch\n{oops\n```";
-    expect(readPatches(text)).toEqual([]);
-    expect(showReply(text)).toContain("couldn’t be read");
+  it("is nothing when there's no readable answer", () => {
+    expect(readProposals("I can't.", ctx, tasks, MON, LABELS)).toBeNull();
+    expect(readProposals("```talos-plan-patch\n{oops\n```", ctx, tasks, MON, LABELS)).toBeNull();
+    expect(read({})).toBeNull();
   });
 });
 
 describe("planContext", () => {
   const week = { ...weekFixture, personal: { planningNote: "SECRET NOTE" } } as unknown as WeekData;
-  const build = (personalHidden: boolean) => planContext(ctx, emptyDraft(), week, { monday: MON, includeWeekend: false, personalHidden, labels: ["quick"], waiting: [find(emptyDraft(), "b")], problems: ["The calendar didn't load"] });
-  it("gives Claude open time, notes, agreed times and what's missing", () => {
-    const text = build(true);
+  const selection: Selection = { monday: MON, proposals: {}, reviews: { reviewed: {}, parked: {}, ignored: [], apart: [], linger: null }, settled: new Set(), tidied: 0, asked: new Set() };
+  const targets = findTargets(ctx, tasks, selection);
+  const build = (extra: Partial<ContextOptions> = {}) =>
+    planContext(ctx, tasks, week, { monday: MON, personalHidden: true, labels: LABELS, targets, asked: new Set(["in", "late", "goal"]), focus: null, rejected: [], calendarError: null, ...extra });
+  it("says what to propose for, with what's known about it", () => {
+    const text = build();
     expect(text).toContain(`Monday ${MON}: open 10:00-15:00`);
-    expect(text).toContain("note 2026-12-20: Finish before January");
-    expect(text).toContain("60m (agreed)");
-    expect(text).toContain("The calendar didn't load");
-    expect(text).not.toContain("Task later");
+    expect(text).toContain(`Tuesday ${TUE}: closed`);
+    expect(text).toMatch(/## Propose: inbox\n- \[in\] Task in · .*\n {2}description: Long story/);
+    expect(text).toMatch(/## Propose: tidy up\n- \[late\] Task late · Work · due 2026-12-10 \(16 days late\) · added 2026-06-01 · p1\n {2}note 2026-12-20: Finish before January\n {2}note 2026-12-21: Reviewed: left as it is\.\n {2}problem: late for over a week/);
+    expect(text).toMatch(/## Propose: this week.*\n- \[goal\] Task goal · goal ship · Quarterly Focus \/ Ship · 60m/);
+    expect(text).toContain("## Other open tasks\n- [link]");
+    expect(text).toContain("- [admin] Work / Admin");
+    expect(text).not.toMatch(/Task later|Task bot|\[agent\]|\[in\] Inbox/);
+  });
+  it("says what's missing and what you turned down", () => {
+    const text = build({ calendarError: "no access", rejected: ["Task x"] });
+    expect(text).toContain("open time is unknown: no access");
+    expect(text).toContain(`Monday ${MON}: open time unknown`);
+    expect(text).toContain("don't propose it again\n- Task x");
+  });
+  it("passes on what last week's recap said to practice, and only that week", () => {
+    const recapped = { ...week, period: { ...week.period, start: "2026-12-21" }, plan: { ...week.plan, practice: "" }, recap: { ...week.recap, practice: "Stop at five" } } as WeekData;
+    const ask = (monday: string) => planContext(ctx, tasks, recapped, { monday, personalHidden: true, labels: [], targets, asked: new Set(), focus: null, rejected: [], calendarError: null });
+    expect(ask(MON)).toContain("Practice: Stop at five");
+    expect(ask("2027-01-04")).not.toContain("Practice:");
   });
   it("leaves out Personal Context when it's hidden", () => {
-    expect(build(true)).not.toContain("SECRET NOTE");
-    expect(build(false)).toContain("SECRET NOTE");
+    expect(build()).not.toContain("SECRET NOTE");
+    expect(build({ personalHidden: false })).toContain("SECRET NOTE");
   });
-  it("tells Claude what a goal means, how old a task is, and which ones to review", () => {
+  it("tells Claude what a goal means", () => {
     const focus = {
       quarter: { name: "Q4", start_date: "2026-10-01", end_date: "2026-12-20" },
       goals: [{ id: "ship", title: "Ship", projects: [{ label: "Beta", success: "20 people use it" }], success: [{ text: "Launch", done: false }, { text: "Hire", done: true }] }],
     } as unknown as QuarterlyFocus;
     const goals = withSuccess(ctx.data.goals, focus);
     expect(goals[0].success).toEqual(["Launch", "Beta: 20 people use it"]);
-    const data = { ...ctx.data, goals, tasks: [task("old", { added_at: "2026-06-01T12:00:00Z", due: { date: "2026-12-16" } }), task("new")] };
-    const waiting = planTasks(data, emptyDraft());
-    const text = planContext({ ...ctx, data }, emptyDraft(), week, { monday: MON, includeWeekend: false, personalHidden: true, labels: [], waiting, review: new Set(["old"]), focus, problems: [] });
+    const text = planContext({ ...ctx, data: { ...ctx.data, goals } }, tasks, week, { monday: MON, personalHidden: true, labels: [], targets, asked: new Set(), focus, rejected: [], calendarError: null });
     expect(text).toContain("success: Launch");
     expect(text).toContain("a quarter that ended on 2026-12-20");
-    expect(text).toContain("due 2026-12-16 (10 days late) · added 2026-06-01");
-    expect(text).toContain("## To tidy\n- [new] Task new\n\n## To review\n- [old] Task old");
   });
 });

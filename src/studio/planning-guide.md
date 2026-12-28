@@ -1,11 +1,11 @@
 # How to plan my week
 
-Edit this file to change how Claude plans on the Plan screen. The installed app picks it up on its next build; `pnpm app` picks it up right away.
+Edit this file to change what Claude proposes on the Plan screen. The installed app picks it up on its next build; `pnpm app` picks it up right away.
 
 ## What to pick
 - Start with what has a deadline this week, the earliest first, and with a higher priority first when two are close.
-- Then my goals. Every goal should move forward each week, with its highest priority task; if one has no useful task, say so. Judge what moves a goal by its success lines.
-- Then what's due this week or left from last week, then other P1s, then P2s by Friday.
+- Then my goals, with the highest priority tasks first. Judge what moves a goal by its success lines.
+- Then what's due this week or left from last week, then other P1s, then P2s.
 - A P1 isn't automatically for this week. Plan at most three that have no deadline.
 - Leave out tasks labeled for someone else (People - …) unless they have a deadline this week.
 - Read my notes and descriptions first. They say what matters, what's blocked and what I've decided.
@@ -18,23 +18,21 @@ Edit this file to change how Claude plans on the Plan screen. The installed app 
 - Round to 15 minutes. Don't go above 2h for one session.
 
 ## Filling the days
-- Fill about two thirds of the open time. Meetings run over and things come up.
-- Put demanding work on days with few meetings, in the longest gaps. Put small tasks between meetings.
+- Fill about two thirds of the open time, counting what's already due that day. Meetings run over and things come up.
+- Put demanding work on days with few meetings. Put small tasks on the busy ones.
 - Do what's due before it's due, with a day to spare when you can.
 - At most three demanding tasks a day.
-- Use "any" for something worth doing this week that doesn't need a slot. It's then due by Friday.
-
-## New tasks
-- Plan with the tasks I already have. Add a new one only when I ask for it.
+- Something worth doing this week that can wait for a quiet moment goes on Friday.
 
 ## Tidying up
 - File a task where similar ones already are. If two places fit, pick the more specific one.
 - Most tasks are P4. P1 is for something that hurts if it slips this week, and P2 for work that moves a goal.
 - Use a label only when it's clearly right. No label is fine.
-- Ask when a title doesn't say what to do. Don't guess.
-- A P2 without a date is worth doing by Friday. P3 and P4 need no date unless they have a deadline.
-- For a task that's been around a while, ask whether it still belongs: does it move a goal, and would I miss it? The older it is without a date, the less likely.
-- A note that starts with "Reviewed:" is what I decided last time, and "Not the same as" means two tasks aren't duplicates. Don't suggest again what I turned down unless something changed.
-- Prefer Someday to deleting. Suggest this week only for the few that matter now.
-- A task worth keeping starts with a verb and says the next step.
-- Suggest removing something when it repeats another task, already happened, or has been late for weeks with no reason to do it now.
+- P3 and P4 need no date unless they have a deadline.
+- A note that starts with "Reviewed:" is what I decided last time, and "Not the same as" means two tasks aren't duplicates. Don't propose again what I turned down unless something changed.
+- Propose removing something when it already happened, or has been late for weeks with no reason to do it now.
+
+## Lingering tasks
+- Each one gets a clear next step or leaves my list. Does it move a goal, and would I miss it? The older it is without a date, the less likely.
+- Prefer Someday to deleting.
+- A clear next step starts with a verb and is small enough to finish in one session. Rewrite the title that way from what the task, its notes and its project say. If you can't tell what it means, say so and don't make something up.

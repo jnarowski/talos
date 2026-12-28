@@ -91,7 +91,6 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(Box::new(MenuItem::with_id(app, "studio:recap", "Weekly Recap", true, None::<&str>)?));
     items.push(Box::new(MenuItem::with_id(app, "studio:plan", "Weekly Plan", true, None::<&str>)?));
-    items.push(Box::new(MenuItem::with_id(app, "studio:tidy", "Tidy Up Todoist", true, None::<&str>)?));
     items.push(Box::new(MenuItem::with_id(app, "raise", "Manage Widgets (⌃⌥Space)", true, None::<&str>)?));
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(Box::new(CheckMenuItem::with_id(app, "autostart", "Launch at Login", true, autostart, None::<&str>)?));

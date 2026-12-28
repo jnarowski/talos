@@ -75,7 +75,7 @@ export async function fetchTasks(filter: string): Promise<Task[]> {
 }
 
 /** Todoist's named colors (labels, projects). */
-export const TODOIST_COLORS: Record<string, string> = {
+const TODOIST_COLORS: Record<string, string> = {
   berry_red: "#b8256f",
   red: "#db4035",
   orange: "#ff9933",
@@ -117,9 +117,6 @@ export const closeTask = (id: string) => httpText(`${API}/tasks/${id}/close`, { 
 export const reopenTask = (id: string) => httpText(`${API}/tasks/${id}/reopen`, { method: "POST", headers: AUTH });
 
 export const taskUrl = (id: string) => `todoist://task?id=${encodeURIComponent(id)}`;
-
-/** A link to share or paste: it works in a browser too. */
-export const taskWebUrl = (id: string) => `https://app.todoist.com/app/task/${encodeURIComponent(id)}`;
 
 /** Opens Todoist's own Quick Add window with `text` filled in; nothing is added until you submit it there. */
 export const quickAddUrl = (text: string) => `todoist://openquickadd?content=${encodeURIComponent(text)}`;
@@ -299,14 +296,6 @@ export async function fetchComments(taskId: string): Promise<TodoistComment[]> {
   );
   return [...(res.results ?? [])].sort((a, b) => a.posted_at.localeCompare(b.posted_at));
 }
-
-export const addComment = (taskId: string, content: string) =>
-  httpJson<TodoistComment>(`${API}/comments`, {
-    method: "POST",
-    headers: { ...AUTH, "Content-Type": "application/json" },
-    body: JSON.stringify({ task_id: taskId, content }),
-    cacheSec: 0,
-  });
 
 /** Replace a task's labels and complete it, in one Sync call. `note` is added as a comment first. */
 export async function resolveTask(id: string, labels: string[], note?: string): Promise<void> {

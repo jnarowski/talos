@@ -1,47 +1,54 @@
-import { type Task, type TodoistProject, type TodoistSection, fetchProjects, fetchSections, fetchTasks } from "../widgets/todoist";
-import { type PlanDraft, emptyDraft, fridayOf } from "./weekPlan";
+import type { SyncCommand } from "../widgets/todoist";
+import type { GroupId, Proposal } from "./queue";
 
-/** The unsaved plan, kept on this Mac. Plan writes it on every change. */
+/** This week's queue, kept on this Mac: what Claude proposed and what you decided. */
 
-const STORE = "talos-week-plan";
+const STORE = "talos-plan-queue";
+
+export type Decision = {
+  /** The card's key: a task id, or both of a pair. */
+  key: string;
+  group: GroupId;
+  title: string;
+  /** `was` is a suggestion you had already done. */
+  state: "yes" | "no" | "was";
+  /** What happened, in words. */
+  summary: string;
+  /** Where the card was in its group, so it stays there. */
+  at: number;
+  /** The tasks it's about, which get no other card this week. */
+  ids: string[];
+  /** Takes it back in Todoist. Null when that can't be done. */
+  undo: SyncCommand[] | null;
+  /** On its way to Todoist, or waiting to be. */
+  saving?: boolean;
+};
 
 export type Stored = {
   week: string;
-  draft: PlanDraft;
-  seen: string[];
-  tidySkipped: boolean;
-  planSaved: boolean;
-  /** Repeating tasks you completed here. Todoist keeps them open, on their next date. */
-  completed: string[];
+  proposals: Record<string, Proposal>;
+  /** Tasks Claude has been asked about, so one it leaves out isn't asked about forever. */
+  asked: string[];
+  decisions: Decision[];
+  /** The question Claude is still answering, and the tasks it's about. */
+  pending: { turn: number; ids: string[] } | null;
 };
 
-/** Unsaved changes survive closing the window, until the next week comes up. */
 export function readStore(week: string): Stored {
-  const fresh: Stored = { week, draft: emptyDraft(), seen: [], tidySkipped: false, planSaved: false, completed: [] };
   try {
     const stored = JSON.parse(localStorage.getItem(STORE) ?? "null") as Stored | null;
-    // Drafts from before plans went by due date had "any day" as a pick without a day.
-    for (const place of Object.values(stored?.draft?.places ?? {}) as { day: string | null; picked?: boolean }[]) {
-      if (place.picked && !place.day) place.day = fridayOf(week);
-    }
-    if (stored?.week === week && stored.draft) return { ...fresh, ...stored, draft: { ...emptyDraft(), ...stored.draft } };
+    if (stored?.week === week) return stored;
   } catch {
     // Unreadable: start fresh.
   }
-  return fresh;
+  return { week, proposals: {}, asked: [], decisions: [], pending: null };
 }
 
+/** A decision counts once Todoist has it. */
 export function writeStore(stored: Stored) {
   try {
-    localStorage.setItem(STORE, JSON.stringify(stored));
+    localStorage.setItem(STORE, JSON.stringify({ ...stored, decisions: stored.decisions.filter((d) => !d.saving) }));
   } catch (e) {
-    console.error("saving the plan draft:", e);
+    console.error("saving the plan queue:", e);
   }
-}
-
-export type Loaded = { tasks: Task[]; projects: TodoistProject[]; sections: TodoistSection[] };
-
-export async function loadTasks(): Promise<Loaded> {
-  const [tasks, projects, sections] = await Promise.all([fetchTasks("!assigned to: others"), fetchProjects(), fetchSections()]);
-  return { tasks, projects, sections };
 }

@@ -6,7 +6,6 @@ import demoWeek from "../../demo/fixtures/week.json";
 import type { Task } from "../widgets/todoist";
 import { type WeekData, parseWeek } from "../widgets/week";
 import RecapView from "./RecapView";
-import { changeToTry } from "./planClaude";
 import { doneOutsideGoals, goalRows, goalsHeadline, measureStats, quarterWeeks } from "./recapUtils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -274,14 +273,6 @@ describe("coaches", () => {
     expect(measureStats(run([3, 3, 3, 3, 4, 4, 4, 4], 10), "x")!.change).toBe("none");
     expect(measureStats(run([1, 1, 1, 1, 5, 5, 5, 5], 5), "x")!.change).toBeNull();
     expect(measureStats(run([1, 1], 5), "x")!.before).toBeNull();
-  });
-});
-
-describe("the practice", () => {
-  it("goes to Claude's planning only for the week after the recap", () => {
-    const w = week();
-    expect(changeToTry(w, "2027-02-22")).toBe(w.recap!.practice);
-    expect(changeToTry(w, "2027-03-01")).toBe("");
   });
 });
 
