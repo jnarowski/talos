@@ -33,12 +33,19 @@ export type TodoistProject = {
   id: string;
   name: string;
   inbox_project?: boolean;
+  /** The team or family workspace it's in. Personal projects have none. */
+  workspace_id?: string | null;
+  folder_id?: string | null;
+  parent_id?: string | null;
+  /** Its place among the projects beside it. */
+  child_order?: number;
 };
 
 export type TodoistSection = {
   id: string;
   project_id: string;
   name: string;
+  section_order?: number;
 };
 
 /** Preset views; "custom" uses the widget's own filter. */
@@ -183,12 +190,23 @@ export const addTask = (task: {
     cacheSec: 0,
   });
 
+/** Projects as Todoist's sidebar lists them: your own, then each workspace's, with subprojects under their parent. */
+export function sidebarOrder(projects: TodoistProject[]): TodoistProject[] {
+  const ids = new Set(projects.map((p) => p.id));
+  const under = (parent: string | null): TodoistProject[] =>
+    projects
+      .filter((p) => (p.parent_id && ids.has(p.parent_id) ? p.parent_id : null) === parent)
+      .sort((a, b) => (a.workspace_id ?? "").localeCompare(b.workspace_id ?? "") || (a.folder_id ?? "").localeCompare(b.folder_id ?? "") || (a.child_order ?? 0) - (b.child_order ?? 0))
+      .flatMap((p) => [p, ...under(p.id)]);
+  return under(null);
+}
+
 export async function fetchProjects(): Promise<TodoistProject[]> {
   const res = await httpJson<{ results: TodoistProject[] }>(`${API}/projects?limit=200`, {
     headers: AUTH,
     cacheSec: 120,
   });
-  return res.results ?? [];
+  return sidebarOrder(res.results ?? []);
 }
 
 export async function fetchSections(projectId?: string): Promise<TodoistSection[]> {
@@ -197,7 +215,7 @@ export async function fetchSections(projectId?: string): Promise<TodoistSection[
     headers: AUTH,
     cacheSec: 120,
   });
-  return res.results ?? [];
+  return [...(res.results ?? [])].sort((a, b) => (a.section_order ?? 0) - (b.section_order ?? 0));
 }
 
 /** Move a task to a project and/or section via the Sync API. */

@@ -50,12 +50,14 @@ const DEMO_PROJECTS = [
   { id: "proj-qf", name: "Quarterly Focus" },
   { id: "proj-search", name: "Search" },
   { id: "proj-home", name: "Home" },
-  { id: "proj-agent", name: "Agent" },
+  { id: "proj-agent", name: "Agent", workspace_id: "family" },
 ];
 const DEMO_SECTIONS = [
   { id: "sec-search", project_id: "proj-qf", name: "Make search fast" },
   { id: "sec-lead", project_id: "proj-qf", name: "Lead a project end to end" },
   { id: "sec-stronger", project_id: "proj-qf", name: "Get stronger" },
+  { id: "sec-agent-backlog", project_id: "proj-agent", name: "Backlog" },
+  { id: "sec-agent-ready", project_id: "proj-agent", name: "Ready" },
   { id: "sec-agent-review", project_id: "proj-agent", name: "Review" },
 ];
 

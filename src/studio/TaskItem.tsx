@@ -18,9 +18,9 @@ export type TaskLook = {
 
 export const shownLabels = (t: PlanTask) => (t.task ? labelsOf(t.task) : []);
 
-/** "Mon 9:00", "Any day", or the date for another week. */
+/** "Mon 9:00", or the date for another week. */
 export function placeLabel(t: PlanTask, inThisWeek: boolean): string {
-  if (!t.place.day) return "Any day";
+  if (!t.place.day) return "No date";
   if (!inThisWeek) return shortDay(t.place.day);
   return `${weekday(t.place.day)}${t.place.start === null ? "" : ` ${clock(t.place.start)}`}`;
 }

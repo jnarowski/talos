@@ -172,7 +172,7 @@ describe("PlanScreen", () => {
 
   it("shows a missed day as late, ready to be planned again", async () => {
     vi.setSystemTime(new Date(`${WED}T10:00`));
-    tasks = [task("a", "Review the brief", { due: { date: MON }, labels: ["this-week"] })];
+    tasks = [task("a", "Review the brief", { due: { date: MON } })];
     await render();
     expect(where("a")).toBeUndefined();
     expect($(`${row("a")} .task-due`).className).toContain("ec8678");
@@ -231,10 +231,23 @@ describe("PlanScreen", () => {
     expect($('[data-card="a"]').textContent).toContain("1.25h");
     await click(".plan-save");
     await wait();
-    expect(sent[0].args).toEqual({ id: "a", due: { date: `${MON}T10:00:00` }, labels: ["this-week"], duration: { amount: 75, unit: "minute" } });
+    expect(sent[0].args).toEqual({ id: "a", due: { date: `${MON}T10:00:00` }, duration: { amount: 75, unit: "minute" } });
     expect($(".plan-notice").textContent).toContain("Saved 1 task to Todoist.");
     expect(where("a")).toBe("Mon 10:00");
     expect($<HTMLButtonElement>(".plan-save").disabled).toBe(true);
+  });
+
+  it("makes a task due by Friday, also one saved as any day in an older draft", async () => {
+    localStorage.setItem("talos-week-plan", JSON.stringify({ week: MON, draft: { places: { b: { day: null, start: null, picked: true } } } }));
+    await render();
+    expect(where("b")).toBe("Fri");
+    await click(`${row("a")} .task-body`);
+    await act(async () => button("By Friday").click());
+    expect($(".plan-notice").textContent).toContain("“Review the brief” is due by Friday.");
+    expect(button("By Friday").getAttribute("aria-pressed")).toBe("true");
+    await click(".plan-save");
+    await wait();
+    expect(sent.map((c) => c.args)).toEqual([{ id: "a", due: { date: "2027-01-01" } }, { id: "b", due: { date: "2027-01-01" } }]);
   });
 
   it("says what was saved, and offers Undo, while Claude is still working", async () => {
@@ -304,7 +317,8 @@ describe("PlanScreen", () => {
     expect($("[data-day]").textContent).toContain("Meetings didn’t load.");
     unmount();
     calendarFails = false;
-    tasks = [task("a", "Review the brief", { due: { date: MON }, labels: ["this-week"] })];
+    // A plan that's already saved isn't drafted again.
+    localStorage.setItem("talos-week-plan", JSON.stringify({ week: MON, draft: {}, planSaved: true }));
     await render();
     await wait(100);
     expect(turns).toEqual([]);
@@ -347,7 +361,15 @@ describe("PlanScreen", () => {
     });
 
     it("doesn't come first once the week is planned", async () => {
-      tasks.push(task("p", "Planned", { due: { date: MON }, labels: ["this-week"] }));
+      await render();
+      await click(".tidy-skip");
+      await click(`${row("a")} [aria-label^="Add "]`);
+      await click(".plan-save");
+      await wait();
+      expect(JSON.parse(localStorage.getItem("talos-week-plan")!).planSaved).toBe(true);
+      // Even if it wasn't skipped.
+      localStorage.setItem("talos-week-plan", JSON.stringify({ ...JSON.parse(localStorage.getItem("talos-week-plan")!), tidySkipped: false }));
+      unmount();
       await render();
       expect($(".tidy-view")).toBeNull();
       expect($('[data-source="tidy"]')).not.toBeNull();
@@ -387,7 +409,7 @@ describe("PlanScreen", () => {
       expect($(row("i")).textContent).toContain("For the garage");
       expect($(".plan-notice").textContent).toContain("Claude sorted 1 task.");
       reply = { tidy: [] };
-      await act(async () => button("Sort the rest").click());
+      await act(async () => button("AI sort").click());
       await wait(150);
       expect($(".plan-notice").textContent).toContain("Claude answered without sorting anything.");
     });
@@ -398,11 +420,11 @@ describe("PlanScreen", () => {
       reply = { tidy: [{ id: "late", when: "any" }, { id: "i", duplicateOf: "a", ask: "Is it the same one?" }, { id: "j", duplicateOf: "a" }] };
       await render();
       await wait(150);
-      expect($(`${row("late")} [aria-label="Date for Order the adapter"]`).textContent).toBe("Any day this week");
-      const buttons = (id: string) => [...$(row(id)).querySelectorAll("button")].map((b) => b.textContent).filter((s) => /^(Keep|Delete)/.test(s ?? ""));
+      expect($(`${row("late")} [aria-label="Date for Order the adapter"]`).textContent).toBe("By Friday");
+      const buttons = (id: string) => [...$(row(id)).querySelectorAll("button")].map((b) => b.textContent).filter((s) => /^(Keep|Delete|Merge)/.test(s ?? ""));
       // The main button is the last one.
-      expect(buttons("i")).toEqual(["Delete as duplicate", "Keep in Inbox"]);
-      expect(buttons("j")).toEqual(["Keep in Inbox", "Delete as duplicate"]);
+      expect(buttons("i")).toEqual(["Merge", "Keep in Inbox"]);
+      expect(buttons("j")).toEqual(["Keep in Inbox", "Merge"]);
     });
 
     it("works from the keyboard, and asks before deleting", async () => {
@@ -426,6 +448,65 @@ describe("PlanScreen", () => {
       await act(async () => button("Delete and save").click());
       await wait();
       expect(sent.filter((c) => c.type === "item_delete").map((c) => c.args.id)).toEqual(["i"]);
+    });
+
+    it("rescans: reloads Todoist and replaces Claude's suggestions, but keeps what you chose", async () => {
+      claudeFound = true;
+      reply = { tidy: [{ id: "i", place: "work", why: "Old idea" }, { id: "j", why: "Old too" }] };
+      await render();
+      await wait(150);
+      await click(`${row("j")} [aria-label^="Date for"]`);
+      await act(async () => button("Tomorrow").click());
+      const chosen = $(`${row("j")} [aria-label^="Date for"]`).textContent;
+      tasks.push(task("n", "Brand new", { project_id: "in" }));
+      reply = { tidy: [{ id: "i", why: "New idea" }, { id: "n", why: "Just in" }] };
+      const before = turns.length;
+      await click(".tidy-rescan");
+      await wait(200);
+      expect(turns.slice(before).map((t) => t.message)).toEqual(["Tidy up my tasks again, from scratch."]);
+      expect($(row("i")).textContent).toContain("New idea");
+      expect($(".tidy-view").textContent).not.toContain("Old");
+      expect($(row("n")).textContent).toContain("Just in");
+      expect($(`${row("j")} [aria-label^="Date for"]`).textContent).toBe(chosen);
+    });
+
+    it("finds a task you have twice without Claude, and merges it when you save", async () => {
+      tasks.push(task("twin", "Review the brief!", { description: "Page 3 first", priority: 3 }));
+      await render();
+      expect($(row("twin")).textContent).toContain("Looks like “Review the brief”");
+      await act(async () => [...$(row("twin")).querySelectorAll("button")].find((b) => b.textContent === "Merge")!.click());
+      expect($('[data-decided="twin"]').textContent).toContain("Merge into “Review the brief”");
+      await click(".plan-save");
+      expect($(".tidy-confirm")).toBeNull();
+      await wait();
+      expect(sent.map((c) => [c.type, c.args.id])).toEqual([["item_update", "a"], ["item_delete", "twin"]]);
+      expect(sent[0].args.description).toContain("Page 3 first");
+    });
+
+    it("sets a date from the menu or its calendar, and saves it", async () => {
+      tasks.push(task("old", "Renew the domain", { due: { date: "2026-10-01" } }));
+      await render();
+      const date = (id: string) => $(`${row(id)} [aria-label^="Date for"]`);
+      expect(date("i").textContent).toBe("+ date");
+      await click(`${row("i")} [aria-label^="Date for"]`);
+      await click('[aria-label="Next month"]');
+      await click('[aria-label="January 20, 2027"]');
+      expect($("[role=listbox]")).toBeNull();
+      expect(date("i").textContent).toBe("Wed, Jan 20");
+      await act(async () => [...$(row("i")).querySelectorAll("button")].find((b) => b.textContent === "Accept")!.click());
+      expect($('[data-decided="i"]').textContent).toContain("Inbox, Wed, Jan 20");
+      // A late task only needed a date.
+      await click(`${row("old")} [aria-label^="Date for"]`);
+      await click('[aria-label="Next month"]');
+      await click('[aria-label="January 21, 2027"]');
+      expect($(".plan-notice").textContent).toContain("“Renew the domain” is due Thu, Jan 21.");
+      expect($('[data-decided="old"]').textContent).toContain("Thu, Jan 21");
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => c.args)).toEqual([
+        { id: "i", due: { date: "2027-01-20" } },
+        { id: "old", due: { date: "2027-01-21" } },
+      ]);
     });
 
     it("changes a value from its menu, and Esc closes only the menu", async () => {
