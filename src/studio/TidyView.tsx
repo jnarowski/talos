@@ -5,9 +5,11 @@ import { cn } from "@/lib/utils";
 import { fromTask } from "../widgets/pendingTasks";
 import { type Task, taskUrl } from "../widgets/todoist";
 import { Labels } from "../widgets/TaskList";
-import { Field, NotesField, TimeField, choice, openLink } from "./TaskDetail";
+import { Estimate } from "./Estimate";
+import { Menu, type Option } from "./Menu";
+import { Field, NotesField, choice, openLink, timeLabel } from "./TaskDetail";
 import { TaskCheck, shownLabels } from "./TaskItem";
-import { Estimate, IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
+import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { mergePair, mergeTasks } from "./merge";
 import { addDaysIso } from "./recapUtils";
 import { type TidyGroup, accept, filledIn, inboxId, isSorted, markTidied, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
@@ -26,133 +28,11 @@ import {
   weekday,
 } from "./weekPlan";
 
-/** `under` is the short name of a section, listed beneath its project. */
-type Option = { key: string; name: string; under?: string; on?: boolean; idea?: boolean; danger?: boolean; pick: () => void };
-
 const chip = "inline-flex max-w-full items-center gap-1.5 rounded-md border border-solid border-transparent bg-white/[0.06] px-2 py-0.5 text-[12px] leading-[18px] text-[#c9c6be] hover:bg-white/[0.12]";
 /** Claude's value, until you accept it. */
 const ideaChip = "border-dashed! border-[#c9a45c]/50! bg-[#c9a45c]/10! text-[#e8d3a4]!";
 const emptyChip = "border-white/10! bg-transparent! text-[#807e77]! hover:bg-white/[0.06]!";
 const PRIORITY = ["", "#8f8d86", "#6b9be8", "#e09a3e", "#e5674e"];
-
-const MENU_WIDTH = 288;
-
-/** A button with a list under it. `find` adds a search field, `keepOpen` lets you pick several, `footer` goes under the list. */
-function Menu({ label, className, options, find, keepOpen, footer, children }: { label: string; className?: string; options: Option[]; find?: string; keepOpen?: boolean; footer?: (close: () => void) => ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [at, setAt] = useState(0);
-  /** How far left of the button it opens, to stay inside its pane. */
-  const [shift, setShift] = useState(0);
-  const box = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const text = query.trim().toLowerCase();
-  const startsWith = (o: Option) => Number(o.name.toLowerCase().startsWith(text));
-  const matches = options.filter((o) => o.name.toLowerCase().includes(text));
-  const shown = text ? matches.sort((a, b) => startsWith(b) - startsWith(a)) : matches;
-  useEffect(() => {
-    if (!open) return;
-    if (!find) list.current?.focus();
-    list.current?.scrollIntoView?.({ block: "nearest" });
-    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [open, find]);
-  useEffect(() => {
-    if (open) list.current?.querySelector("[data-at=true]")?.scrollIntoView?.({ block: "nearest" });
-  }, [open, at]);
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-  const pick = (o: Option) => {
-    if (!keepOpen) close();
-    o.pick();
-  };
-  return (
-    <div
-      ref={box}
-      className="relative inline-flex max-w-full"
-      onKeyDown={(e) => {
-        if (!open) return;
-        // These keys also mean something to the list and the Studio.
-        e.stopPropagation();
-        const inFooter = (e.target as HTMLElement).closest("[data-footer]");
-        if (e.key === "Escape") close();
-        // The footer has buttons of its own.
-        else if (inFooter || (footer && e.key === "Tab")) return;
-        else if (e.key === "ArrowDown") setAt(Math.min(at + 1, shown.length - 1));
-        else if (e.key === "ArrowUp") setAt(Math.max(at - 1, 0));
-        else if (e.key === "Enter" && shown[at]) pick(shown[at]);
-        else if (e.key === "Tab") return setOpen(false);
-        else return;
-        e.preventDefault();
-      }}
-    >
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={label}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        title={label}
-        className={cn(plainButton, className)}
-        onClick={() => {
-          setQuery("");
-          setAt(Math.max(0, options.findIndex((o) => o.on)));
-          const pane = box.current?.closest("[data-pane]")?.getBoundingClientRect();
-          if (pane) setShift(Math.min(0, pane.right - 16 - MENU_WIDTH - box.current!.getBoundingClientRect().left));
-          setOpen((o) => !o);
-        }}
-      >
-        {children}
-      </button>
-      {open && (
-        <div ref={list} role="listbox" aria-label={label} tabIndex={-1} style={{ left: shift, width: MENU_WIDTH }} className="tidy-menu absolute top-full z-20 mt-1.5 box-border rounded-lg border border-solid border-white/10 bg-[#22211d] p-1.5 shadow-xl outline-none">
-          {find && (
-            <input
-              autoFocus
-              aria-label={find}
-              placeholder={find}
-              className={cn(textField, "mb-1 w-full")}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setAt(0);
-              }}
-            />
-          )}
-          <div className="max-h-96 overflow-y-auto">
-            {shown.map((o, i) => (
-              <button
-                key={o.key}
-                type="button"
-                role="option"
-                aria-selected={o.on ?? false}
-                data-at={i === at}
-                tabIndex={-1}
-                className={cn(plainButton, "flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] text-[#c9c6be]", i === at && "bg-white/[0.08]", o.on && "text-[#e8d3a4]", o.danger && "text-[#ec8678]")}
-                onMouseEnter={() => setAt(i)}
-                onClick={() => pick(o)}
-              >
-                {o.idea && <Sparkles aria-label="Claude’s suggestion" className="size-3 shrink-0 text-[#c9a45c]" />}
-                <span title={o.name} className={cn("truncate", !text && o.under && "pl-3.5 text-[#a09e97]")}>{text ? o.name : (o.under ?? o.name)}</span>
-                {o.on && <span className="ml-auto text-[#c9a45c]">✓</span>}
-              </button>
-            ))}
-            {!shown.length && <p className="m-0 px-2.5 py-1.5 text-[#807e77]">Nothing matches.</p>}
-          </div>
-          {footer && (
-            <div data-footer className="mt-1.5 border-0 border-t border-solid border-white/10 pt-1.5">
-              {footer(close)}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const dateLabel = (iso: string) => `${weekday(iso)}, ${shortDay(iso)}`;
 
@@ -697,7 +577,9 @@ function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...p
           ))}
         </div>
       </Field>
-      <TimeField minutes={p.minutes} guessed={p.fill.minutes !== undefined} onMinutes={(m) => onChange(setMinutes(draft, ctx, t.id, m))} />
+      <Field label={timeLabel(p.fill.minutes !== undefined)}>
+        <Estimate arrow title={t.title} minutes={p.minutes} guessed={p.fill.minutes !== undefined} className={choice(p.minutes !== null)} onChange={(m) => onChange(setMinutes(draft, ctx, t.id, m))} />
+      </Field>
       <Field label={p.fill.labels ? "Labels (Claude’s suggestion)" : "Labels"}>
         <div role="group" aria-label="Labels" className="flex flex-wrap gap-1.5">
           {all.map((l) => (

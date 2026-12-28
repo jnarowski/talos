@@ -786,6 +786,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
         ) : (
           <>
         <section
+          data-pane
           aria-label="Tasks"
           className="min-h-0 overflow-y-auto px-6 pb-10"
           onDragOver={(e) => {
@@ -851,7 +852,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
           )}
         </section>
 
-        <section aria-label="Week" className="min-h-0 overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-4 pb-10">
+        <section data-pane aria-label="Week" className="min-h-0 overflow-y-auto rounded-tl-xl bg-[#171614] px-8 pt-4 pb-10">
           <div className="@container">
           <DayStrip items={strip} view={view} dragging={dragging !== null} onOpen={setView} onDrop={move} />
           <div className="mt-6">

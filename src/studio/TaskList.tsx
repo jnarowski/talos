@@ -1,7 +1,8 @@
 import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TaskBody, TaskCheck, type TaskLook, placeLabel } from "./TaskItem";
-import { Estimate, IconButton } from "./planUi";
+import { Estimate } from "./Estimate";
+import { IconButton } from "./planUi";
 import type { PlanTask, TaskGroup } from "./weekPlan";
 
 export type TaskActions = {

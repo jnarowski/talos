@@ -225,9 +225,10 @@ describe("PlanScreen", () => {
     await render();
     await click(`${row("a")} [aria-label="Add Review the brief to Mon"]`);
     await click(`${row("a")} [aria-label="Time for Review the brief"]`);
-    await type(`${row("a")} input:not([type=checkbox])`, "soon");
-    expect($(`${row("a")} input:not([type=checkbox])`).getAttribute("aria-invalid")).toBe("true");
-    await type(`${row("a")} input:not([type=checkbox])`, "1h 15m");
+    await type(`${row("a")} [role=listbox] input`, "soon");
+    expect($(`${row("a")} [role=listbox]`).textContent).toContain("Try 45m");
+    await type(`${row("a")} [role=listbox] input`, "1h 15m");
+    expect(el.querySelector("[role=listbox]")).toBeNull();
     expect($('[data-card="a"]').textContent).toContain("1.25h");
     await click(".plan-save");
     await wait();
@@ -235,6 +236,20 @@ describe("PlanScreen", () => {
     expect($(".plan-notice").textContent).toContain("Saved 1 task to Todoist.");
     expect(where("a")).toBe("Mon 10:00");
     expect($<HTMLButtonElement>(".plan-save").disabled).toBe(true);
+  });
+
+  it("picks a time from a menu, on a row and in the details", async () => {
+    await render();
+    await click(`${row("a")} [aria-label="Time for Review the brief"]`);
+    const options = () => [...el.querySelectorAll<HTMLElement>("[role=option]")];
+    expect(options().map((o) => o.textContent!.replace("✓", ""))).toEqual(["15m", "30m", "45m", "1h", "1.5h", "2h"]);
+    await act(async () => options()[2].click());
+    expect($(`${row("a")} [aria-label="Time for Review the brief"]`).textContent).toBe("45m");
+    expect(el.querySelector(".plan-detail")).toBeNull();
+    await click(`${row("a")} .task-body`);
+    await click('.plan-detail [aria-label="Time for Review the brief"]');
+    await act(async () => options()[4].click());
+    expect($('.plan-detail [aria-label="Time for Review the brief"]').textContent).toBe("1.5h");
   });
 
   it("makes a task due by Friday, also one saved as any day in an older draft", async () => {

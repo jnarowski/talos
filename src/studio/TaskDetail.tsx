@@ -8,11 +8,11 @@ import { Labels } from "../widgets/TaskList";
 import { taskUrl } from "../widgets/todoist";
 import type { View } from "./DayView";
 import { shownLabels } from "./TaskItem";
+import { Estimate } from "./Estimate";
 import { barButton, plainButton, quietButton, textField } from "./planUi";
-import { type PlanTask, duration, isRecurring, parseDuration, shortDay } from "./weekPlan";
+import { type PlanTask, isRecurring, shortDay } from "./weekPlan";
 
 export const openLink = (url: string) => void invoke("open_external", { url }).catch((e) => console.error("open_external:", e));
-const PRESETS = [15, 30, 45, 60, 90, 120];
 export const choice = (on: boolean) =>
   cn(plainButton, "rounded-md bg-white/[0.06] px-2.5 py-1 whitespace-nowrap text-[#c9c6be] hover:bg-white/[0.12]", on && "bg-[#3a3020] font-semibold text-[#f8edd6]");
 
@@ -23,42 +23,7 @@ export const Field = ({ label, children }: { label: string; children: ReactNode 
   </div>
 );
 
-/** How long it takes: the usual lengths, or one you type. */
-export function TimeField({ minutes, guessed, onMinutes }: { minutes: number | null; guessed: boolean; onMinutes: (minutes: number) => void }) {
-  const [custom, setCustom] = useState("");
-  const [badTime, setBadTime] = useState(false);
-  return (
-    <Field label={guessed ? "Time needed (Claude’s estimate, pick one to confirm)" : "Time needed"}>
-      <div className="flex flex-wrap gap-1.5">
-        {PRESETS.map((m) => (
-          <button key={m} type="button" aria-pressed={minutes === m} className={choice(minutes === m)} onClick={() => onMinutes(m)}>
-            {guessed && minutes === m && "~"}
-            {duration(m)}
-          </button>
-        ))}
-        <input
-          aria-label="Other time"
-          title="For example 20m, 1h 15m or 2.5h"
-          aria-invalid={badTime}
-          placeholder={minutes && !PRESETS.includes(minutes) ? duration(minutes) : "Other"}
-          className={cn(textField, "w-20 py-1", badTime && "border-[#e5674e]!")}
-          value={custom}
-          onChange={(e) => {
-            setCustom(e.target.value);
-            setBadTime(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            const m = parseDuration(custom);
-            if (m === null) return setBadTime(true);
-            onMinutes(m);
-            setCustom("");
-          }}
-        />
-      </div>
-    </Field>
-  );
-}
+export const timeLabel = (guessed: boolean) => (guessed ? "Time needed (Claude’s estimate, pick one to confirm)" : "Time needed");
 
 /** The task's Todoist comments, and a field that adds one right away. */
 export function NotesField({ task: t, onNote }: { task: PlanTask; onNote: (text: string) => Promise<unknown> }) {
@@ -172,7 +137,9 @@ export function TaskDetail({ task: t, goal, colors, subtasks, places, current, c
       </div>
       <h2 className="m-0 mb-6 text-[17px] leading-snug font-semibold wrap-anywhere text-[#f4f2ec]">{t.title}</h2>
 
-      <TimeField minutes={t.minutes} guessed={t.guessed} onMinutes={onMinutes} />
+      <Field label={timeLabel(t.guessed)}>
+        <Estimate arrow title={t.title} minutes={t.minutes} guessed={t.guessed} className={choice(t.minutes !== null)} onChange={onMinutes} />
+      </Field>
 
       <Field label="When">
         <div className="flex flex-wrap items-center gap-1.5">
