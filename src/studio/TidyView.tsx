@@ -9,7 +9,7 @@ import { type Cleanup, CleanupActions, CleanupBar, IgnoredLists, suggestsLetting
 import { Estimate } from "./Estimate";
 import { Menu, type Option } from "./Menu";
 import { Field, NotesField, TodoistButtons, choice, openLink, timeLabel } from "./TaskDetail";
-import { TaskCheck, shownLabels } from "./TaskItem";
+import { TaskCheck, TaskMeta, shownLabels } from "./TaskItem";
 import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { MergeChoice } from "./MergeChoice";
 import { type Pair, type Twin, mergeAll, mergeBlock, mergePair, mergeTasks } from "./merge";
@@ -245,7 +245,7 @@ export function TidyView({ groups, twins, onApart, onTogether, changed, ctx, dra
     ...changed.filter((t) => t.id in draft.tidied || t.id in draft.notes || (t.id in draft.edits && !rows.some((r) => r.task.id === t.id) && !Object.values(draft.merged).some((m) => m.into === t.id))).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.place.day === t.dueDay ? "" : t.place.day ? `, ${dateLabel(t.place.day)}${t.place.start === null ? "" : ` ${clock(t.place.start)}`}` : ", no date") })),
   ];
 
-  const shared = { ctx, draft, monday, today, labels, act, onChange, noTimes };
+  const shared = { ctx, draft, monday, today, labels, colors, act, onChange, noTimes };
   const repeatOf = (t: PlanTask) => twins.find((w) => w.task.id === t.id)?.other;
   const pairOf = (t: PlanTask): Pair | null => {
     const other = repeatOf(t);
@@ -360,7 +360,6 @@ export function TidyView({ groups, twins, onApart, onTogether, changed, ctx, dra
             group={open.group}
             {...about(open.task)}
             {...shared}
-            colors={colors}
             subtasks={data.tasks.filter((t) => t.parent_id === open.task.id)}
             editing={editing === open.task.id}
             onEdit={() => edit(open.task.id)}
@@ -400,10 +399,10 @@ type Actions = Record<"accept" | "change" | "bringBack" | "done" | "remove", (t:
   keepOf: (t: PlanTask, keep: string) => void;
 };
 
-type TaskProps = Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "onChange" | "noTimes"> & { task: PlanTask; group: TidyGroup["id"]; repeat?: PlanTask; pair: Pair | null; need?: SlotNeed; act: Actions; onEdit: () => void };
+type TaskProps = Pick<Props, "ctx" | "draft" | "monday" | "today" | "labels" | "colors" | "onChange" | "noTimes"> & { task: PlanTask; group: TidyGroup["id"]; repeat?: PlanTask; pair: Pair | null; need?: SlotNeed; act: Actions; onEdit: () => void };
 
 /** What the list and the open task both show about a task, and the controls to change it. */
-function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, today, labels, act, onChange, onEdit, noTimes }: TaskProps) {
+function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, today, labels, colors, act, onChange, onEdit, noTimes }: TaskProps) {
   const { data } = ctx;
   const raw = t.task!;
   // Whether you still want it is all there is to say about a Someday task.
@@ -466,18 +465,10 @@ function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, tod
 
   const daysAgo = (iso: string) => Math.max(0, Math.round((new Date(`${today}T12:00`).getTime() - new Date(iso.length > 10 ? iso : `${iso}T12:00`).getTime()) / 86_400_000));
   const added = raw.added_at ? daysAgo(raw.added_at) : null;
-  const meta: ReactNode[] = [
-    from && `From ${from.meeting}`,
-    bare && !group.startsWith("list:") && [t.project, t.section].filter(Boolean).join(" / "),
+  const late = t.dueDay && t.dueDay < today ? daysAgo(t.dueDay) : 0;
+  const more: ReactNode[] = [
+    late > 0 && <span className="text-[#ec8678]">{`${late} ${late === 1 ? "day" : "days"} late`}</span>,
     !from && added !== null && (added === 0 ? "Added today" : `Added ${added} ${added === 1 ? "day" : "days"} ago`),
-    // The date is below, unless it changed or is late.
-    t.dueDay && (moved || t.dueDay < today) && (
-      <span className={cn(t.dueDay < today && "text-[#ec8678]")}>
-        due {shortDay(t.dueDay)}
-        {t.dueDay < today && `, ${daysAgo(t.dueDay)} ${daysAgo(t.dueDay) === 1 ? "day" : "days"} late`}
-      </span>
-    ),
-    t.deadline && `deadline ${shortDay(t.deadline)}`,
     fill.title && `was “${t.title}”`,
   ].filter(Boolean);
   const notes = [repeat && !pair && `Looks like “${repeat.title}”${repeat.project ? ` in ${repeat.project}` : ""}, which you already have. They can’t be merged, because ${mergeBlock(data, { keep: repeat, drop: t })}.`, idea?.ask, idea?.why].filter(Boolean).join(" ");
@@ -616,14 +607,15 @@ function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, tod
       <Ellipsis />
     </Menu>
   );
-  const facts = meta.length > 0 && (
-    <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-[#a09e97]">
-      {meta.map((m, i) => (
+  const facts = (
+    // The date is below, unless it changed or is late.
+    <TaskMeta task={t} unfiled={!bare} hideDue={!moved && !late} today={today} colors={colors}>
+      {more.map((m, i) => (
         <span key={i} className="wrap-anywhere">{m}</span>
       ))}
-    </div>
+    </TaskMeta>
   );
-  const merge = (open: boolean) => pair && <MergeChoice task={t} pair={pair} data={data} draft={draft} open={open} onKeep={(id) => act.keepOf(t, id)} />;
+  const merge = (open: boolean) => pair && <MergeChoice task={t} pair={pair} data={data} draft={draft} today={today} colors={colors} open={open} onKeep={(id) => act.keepOf(t, id)} />;
   const why = notes && (
     <p className="tidy-why m-0 mt-2 flex items-start gap-1.5 text-[12px] text-[#a09e97] italic">
       <Sparkles aria-label="Claude" className="mt-[3px] size-3 shrink-0 text-[#c9a45c]" />
@@ -690,8 +682,8 @@ function Row({ selected, onSelect, check, ...props }: TaskProps & { selected: bo
 }
 
 /** One task with everything about it editable. Changes wait in the draft, except notes. */
-function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...props }: TaskProps & Pick<Props, "colors"> & { subtasks: Task[]; editing: boolean; onCancel: () => void; onTitle: (title: string) => void; onNote: (text: string) => Promise<unknown> }) {
-  const { task: t, labels, draft, ctx, onChange, onEdit } = props;
+function TidyDetail({ subtasks, editing, onCancel, onTitle, onNote, ...props }: TaskProps & { subtasks: Task[]; editing: boolean; onCancel: () => void; onTitle: (title: string) => void; onNote: (text: string) => Promise<unknown> }) {
+  const { task: t, labels, colors, draft, ctx, onChange, onEdit } = props;
   const p = taskParts(props);
   const rows = labelRows([...labels, ...p.mine.filter((l) => !labels.includes(l))], colors);
   return (

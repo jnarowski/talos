@@ -544,8 +544,8 @@ describe("PlanScreen", () => {
       tasks.push(task("twin", "Review the brief!", { description: "Page 3 first", priority: 3 }));
       await render();
       const side = (which: string) => $(`${row("twin")} [data-merge=${which}]`).textContent;
-      expect(side("keep")).toContain("Review the briefWork · due Dec 22");
-      expect(side("drop")).toContain("Review the brief!Work · P2");
+      expect(side("keep")).toContain("Review the briefdue Tue, Dec 22 # Work");
+      expect(side("drop")).toContain("Review the brief!# WorkP2");
       expect($(`${row("twin")} .tidy-merge`).textContent).toContain("Carried over: description, priority P2.");
       await act(async () => [...$(row("twin")).querySelectorAll("button")].find((b) => b.textContent === "Merge")!.click());
       expect($('[data-decided="twin"]').textContent).toContain("Merge into “Review the brief”");

@@ -35,50 +35,60 @@ export function TaskCheck({ task: t, waits, onComplete }: { task: PlanTask; wait
   );
 }
 
+type MetaProps = { task: PlanTask; place?: string | null; heading?: string | null; planned?: boolean; hideDue?: boolean };
+
 /**
+ * What Todoist knows about a task, the same everywhere: date, deadline, project, labels and notes.
  * `place` is where it's planned, when the surroundings don't already say so, and `heading` is the title it's under.
- * `planned` tasks aren't late anymore. `hideDue` when the day it's shown on is its due date.
+ * `planned` tasks aren't late anymore. `hideDue` when the day it's shown on is its due date, and `unfiled` when
+ * its project and labels are being picked right there.
  */
-export function TaskBody({ task: t, place, heading, planned, hideDue, today, colors, goalTitle, onOpen, children }: TaskLook & { task: PlanTask; place?: string | null; heading?: string | null; planned?: boolean; hideDue?: boolean; onOpen: () => void; children?: React.ReactNode }) {
+export function TaskMeta({ task: t, place, heading, planned, hideDue, unfiled, today, colors, children }: MetaProps & Pick<TaskLook, "today" | "colors"> & { unfiled?: boolean; children?: React.ReactNode }) {
   const now = new Date(`${today}T12:00`);
   const deadline = t.task && deadlineInfo(t.task, now);
   const due = t.dueDay && !hideDue && !(place && t.dueDay === t.place.day) ? t.dueDay : null;
-  const labels = shownLabels(t);
   const from = t.suggested && t.task ? `From ${fromTask(t.task).meeting}` : t.project ? `# ${[t.project, t.section !== heading && t.section].filter(Boolean).join(" / ")}` : "Not in Todoist yet";
-  const goal = t.goalGuessed && t.goalId ? goalTitle(t.goalId) : undefined;
   const notes = Math.max(t.comments.length, t.task?.note_count ?? 0);
+  return (
+    <span className="todoist-meta text-[#a09e97]">
+      {place && (
+        <span className="plan-where inline-flex items-center gap-1 font-semibold text-[#c9a45c]">
+          <Check className="size-3" />
+          {place}
+        </span>
+      )}
+      {due && (
+        <span className={cn("task-due inline-flex items-center gap-1 tabular-nums", due < today && !planned && "text-[#ec8678]")}>
+          {isRecurring(t) && <Repeat aria-label="Repeats" className="size-3" />}
+          due {dayLabel(due, now)} {t.task && dueTime(t.task)}
+        </span>
+      )}
+      {deadline && (
+        <span title="Deadline" className={cn("todoist-deadline", deadline.state)}>
+          ⚑ {deadline.label}
+        </span>
+      )}
+      {(!unfiled || t.suggested) && <span className="task-project">{from}</span>}
+      {t.parent && <span>Part of {t.parent}</span>}
+      {!unfiled && <Labels labels={shownLabels(t)} colors={colors} />}
+      {notes > 0 && (
+        <span title="Notes" className="inline-flex items-center gap-1">
+          <MessageSquare className="size-3" /> {notes}
+        </span>
+      )}
+      {children}
+    </span>
+  );
+}
+
+export function TaskBody({ task: t, today, colors, goalTitle, onOpen, children, ...meta }: TaskLook & MetaProps & { onOpen: () => void; children?: React.ReactNode }) {
+  const goal = t.goalGuessed && t.goalId ? goalTitle(t.goalId) : undefined;
   // A suggestion comes with its own reasoning, in the description.
   const claude = [goal, t.why ?? (t.suggested && t.task && fromTask(t.task).context)].filter(Boolean).join(": ");
   return (
     <button type="button" className={cn(plainButton, "task-body min-w-0 flex-1")} onClick={onOpen}>
       <span className="block wrap-anywhere">{t.title}</span>
-      <span className="todoist-meta text-[#a09e97]">
-        {place && (
-          <span className="plan-where inline-flex items-center gap-1 font-semibold text-[#c9a45c]">
-            <Check className="size-3" />
-            {place}
-          </span>
-        )}
-        {due && (
-          <span className={cn("task-due inline-flex items-center gap-1 tabular-nums", due < today && !planned && "text-[#ec8678]")}>
-            {isRecurring(t) && <Repeat aria-label="Repeats" className="size-3" />}
-            due {dayLabel(due, now)} {t.task && dueTime(t.task)}
-          </span>
-        )}
-        {deadline && (
-          <span title="Deadline" className={cn("todoist-deadline", deadline.state)}>
-            ⚑ {deadline.label}
-          </span>
-        )}
-        <span className="task-project">{from}</span>
-        {t.parent && <span>Part of {t.parent}</span>}
-        <Labels labels={labels} colors={colors} />
-        {notes > 0 && (
-          <span title="Notes" className="inline-flex items-center gap-1">
-            <MessageSquare className="size-3" /> {notes}
-          </span>
-        )}
-      </span>
+      <TaskMeta task={t} {...meta} today={today} colors={colors} />
       {claude && (
         <span title={`Claude: ${claude}`} className="task-why mt-1 flex items-start gap-1.5 text-[12px] text-[#a09e97] italic">
           <Sparkles aria-label="Claude" className="mt-[3px] size-3 shrink-0 text-[#c9a45c]" />
