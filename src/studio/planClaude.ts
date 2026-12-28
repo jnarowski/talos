@@ -87,6 +87,7 @@ export function planContext(ctx: PlanContext, tasks: PlanTask[], week: WeekData 
   out.push("\n## Goals", ...(data.goals.length ? data.goals.flatMap((g) => [`- [${g.id}] ${g.title}`, ...(g.success ?? []).map((s) => `  success: ${clip(s, 200)}`)]) : ["- None. Plan from due dates and notes."]));
   const ended = o.focus?.quarter.end_date;
   if (ended && ended < o.monday) out.push(`These goals are from a quarter that ended on ${ended}.`);
+  else if (ended) out.push(`The quarter ends on ${ended}.`);
 
   const priorities = (week?.plan?.priorities ?? []).map((p) => p.title.trim()).filter(Boolean);
   if (priorities.length) out.push("\n## Priorities for the week", ...priorities.map((p) => `- ${p}`));
@@ -110,11 +111,10 @@ export function planContext(ctx: PlanContext, tasks: PlanTask[], week: WeekData 
   const list = (title: string, items: PlanTask[], extra: (t: PlanTask) => string = () => "") =>
     items.length && out.push(`\n## ${title}`, ...items.map((t) => taskLine(t, today) + extra(t)));
   const asked = (items: PlanTask[]) => items.filter((t) => o.asked.has(t.id));
-  const reasons = new Map(o.targets.tidy.map((x) => [x.task.id, x.reason]));
+  const reasons = new Map(o.targets.tidy.map((x) => [x.task.id, x.problem]));
   list("Propose: suggestions", asked(o.targets.suggested));
   list("Propose: inbox", asked(o.targets.inbox));
   list("Propose: tidy up", asked(o.targets.tidy.map((x) => x.task)), (t) => `\n  problem: ${reasons.get(t.id)}`);
-  list("Propose: lingering", asked(o.targets.linger));
   list("Propose: this week, the most important first", asked(o.targets.week));
   list("Other open tasks", tasks.filter((t) => !o.asked.has(t.id) && !t.suggested && !t.agent && !isParked(t)));
   if (o.wantsIdeas) {
@@ -148,8 +148,9 @@ export function readAnswer(reply: string, ctx: PlanContext, tasks: PlanTask[], m
   const today = isoDay(ctx.now);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const all = places(ctx.data);
+  const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && v >= today;
   const isDay = (v: unknown): v is string =>
-    typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= today && v < addDaysIso(monday, 14) && !openDay(v, ctx.data.events, ctx.hours, ctx.now).closed;
+    isDate(v) && v < addDaysIso(monday, 14) && !openDay(v, ctx.data.events, ctx.hours, ctx.now).closed;
   const clean = <T extends object>(v: T) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as T;
   /** What a proposal and an idea both have. */
   const details = (item: Record<string, unknown>) => {
@@ -162,6 +163,7 @@ export function readAnswer(reply: string, ctx: PlanContext, tasks: PlanTask[], m
       priority: [1, 2, 3, 4].includes(priority) ? 5 - priority : undefined,
       minutes: minutes >= 5 && minutes <= 480 ? Math.round(minutes) : undefined,
       labels: known.length ? known : undefined,
+      deadline: isDate(item.deadline) ? item.deadline : undefined,
       why: text(item.why),
     };
   };

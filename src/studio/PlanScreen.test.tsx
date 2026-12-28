@@ -110,6 +110,9 @@ afterEach(() => {
 const inbox = [task("a", { project_id: "in", labels: ["quick"] }), task("b", { project_id: "in" }), task("c", { project_id: "in" })];
 const answers = [{ id: "a", place: "admin", minutes: 30, day: MON, why: "Sam is waiting." }, { id: "b", priority: 2 }];
 
+/** Has all that a task needs. */
+const ok = task("ok", { duration: minutes(30), deadline: { date: "2027-02-01" } });
+
 describe("PlanScreen", () => {
   it("shows what Todoist has, what would change and why, and asks Claude once", async () => {
     start(inbox, answers);
@@ -231,11 +234,12 @@ describe("PlanScreen", () => {
     expect(cards()).toEqual([]);
   });
 
-  it("notes a tidy up you rejected, and forgets it when you undo", async () => {
-    start([task("late", { due: { date: "2026-12-10" } })], [{ id: "late", day: null, why: "Nothing depends on it." }]);
+  it("ignores a task for good, and forgets that when you undo", async () => {
+    start([task("late", { due: { date: "2026-12-10" } })], [{ id: "late", day: null }]);
     await render();
+    const before = get("late");
     await press("x");
-    expect(todoist.comments.late[0].content).toBe("Reviewed: left as it is. Claude suggested no date: Nothing depends on it.");
+    expect([get("late"), todoist.comments.late[0].content]).toEqual([before, "Reviewed: fine where it is."]);
     const reviewed = () => JSON.parse(localStorage.getItem("talos-tidy-reviews")!).reviewed;
     expect(reviewed()).toEqual({ late: TODAY });
     await press("z");
@@ -243,31 +247,40 @@ describe("PlanScreen", () => {
     expect(cards()).toHaveLength(1);
   });
 
-  it("clears lingering tasks and keeps score", async () => {
+  it("tidies up and keeps score", async () => {
     const old = (id: string) => task(id, { added_at: OLD });
-    start([old("a"), old("b"), task("r", { content: "Garage", added_at: OLD })], [{ id: "a", title: "Sell the bike", why: "It’s in the way." }, { id: "b", title: "Call Ana", remove: "someday" }, { id: "r" }]);
+    start([old("a"), old("b"), task("r", { content: "Garage", added_at: OLD, duration: minutes(60) })], [{ id: "a", title: "Sell the bike", minutes: 30, deadline: "2027-01-15", why: "It’s in the way." }, { id: "b", remove: "delete" }, { id: "r" }]);
     await render();
-    const score = () => el.querySelector('[aria-label="Lingering"]')!.textContent;
-    expect(score()).toContain("0 of 3 cleared");
-    // Ignoring one counts too, and only leaves a comment.
-    const before = get("a");
-    await press("x");
-    expect(score()).toContain("1 of 3 cleared");
-    expect([get("a"), todoist.comments.a[0].content]).toEqual([before, "Reviewed: fine where it is."]);
-    await press("z");
-    expect(todoist.comments.a).toEqual([]);
-    expect(score()).toContain("0 of 3 cleared");
-    await press("aa");
-    expect(get("a")!.content).toBe("Sell the bike");
+    const tidy = () => el.querySelector('[aria-label="Tidy up"]')!;
+    const score = () => tidy().querySelector("[title$='cleared this week']")!;
+    expect(cards()[0]).toMatch(/208 days old with nothing coming up, needs an estimate and a deadline.*“Sell the bike”30mdeadline Jan 15It’s in the way\./);
+    expect(score().getAttribute("title")).toBe("0 of 3 cleared this week");
+    await press("a");
+    expect(get("a")).toMatchObject({ content: "Sell the bike", duration: minutes(30), deadline: { date: "2027-01-15" } });
+    expect(todoist.comments.a).toBeUndefined();
+    await click("Someday");
     expect(get("b")!.labels).toEqual(["Someday"]);
-    expect(score()).toMatch(/2 of 3 cleared.*1 lingering in all/);
-    await click("Rewrite ↗");
-    expect(opened).toEqual(["todoist://task?id=r"]);
+    expect(score().getAttribute("title")).toBe("2 of 3 cleared this week");
+    expect(tidy().textContent).toContain("1 to tidy up in all.");
+    // Rewritten in Todoist.
     todoist.tasks.set("r", { ...get("r")!, content: "Clear one shelf in the garage" });
     window.dispatchEvent(new Event("focus"));
     await wait();
-    expect(score()).toMatch(/3 of 3 cleared.*Streak: 1 week/);
+    expect(score().textContent).toContain("Streak: 1 week");
     expect(cards()).toEqual([]);
+  });
+
+  it("loads the next ten to tidy up when you ask", async () => {
+    start(Array.from({ length: 13 }, (_, i) => task(`t${i}`)));
+    await render();
+    expect(cards()).toHaveLength(10);
+    await click("Load 3 more");
+    await wait();
+    expect(cards()).toHaveLength(13);
+    // It only asks about the new ones.
+    expect(turns[0].context).toMatch(/## Propose: tidy up\n- \[t10\]/);
+    expect(el.textContent).not.toMatch(/Load \d+ more/);
+    expect(count()).toBe("0 of 13 decided");
   });
 
   it("proposes afresh for what's left", async () => {
@@ -372,7 +385,7 @@ describe("PlanScreen", () => {
   });
 
   it("has nothing to do when everything is in place", async () => {
-    start([task("ok")]);
+    start([ok]);
     await render();
     expect(text(".plan-finished")).toEqual(["Nothing to decide. Todoist is tidy and the week is planned."]);
     // Only asked about your goals.
@@ -382,7 +395,7 @@ describe("PlanScreen", () => {
   });
 
   it("proposes new tasks for your goals, and never the same one twice", async () => {
-    start([task("ok")]);
+    start([ok]);
     const idea = (title: string) => ({ goal: "ship", title, minutes: 15, day: MON, why: "Nothing covers it." });
     claude.ideas = [idea("Ask Ana to test it"), idea("Pick a date")];
     await render();

@@ -50,24 +50,27 @@ paraphrase anything from it.
 - If <context> lists missing data, don't treat unknown time as open.
 - Reply with only one fenced ```talos-plan-patch``` block holding JSON:
   {\"proposals\": [{\"id\": \"exact task id\", \"place\": \"id from Places a task can go\", \"priority\": 1 to 4, \"minutes\": 30, \
-\"labels\": [\"existing label\"], \"title\": \"clearer title\", \"day\": \"YYYY-MM-DD\" or null, \"remove\": \"done\" or \"someday\" or \"delete\", \
+\"labels\": [\"existing label\"], \"title\": \"clearer title\", \"day\": \"YYYY-MM-DD\" or null, \"deadline\": \"YYYY-MM-DD\", \"remove\": \"done\" or \"someday\" or \"delete\", \
 \"duplicateOf\": \"task id\", \"why\": \"one short sentence\"}], \"ideas\": []}
 - For a proposal only id is required. Leave out whatever should stay as it is. Use only ids, places and labels from <context>. \
-1 is the most urgent priority. A day of null takes the date off.
+1 is the most urgent priority. A day of null takes the date off. day is when to do it, and deadline the last day it should be done, so never before day.
 - Give one entry for every task in the Propose lists, and none for other tasks.
+- The user wants every task to have a place, priority, minutes and deadline. In every list, give the minutes and \
+deadline of a task that shows none. The exception is something longer-term with no natural deadline, like furniture or \
+art to buy: leave its deadline out, and in inbox and tidy up give remove \"someday\". Repeating tasks get no deadline.
   - suggestions: work the user took on in a meeting or message. Give place, priority and minutes, and a day when it \
 belongs this week.
   - inbox: give place, priority and minutes, labels when clearly right, and a day only when it belongs this week. \
 Use remove when it isn't worth keeping as a task.
-  - tidy up: fix the problem it names, with a new day or null, minutes, a lower priority, or remove.
-  - lingering: these must get a clear next step or leave the list. Give remove (\"someday\" or \"delete\") when that's \
-your advice. Give title when you can name a real next step, also next to remove, so the user can choose. If the \
-task doesn't say what it means, leave title out and say so in why.
+  - tidy up: fix the problem it names, and whatever else is off about the task: place, labels, priority, minutes, \
+title, a new day or null, or remove. One that's only old must get a clear next step or leave the list: give title when \
+you can name a real next step, or remove (\"someday\" or \"delete\"). If the task doesn't say what it means, leave \
+title out and say so in why.
   - this week: choose which ones to do and give each a day with open time for it, on or before its deadline. Give \
-minutes when it has no estimate. For one that isn't worth doing this week, or is on the right day, give only its id.
+minutes when it has no estimate. For one that isn't worth doing this week, or is on the right day, leave day out.
 - ideas: only when <context> has \"Suggest new tasks\". Each is a new task that moves one of the user's goals and that \
-no open task covers: {\"goal\": \"goal id\", \"title\", \"place\", \"priority\", \"minutes\", \"labels\", \"day\", \"why\"}. Give goal, title, \
-minutes and why. Give a day only when it belongs this week and there's open time. Leave place out to file it under the \
+no open task covers: {\"goal\": \"goal id\", \"title\", \"place\", \"priority\", \"minutes\", \"labels\", \"day\", \"deadline\", \"why\"}. Give goal, title, \
+minutes, deadline and why. Give a day only when it belongs this week and there's open time. Leave place out to file it under the \
 goal. why says what in <context> shows it's missing. Don't invent facts, people or commitments. No ideas is a good answer.
 - Use duplicateOf when a task clearly repeats another open one, wherever that one is.
 - Give title only when the current one is unclear and you know what it means.

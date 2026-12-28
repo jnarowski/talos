@@ -2,7 +2,7 @@ import { isoDay } from "../widgets/todoist";
 import { fromTask } from "../widgets/pendingTasks";
 import { type Pair, findPairs, mergeBlock, mergeChange, pairKey } from "./merge";
 import { addDaysIso } from "./recapUtils";
-import { IGNORE_NOTE, type Reviews, ageOf, isForSomeone, isIgnored, isOld, isOwn, isSettled, lingering, reviewNote } from "./review";
+import { IGNORE_NOTE, type Messy, type Reviews, ageOf, isFine, isForSomeone, isIgnored, isLingering, isOwn, isSettled, reviewNote } from "./review";
 import { type Act, type Change, type Place, blankTask } from "./saveCard";
 import {
   DEFAULT_MINUTES,
@@ -11,11 +11,11 @@ import {
   type PlanTask,
   dayName,
   duration,
-  inWeek,
   inboxId,
   isParked,
   isRecurring,
   isSomeday,
+  isSomedayLabel,
   isWeekend,
   openDay,
   planTasks,
@@ -28,7 +28,7 @@ import {
  * tasks need a look, and Claude proposes what to do with them.
  */
 
-export const GROUPS = ["suggested", "inbox", "tidy", "linger", "week", "ideas"] as const;
+export const GROUPS = ["suggested", "inbox", "tidy", "week", "ideas"] as const;
 export type GroupId = (typeof GROUPS)[number];
 
 /** What Claude proposes for a task. Only valid places, labels, days and ids get this far. */
@@ -41,6 +41,8 @@ export type Proposal = {
   title?: string;
   /** Null takes the date off. */
   day?: string | null;
+  /** The last day it should be done. */
+  deadline?: string;
   remove?: "done" | "someday" | "delete";
   duplicateOf?: string;
   why?: string;
@@ -52,16 +54,14 @@ export type Idea = Omit<Proposal, "remove" | "duplicateOf"> & { id: string; goal
 export type Chip = { text: string; from?: string; kind?: "place" | "day" | "remove" | "goal" | "p1" | "p2" | "p3" };
 
 type Base = { key: string; group: GroupId; task: PlanTask; why: string | null };
-/** `act` is null when Claude had nothing to propose. `day` and `minutes` are what it would add to the week. */
-export type ChangeCard = Base & { kind: "change"; act: Act | null; chips: Chip[]; day: string | null; minutes: number };
+/** `act` is null when Claude had nothing to propose. `problem` is why it's in Tidy up. `day` and `minutes` are what it would add to the week. */
+export type ChangeCard = Base & { kind: "change"; act: Act | null; chips: Chip[]; problem?: string; day: string | null; minutes: number };
 /** `other` is the same pair the other way around, or why that can't be done. */
 export type MergeCard = Base & { kind: "merge"; pair: Pair; other: Pair | string };
-export type LingerCard = Base & { kind: "linger"; age: number; sharper: string | null; pick: Exit | null };
-export type Card = ChangeCard | MergeCard | LingerCard;
-export type Exit = "sharpen" | "someday" | "delete";
+export type Card = ChangeCard | MergeCard;
+/** Another way to tidy a task up than what Claude proposes. */
+export type Exit = "someday" | "delete";
 
-/** The most to tidy up in a week. */
-const TIDY_CAP = 15;
 /** Late by more than this and it probably isn't going to happen as planned. */
 const STALE_DAYS = 7;
 /** How many undated tasks Claude gets to choose from, so a big backlog doesn't bury what's due. */
@@ -75,28 +75,31 @@ const isDueAhead = (t: PlanTask, today: string) => t.day !== null && t.day >= to
 const isDeadline = (t: PlanTask, today: string, weekEnd: string) =>
   !t.suggested && !t.agent && !isRecurring(t) && t.deadline !== null && t.deadline >= today && t.deadline < weekEnd && !(isDueAhead(t, today) && t.day! <= t.deadline);
 
-/** Why a filed task needs tidying: a date that can't be right, no estimate, or an old P1 with no date. */
-function tidyReason(t: PlanTask, monday: string, today: string): string | null {
+/** What's wrong with a filed task's dates. */
+function wrongDate(t: PlanTask, today: string): string | null {
   if (t.day && t.day < addDaysIso(today, -STALE_DAYS)) return "late for over a week";
   if (t.deadline && t.deadline < today && !isDueAhead(t, today)) return "its deadline has passed";
   if (t.deadline && t.day && t.day > t.deadline) return "planned after its deadline";
-  if (isParked(t)) return null;
-  if (inWeek(t.day, monday) && t.minutes === null) return "due this week with no estimate";
-  if (t.task.priority === 4 && !t.day && !t.deadline && isOld(t, today) && !isForSomeone(t)) return "an old P1 with no date";
   return null;
+}
+
+/** What a task still needs to plan with. Todoist can't say whether P4 was a choice, so priority isn't here. */
+function missing(minutes: number | null | undefined, deadline: string | null | undefined, repeats: boolean): string | null {
+  // A repeating task is due again and again, so a deadline makes no sense.
+  const needs = [!minutes && "an estimate", !deadline && !repeats && "a deadline"].filter(Boolean);
+  return needs.length ? `needs ${needs.join(" and ")}` : null;
 }
 
 export type Targets = {
   pairs: Pair[];
   suggested: PlanTask[];
   inbox: PlanTask[];
-  tidy: { task: PlanTask; reason: string }[];
-  linger: PlanTask[];
+  tidy: Messy[];
   /** The order the week is planned in. */
   week: PlanTask[];
-  /** Everything that lingers, and what a new week may pick from. */
-  lingering: PlanTask[];
-  pickable: PlanTask[];
+  /** Everything that needs tidying, and what can be picked from it next. */
+  messy: Messy[];
+  pickable: Messy[];
 };
 
 export type Selection = {
@@ -105,8 +108,6 @@ export type Selection = {
   reviews: Reviews;
   /** Task ids you've decided on this week. */
   settled: Set<string>;
-  /** How many tidy up cards you've decided on this week. */
-  tidied: number;
   /** Tasks Claude was asked about. After that no other undated ones come up, or the week would never be done. */
   asked: Set<string>;
 };
@@ -135,16 +136,23 @@ export function findTargets(ctx: PlanContext, tasks: PlanTask[], s: Selection): 
   const mine = (t: PlanTask) => !t.agent && !t.suggested && !isIgnored(t, s.reviews.ignored);
   const deadlines = take(free((t) => mine(t) && isDeadline(t, today, weekEnd))).sort(order);
 
-  const messy = free((t) => mine(t) && isOwn(t) && !isSettled(t, s.reviews, today)).flatMap((task) => {
-    const reason = tidyReason(task, s.monday, today);
-    return reason ? [{ task, reason }] : [];
+  const found = free((t) => mine(t) && isTop(t)).flatMap((task): Messy[] => {
+    const wrong = isRecurring(task) || isSettled(task, s.reviews, today) ? null : wrongDate(task, today);
+    const old = isOwn(task) && !isFine(task) && isLingering(task, inbox, s.reviews, today) && `${ageOf(task, today)} days old with nothing coming up`;
+    // What's put aside for someday needs nothing yet, and what's for someone else is theirs to plan.
+    const isExempt = isParked(task) || isForSomeone(task) || isFine(task) || isSettled(task, s.reviews, today);
+    const gap = isExempt ? null : missing(task.minutes, task.deadline, isRecurring(task));
+    const problem = [wrong || old, gap].filter(Boolean).join(", ");
+    return problem ? [{ task, kind: wrong ? "wrong" : old ? "old" : "gap", problem }] : [];
   });
-  take(messy.map((m) => m.task));
-
-  const all = lingering(tasks, inbox, s.reviews, today);
-  const picked = s.reviews.linger?.monday === s.monday ? s.reviews.linger.picked : {};
-  const pickable = all.filter((t) => !taken.has(t.id) && !s.settled.has(t.id));
-  const linger = take(pickable.filter((t) => picked[t.id] === t.title));
+  const [wrong, old, gaps] = (["wrong", "old", "gap"] as const).map((kind) => found.filter((m) => m.kind === kind));
+  old.sort((a, b) => ageOf(b.task, today) - ageOf(a.task, today));
+  gaps.sort((a, b) => order(a.task, b.task));
+  // Taking turns, so a batch has some of each.
+  const messy = found.flatMap((_, i) => [wrong[i], old[i], gaps[i]]).filter((m) => m !== undefined);
+  const batch = s.reviews.batch?.monday === s.monday ? s.reviews.batch : null;
+  const tidy = Object.entries(batch?.picked ?? {}).flatMap(([id, title]) => messy.filter((m) => m.task.id === id && !(m.kind === "old" && m.task.title !== title)));
+  take(tidy.map((m) => m.task));
 
   // Repeating tasks are on their own days already.
   const rest = free((t) => mine(t) && !isRecurring(t) && !isParked(t) && !isForSomeone(t)).sort(order);
@@ -158,21 +166,24 @@ export function findTargets(ctx: PlanContext, tasks: PlanTask[], s: Selection): 
   });
   const week = [...deadlines, ...forGoals, ...rest.filter((t) => !t.goalId && dated(t)), ...other(4, P1_CAP), ...other(3, P2_CAP)];
 
-  return { pairs, suggested, inbox: inboxed, tidy: messy.slice(0, Math.max(0, TIDY_CAP - s.tidied)), linger, week, lingering: all, pickable };
+  // What's planned this week gets what it's missing there.
+  const planned = new Set(week);
+  const isPickable = (m: Messy) => (batch ? !(m.task.id in batch.picked) && !planned.has(m.task) : m.kind !== "gap" || !planned.has(m.task));
+  return { pairs, suggested, inbox: inboxed, tidy, week, messy: messy.filter((m) => isPickable(m) || (batch && m.task.id in batch.picked)), pickable: messy.filter(isPickable) };
 }
 
 /** Labeled Someday, in your own spelling, without a date. */
 const toSomeday = (t: PlanTask, known: string[]): Change => ({ addLabels: [known.find((l) => sameName(l, "Someday")) ?? "Someday"], ...(t.day && { day: null }) });
 
 const FIELDS: Record<"suggested" | "inbox" | "tidy" | "week", (keyof Proposal)[]> = {
-  suggested: ["place", "priority", "labels", "title", "minutes", "day"],
-  inbox: ["place", "priority", "labels", "title", "minutes", "day", "remove"],
-  tidy: ["priority", "title", "minutes", "day", "remove"],
-  week: ["minutes", "day"],
+  suggested: ["place", "priority", "labels", "title", "minutes", "day", "deadline"],
+  inbox: ["place", "priority", "labels", "title", "minutes", "day", "deadline", "remove"],
+  tidy: ["place", "priority", "labels", "title", "minutes", "day", "deadline", "remove"],
+  week: ["minutes", "day", "deadline"],
 };
 
-/** What a proposal really changes about a task. An estimate you set stays, and labels are only added. */
-function changeOf(t: PlanTask, group: keyof typeof FIELDS, proposal: Proposal, labels: string[]): Change {
+/** What a proposal really changes about a task. An estimate or deadline you set stays, and labels are only added. */
+function changeOf(t: PlanTask, group: keyof typeof FIELDS, proposal: Proposal, labels: string[], today: string): Change {
   const p: Proposal = Object.fromEntries(Object.entries(proposal).filter(([key]) => FIELDS[group].includes(key as keyof Proposal)));
   const added = p.labels?.filter((l) => !t.task.labels?.includes(l)) ?? [];
   const moves = p.place && (t.suggested || p.place.projectId !== t.task.project_id || p.place.sectionId !== (t.task.section_id ?? null));
@@ -184,9 +195,13 @@ function changeOf(t: PlanTask, group: keyof typeof FIELDS, proposal: Proposal, l
     ...(p.minutes && t.minutes === null && { minutes: p.minutes }),
     ...(p.day !== undefined && p.day !== t.day && !isRecurring(t) && { day: p.day }),
   };
-  if (p.remove !== "someday") return change;
-  const { place, title } = change;
-  return { ...(place && { place }), ...(title && { title }), ...toSomeday(t, labels) };
+  if (p.remove === "someday") {
+    const { place, title, minutes } = change;
+    return { ...(place && { place }), ...(title && { title }), ...(minutes && { minutes }), ...toSomeday(t, labels) };
+  }
+  const day = change.day === undefined ? t.day : change.day;
+  const canHave = p.deadline && !isRecurring(t) && (!t.deadline || t.deadline < today) && !(day && day > p.deadline);
+  return canHave ? { ...change, deadline: p.deadline } : change;
 }
 
 function chipsOf(t: PlanTask, c: Change, data: PlanData, monday: string, isNew = t.suggested): Chip[] {
@@ -203,9 +218,18 @@ function chipsOf(t: PlanTask, c: Change, data: PlanData, monday: string, isNew =
     c.minutes && { text: duration(c.minutes) },
     c.day && { kind: "day", text: dayName(c.day, monday) + at },
     c.day === null && { text: "no date" },
+    c.deadline && { text: `deadline ${dayName(c.deadline, monday)}` },
     phrase && { text: `due ${phrase}` },
   ];
   return chips.filter((x): x is Chip => Boolean(x));
+}
+
+/** A task that still misses something afterwards would come right back, so a comment lets it rest. */
+function withRest(t: PlanTask, act: Act & { kind: "change" }): Act {
+  const { title, minutes, deadline, addLabels } = act.change;
+  const parks = addLabels?.some(isSomedayLabel) ?? false;
+  const rests = parks ? isSomeday(t) : missing(minutes ?? t.minutes, deadline ?? t.deadline, isRecurring(t)) !== null;
+  return rests ? { ...act, note: reviewNote(title ? `rewritten from “${t.title}”.` : parks ? "still Someday." : "tidied up.") } : act;
 }
 
 /** The first day before the deadline with room for it. */
@@ -233,7 +257,7 @@ export function buildCards(ctx: PlanContext, tasks: PlanTask[], targets: Targets
     const base = { key: t.id, group, task: t, why, kind: "change" as const, day: null, minutes: 0 };
     const removes = FIELDS[group].includes("remove") && (proposal.remove === "done" || proposal.remove === "delete");
     if (removes) return { ...base, act: proposal.remove === "done" ? { kind: "close", id: t.id, outcome: "done" } : { kind: "delete", id: t.id }, chips: [{ kind: "remove", text: proposal.remove === "done" ? "Mark done" : "Delete" }] };
-    const change = changeOf(t, group, proposal, labels);
+    const change = changeOf(t, group, proposal, labels, today);
     const chips = chipsOf(t, change, data, s.monday);
     if (group === "week") chips.push(...goalChip(t.goalId));
     const act: Act | null = !Object.keys(change).length ? null : { kind: t.suggested ? "accept" : "change", id: t.id, change };
@@ -246,7 +270,7 @@ export function buildCards(ctx: PlanContext, tasks: PlanTask[], targets: Targets
   // A day that has passed since Claude proposed it is no proposal.
   const proposed = (id: string): Proposal => {
     const p = s.proposals[id] ?? {};
-    return p.day && p.day < today ? { ...p, day: undefined } : p;
+    return { ...p, ...(p.day && p.day < today && { day: undefined }), ...(p.deadline && p.deadline < today && { deadline: undefined }) };
   };
 
   const cards: Card[] = [];
@@ -257,17 +281,10 @@ export function buildCards(ctx: PlanContext, tasks: PlanTask[], targets: Targets
     const other = { keep: pair.drop, drop: pair.keep };
     cards.push({ kind: "merge", key: pairKey(pair.keep.id, pair.drop.id), group: "tidy", task: pair.keep, why: null, pair, other: mergeBlock(data, other) ?? other });
   }
-  for (const { task, reason } of targets.tidy) {
+  for (const { task, problem } of targets.tidy) {
+    if (isWaiting(task.id)) continue;
     const card = changeCard(task, "tidy", proposed(task.id));
-    if (card.act) cards.push({ ...card, why: card.why ?? `${reason[0].toUpperCase()}${reason.slice(1)}.` });
-  }
-
-  for (const t of targets.linger) {
-    if (isWaiting(t.id)) continue;
-    const { title, remove, why } = proposed(t.id);
-    const sharper = title && title !== t.title ? title : null;
-    const pick: Exit | null = remove === "someday" ? "someday" : remove ? "delete" : sharper ? "sharpen" : null;
-    cards.push({ kind: "linger", key: t.id, group: "linger", task: t, why: why ?? null, age: ageOf(t, today), sharper, pick });
+    cards.push({ ...card, act: card.act?.kind === "change" ? withRest(task, card.act) : card.act, problem });
   }
 
   for (const t of targets.week) {
@@ -277,25 +294,25 @@ export function buildCards(ctx: PlanContext, tasks: PlanTask[], targets: Targets
     const fits = typeof proposal.day === "string" && (!t.deadline || proposal.day <= t.deadline);
     // What has a deadline this week gets a day, whether or not Claude found one.
     if (late && !fits) cards.push(changeCard(t, "week", { ...proposal, day: dayBefore(t, ctx, tasks) }, `The deadline is ${weekday(t.deadline!)}.`));
-    else if (fits && proposal.day !== t.day) cards.push(changeCard(t, "week", proposal));
+    else {
+      const card = changeCard(t, "week", fits ? proposal : { ...proposal, day: undefined });
+      if (card.act) cards.push(card);
+    }
   }
 
-  for (const { id, goalId, title, day, why, place, priority, minutes, labels: addLabels } of ideas) {
+  for (const { id, goalId, title, day, deadline, why, place, priority, minutes, labels: addLabels } of ideas) {
     if (s.settled.has(id)) continue;
     const [t] = planTasks({ ...data, tasks: [{ ...blankTask(id), content: title }] });
-    const change: Change = { place, priority, minutes, addLabels, ...(day && day >= today && { day }) };
+    const change: Change = { place, priority, minutes, addLabels, ...(day && day >= today && { day }), ...(deadline && deadline >= (day ?? today) && { deadline }) };
     const chips = [...chipsOf(t, change, data, s.monday, true), ...goalChip(goalId)];
     cards.push({ kind: "change", key: id, group: "ideas", task: t, why: why ?? null, act: { kind: "add", id, change: { ...change, title } }, chips, day: change.day ?? null, minutes: change.day ? (minutes ?? DEFAULT_MINUTES) : 0 });
   }
   return cards;
 }
 
-/** What a lingering task's way out does. */
-export function exitAct(card: LingerCard, exit: Exit, labels: string[]): Act {
-  const { id, title } = card.task;
-  if (exit === "delete") return { kind: "delete", id };
-  if (exit === "sharpen") return { kind: "change", id, change: { title: card.sharper! }, note: reviewNote(`rewritten from “${title}”.`) };
-  return { kind: "change", id, change: toSomeday(card.task, labels), note: reviewNote(isSomeday(card.task) ? "still Someday." : "moved to Someday.") };
+export function exitAct({ task }: Card, exit: Exit, labels: string[]): Act {
+  if (exit === "delete") return { kind: "delete", id: task.id };
+  return { kind: "change", id: task.id, change: toSomeday(task, labels), note: reviewNote(isSomeday(task) ? "still Someday." : "moved to Someday.") };
 }
 
 export const mergeAct = ({ keep, drop }: Pair): Act => {
@@ -308,9 +325,7 @@ export function rejectAct(card: Card): Act | null {
   const { id } = card.task;
   if (card.kind === "merge") return { kind: "change", id, change: {}, note: `Not the same as “${card.pair.drop.title}”.` };
   if (card.group === "suggested") return { kind: "close", id, outcome: "dismissed", note: "Dismissed." };
-  if (card.kind === "linger") return { kind: "change", id, change: {}, note: IGNORE_NOTE };
-  if (card.group !== "tidy") return null;
-  return { kind: "change", id, change: {}, note: reviewNote(`left as it is. Claude suggested ${chipText(card.chips)}${card.why ? `: ${card.why}` : "."}`) };
+  return card.group === "tidy" ? { kind: "change", id, change: {}, note: IGNORE_NOTE } : null;
 }
 
 export const chipText = (chips: Chip[]) => chips.filter((c) => c.kind !== "goal").map((c) => (c.kind === "place" ? `#${c.text}` : c.text)).join(" · ");

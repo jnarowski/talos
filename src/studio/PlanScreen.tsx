@@ -10,7 +10,7 @@ import { planContext, planThreadId, readAnswer } from "./planClaude";
 import { type Decision, type Stored, readStore, writeStore } from "./planStore";
 import { ActButton } from "./planUi";
 import { type Card, type Exit, GROUPS, type GroupId, type Selection, buildCards, chipText, exitAct, findTargets, mergeAct, plannedOn, rejectAct } from "./queue";
-import { readReviewed, readReviews, trackLinger, trackParked, writeReviews } from "./review";
+import { BATCH, loadMore, readReviewed, readReviews, trackBatch, trackParked, writeReviews } from "./review";
 import type { Act } from "./saveCard";
 import { useDecisions } from "./useDecisions";
 import { usePlanData } from "./usePlanData";
@@ -40,8 +40,7 @@ export default function PlanScreen(props: Props) {
 const SECTIONS: Record<GroupId, { name: string; about: string }> = {
   suggested: { name: "Suggested for you", about: "Things you agreed to in meetings and messages. Approving adds a real task." },
   inbox: { name: "Inbox", about: "Everything in your Todoist Inbox." },
-  tidy: { name: "Tidy up", about: "Duplicates, dates that can’t be right, tasks due this week with no estimate, and old P1s with no date." },
-  linger: { name: "Lingering", about: "" },
+  tidy: { name: "Tidy up", about: "Duplicates, old tasks, wrong dates, and tasks missing an estimate or a deadline. Longer-term things can go to Someday." },
   ideas: { name: "AI proposed", about: "New tasks for your goals that you may not be thinking about. Nothing is in Todoist until you approve it." },
   week: { name: "This week", about: "Deadlines first, then your quarterly goals, then what’s due or left over. Placed in the open time on your calendar." },
 };
@@ -56,9 +55,13 @@ const KEYS: [string, string][] = [
   ["Z", "undo"],
 ];
 
-const EXITED: Record<Exit, (title: string) => string> = { sharpen: (t) => `now “${t}”`, someday: () => "moved to Someday", delete: () => "deleted" };
+const EXITED: Record<Exit, string> = { someday: "moved to Someday", delete: "deleted" };
 
-const REJECTED: Record<GroupId, string> = { suggested: "dismissed", inbox: "left as it is", tidy: "left as it is", linger: "ignored, fine where it is", week: "left as it is", ideas: "not added" };
+const REJECTED: Record<GroupId, string> = { suggested: "dismissed", inbox: "left as it is", tidy: "ignored, fine where it is", week: "left as it is", ideas: "not added" };
+
+/** How the number of tasks to tidy up compares to last week. */
+const sinceLast = ({ count, before }: { count: number; before: number | null }) =>
+  before === null ? "" : count < before ? `, down from ${before} last week` : count > before ? `, up from ${before} last week` : ", the same as last week";
 
 type Item = { key: string; group: GroupId } & ({ card: Card; decision?: undefined } | { decision: Decision; card?: undefined });
 
@@ -100,7 +103,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
   const tasks = useMemo(() => planTasks(data), [data]);
   const { proposals, asked, decisions } = stored;
   const selection = useMemo<Selection>(
-    () => ({ monday, proposals, reviews, settled: new Set(decisions.flatMap((d) => d.ids)), tidied: decisions.filter((d) => d.group === "tidy").length, asked: new Set(asked) }),
+    () => ({ monday, proposals, reviews, settled: new Set(decisions.flatMap((d) => d.ids)), asked: new Set(asked) }),
     [monday, proposals, reviews, decisions, asked],
   );
   const targets = useMemo(() => findTargets(ctx, tasks, selection), [ctx, tasks, selection]);
@@ -109,21 +112,21 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
   useEffect(() => {
     if (!loaded) return;
     const read = trackParked(readReviewed(reviews, data.comments), tasks, today);
-    // The week's lingering tasks are picked once, so only from an up to date list.
-    setReviews(read === reviews ? trackLinger(reviews, monday, today, targets.lingering, targets.pickable, tasks) : read);
-  }, [loaded, reviews, data.comments, tasks, today, monday, targets]);
+    // The week's tasks to tidy up are picked once, so only from an up to date list.
+    setReviews(read === reviews ? trackBatch(reviews, { monday, today, ...targets, pairs: targets.pairs.map((p) => pairKey(p.keep.id, p.drop.id)), settledPairs: decisions.map((d) => d.key).filter((key) => key.includes("|")) }) : read);
+  }, [loaded, reviews, data.comments, tasks, today, monday, targets, decisions]);
 
   const labels = useMemo(() => Object.keys(source.colors), [source.colors]);
   const { info } = useAssistantThreads();
   const claude = info?.claude_found && info.folder_exists;
-  const picked = reviews.linger?.monday === monday;
-  const toAsk = [...targets.suggested, ...targets.inbox, ...targets.tidy.map((t) => t.task), ...targets.linger, ...targets.week].map((t) => t.id);
+  const batch = reviews.batch?.monday === monday ? reviews.batch : null;
+  const toAsk = [...targets.suggested, ...targets.inbox, ...targets.tidy.map((t) => t.task), ...targets.week].map((t) => t.id);
   const wantsIdeas = stored.ideas === null && data.goals.length > 0;
   const ask = useProposals(
     {
       thread: planThreadId(monday),
       title: `Plan the week of ${weekLabel(monday)}`,
-      ready: active && loaded && picked && (source.calendarReady || source.calendarError !== null) && claude === true,
+      ready: active && loaded && batch !== null && (source.calendarReady || source.calendarError !== null) && claude === true,
       ids: toAsk,
       wantsIdeas,
       context: (ids) =>
@@ -175,12 +178,10 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
   const rememberIdea = (card: Card) => setReviews((r) => ({ ...r, ideas: [...r.ideas, card.task.title] }));
 
   const exit = (card: Card, how: Exit) => {
-    if (card.kind !== "linger" || (how === "sharpen" && !card.sharper)) return false;
-    finish(card, "yes", exitAct(card, how, labels), EXITED[how](card.sharper ?? ""));
+    finish(card, "yes", exitAct(card, how, labels), EXITED[how]);
     return true;
   };
   const approve = (card: Card): boolean => {
-    if (card.kind === "linger") return card.pick !== null && exit(card, card.pick);
     if (card.kind === "merge") {
       const pair = swapped.includes(card.key) && typeof card.other !== "string" ? card.other : card.pair;
       finish(card, "yes", mergeAct(pair), `merged into “${pair.keep.title}”`, pair.drop.title);
@@ -262,9 +263,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
 
   const look: Look = { monday, colors: source.colors };
   const yes = decisions.filter((d) => d.state === "yes").length;
-  const isDone = loaded && picked && !cards.length && !isAsking && !ask.error;
-  const linger = picked ? reviews.linger : null;
-  const pickCount = Object.keys(linger?.picked ?? {}).length;
+  const isDone = loaded && batch !== null && !cards.length && !isAsking && !ask.error;
 
   const notes = [
     problem,
@@ -283,7 +282,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
           <span className="ml-auto flex items-center gap-2.5 text-[#a09e97]">
             {items.length > 0 && (
               <span className="plan-count tabular-nums">
-                {decisions.length} of {items.length} decided
+                {items.filter((i) => i.decision).length} of {items.length} decided
               </span>
             )}
             <ActButton
@@ -331,25 +330,26 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
               const its = items.filter((i) => i.group === group);
               const left = its.filter((i) => i.card).length;
               const all = approvable(group).length;
-              const isLinger = group === "linger" && linger !== null && pickCount > 0;
-              if (!its.length && !isLinger) return null;
+              const tidying = group === "tidy" ? batch : null;
+              const more = tidying ? targets.pickable.length : 0;
+              if (!its.length && !more) return null;
               const { name, about } = SECTIONS[group];
               return (
                 <section key={group} aria-label={name} className="mt-5">
                   <div className="flex items-center gap-2 pb-1.5">
                     <h3 className="m-0 text-[11px] font-semibold tracking-[0.08em] uppercase">{name}</h3>
-                    <span className="text-xs text-[#a09e97]">{isLinger ? `${linger.cleared} of ${pickCount} cleared` : left ? `${left} left` : "done"}</span>
-                    {isLinger && <Pips done={linger.cleared} of={pickCount} streak={linger.streak + Number(linger.cleared === pickCount)} />}
-                    {group !== "linger" && all > 1 && (
-                      <ActButton className="ml-auto" onClick={() => approveAll(group)}>
+                    <span className="text-xs text-[#a09e97]">{left ? `${left} left` : "done"}</span>
+                    <span className="ml-auto" />
+                    {tidying && tidying.goal > 0 && <Pips done={tidying.cleared} of={tidying.goal} streak={tidying.streak + Number(tidying.cleared >= tidying.goal)} />}
+                    {all > 1 && (
+                      <ActButton onClick={() => approveAll(group)}>
                         Approve all {all}
                       </ActButton>
                     )}
                   </div>
                   <div className="mb-2 text-xs text-[#807e77]">
-                    {isLinger
-                      ? `Your oldest tasks with nothing coming up. Give each one a clear next step, take it off the list, or ignore it for good. ${linger.count} lingering in all${linger.before === null ? "" : linger.count < linger.before ? `, down from ${linger.before} last week` : linger.count > linger.before ? `, up from ${linger.before} last week` : ", the same as last week"}.`
-                      : about}
+                    {about}
+                    {tidying && ` ${tidying.count} to tidy up in all${sinceLast(tidying)}.`}
                   </div>
                   {its.map((item) => {
                     const focusing = { focused: item === focus, onFocus: () => setFocusKey(item.key) };
@@ -371,6 +371,13 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
                       />
                     );
                   })}
+                  {more > 0 && (
+                    <div className="border-0 border-t border-solid border-white/10 pt-2.5">
+                      <ActButton disabled={isAsking} onClick={() => setReviews((r) => loadMore(r, targets.pickable))}>
+                        Load {Math.min(more, BATCH)} more
+                      </ActButton>
+                    </div>
+                  )}
                 </section>
               );
             })}
@@ -421,7 +428,7 @@ function Working({ since, children }: { since?: number; children: ReactNode }) {
 
 function Pips({ done, of, streak }: { done: number; of: number; streak: number }) {
   return (
-    <span className="ml-auto flex items-center gap-[5px] text-xs text-[#a09e97]">
+    <span title={`${done} of ${of} cleared this week`} className="flex items-center gap-[5px] text-xs text-[#a09e97]">
       {Array.from({ length: of }, (_, i) => (
         <span key={i} className={cn("box-border size-[9px] rounded-full border-[1.5px] border-solid border-[#807e77]", i < done && "border-[#c9a45c] bg-[#c9a45c]")} />
       ))}

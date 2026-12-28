@@ -4,8 +4,8 @@ import type { QuarterlyFocus } from "../widgets/quarterlyFocus";
 import type { WeekData } from "../widgets/week";
 import { type ContextOptions, planContext, readAnswer, withSuccess } from "./planClaude";
 import { type Selection, findTargets } from "./queue";
-import { reviewNote } from "./review";
-import { MON, OLD, TUE, WED, context, event, minutes, task } from "./testing";
+import { reviewNote, trackBatch } from "./review";
+import { MON, OLD, TODAY, TUE, WED, context, event, minutes, task } from "./testing";
 import { planTasks } from "./weekPlan";
 
 const LABELS = ["quick", "deep work"];
@@ -29,8 +29,8 @@ describe("readAnswer", () => {
   const answer = (value: unknown, past: string[] = []) => readAnswer(`\`\`\`talos-plan-patch\n${JSON.stringify(value)}\n\`\`\``, ctx, tasks, MON, LABELS, past);
   const read = (proposals: unknown) => answer({ proposals })?.proposals ?? null;
   it("turns ids into places and P1 into Todoist's 4", () => {
-    expect(read([{ id: "in", place: "admin", priority: 1, minutes: 45, labels: ["Quick"], title: "Tell it", day: MON, why: "Due soon." }, { id: "late", day: null, remove: "done" }, { id: "goal" }])).toEqual({
-      in: { place: { projectId: "work", sectionId: "admin" }, priority: 4, minutes: 45, labels: ["quick"], title: "Tell it", day: MON, why: "Due soon." },
+    expect(read([{ id: "in", place: "admin", priority: 1, minutes: 45, labels: ["Quick"], title: "Tell it", day: MON, deadline: "2027-03-01", why: "Due soon." }, { id: "late", day: null, remove: "done" }, { id: "goal" }])).toEqual({
+      in: { place: { projectId: "work", sectionId: "admin" }, priority: 4, minutes: 45, labels: ["quick"], title: "Tell it", day: MON, deadline: "2027-03-01", why: "Due soon." },
       late: { day: null, remove: "done" },
       goal: {},
     });
@@ -40,8 +40,8 @@ describe("readAnswer", () => {
       { id: "zzz", day: MON },
       { id: "bot", day: MON },
       { id: "in", place: "agent", priority: 7, minutes: 900, labels: ["made up"], title: " ", day: "soon", remove: "burn", duplicateOf: "in", why: "" },
-      { id: "late", place: "in", day: "2026-12-25", minutes: 30 },
-      { id: "goal", day: TUE },
+      { id: "late", place: "in", day: "2026-12-25", deadline: "2026-12-25", minutes: 30 },
+      { id: "goal", day: TUE, deadline: "2027-13-01" },
       { id: "link", title: "Read it", day: "2027-01-20" },
       null,
     ];
@@ -78,8 +78,9 @@ describe("readAnswer", () => {
 
 describe("planContext", () => {
   const week = { ...weekFixture, personal: { planningNote: "SECRET NOTE" } } as unknown as WeekData;
-  const selection: Selection = { monday: MON, proposals: {}, reviews: { reviewed: {}, parked: {}, ignored: [], apart: [], ideas: [], linger: null }, settled: new Set(), tidied: 0, asked: new Set() };
-  const targets = findTargets(ctx, tasks, selection);
+  const selection: Selection = { monday: MON, proposals: {}, reviews: { reviewed: {}, parked: {}, ignored: [], apart: [], ideas: [], batch: null }, settled: new Set(), asked: new Set() };
+  const first = findTargets(ctx, tasks, selection);
+  const targets = findTargets(ctx, tasks, { ...selection, reviews: trackBatch(selection.reviews, { monday: MON, today: TODAY, ...first, pairs: [], settledPairs: [] }) });
   const build = (extra: Partial<ContextOptions> = {}) =>
     planContext(ctx, tasks, week, { monday: MON, personalHidden: true, labels: LABELS, targets, asked: new Set(["in", "late", "goal"]), focus: null, rejected: [], wantsIdeas: false, pastIdeas: [], calendarError: null, ...extra });
   it("says what to propose for, with what's known about it", () => {
@@ -87,7 +88,7 @@ describe("planContext", () => {
     expect(text).toContain(`Monday ${MON}: open 10:00-15:00`);
     expect(text).toContain(`Tuesday ${TUE}: closed`);
     expect(text).toMatch(/## Propose: inbox\n- \[in\] Task in · .*\n {2}description: Long story/);
-    expect(text).toMatch(/## Propose: tidy up\n- \[late\] Task late · Work · due 2026-12-10 \(16 days late\) · added 2026-06-01 · p1\n {2}note 2026-12-20: Finish before January\n {2}note 2026-12-21: Reviewed: left as it is\.\n {2}problem: late for over a week/);
+    expect(text).toMatch(/## Propose: tidy up\n- \[late\] Task late · Work · due 2026-12-10 \(16 days late\) · added 2026-06-01 · p1\n {2}note 2026-12-20: Finish before January\n {2}note 2026-12-21: Reviewed: left as it is\.\n {2}problem: late for over a week, needs an estimate and a deadline/);
     expect(text).toMatch(/## Propose: this week.*\n- \[goal\] Task goal · goal ship · Quarterly Focus \/ Ship · 60m/);
     expect(text).toContain("## Other open tasks\n- [link]");
     expect(text).toContain("- [admin] Work / Admin");

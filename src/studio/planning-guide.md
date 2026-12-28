@@ -30,15 +30,19 @@ Edit this file to change what Claude proposes on the Plan screen. The installed 
 - Make it something I can finish in one session.
 - None is fine. Don't fill the list.
 
+## What every task needs
+- A project or section, a priority, a time estimate and a deadline. I plan with these, so fill in whichever is missing.
+- A deadline is the last day it should be done, not the day I'll do it. Use a date the task, its notes or its goal gives. Otherwise pick a realistic one: a week or two for P1, this month for P2, within the quarter for the rest.
+- Longer-term things don't need a deadline, like furniture or art to buy, trips to take one day and ideas to try. Put those in Someday instead.
+- A task that repeats needs an estimate but no deadline.
+
 ## Tidying up
 - File a task where similar ones already are. If two places fit, pick the more specific one.
 - Most tasks are P4. P1 is for something that hurts if it slips this week, and P2 for work that moves a goal.
 - Use a label only when it's clearly right. No label is fine.
-- P3 and P4 need no date unless they have a deadline.
+- P3 and P4 need a deadline but no day to do them on.
 - A note that starts with "Reviewed:" is what I decided last time, and "Not the same as" means two tasks aren't duplicates. Don't propose again what I turned down unless something changed.
 - Propose removing something when it already happened, or has been late for weeks with no reason to do it now.
-
-## Lingering tasks
-- Each one gets a clear next step or leaves my list. Does it move a goal, and would I miss it? The older it is without a date, the less likely.
+- An old task with nothing coming up gets a clear next step or leaves my list. Does it move a goal, and would I miss it? The older it is without a date, the less likely.
 - Prefer Someday to deleting.
 - A clear next step starts with a verb and is small enough to finish in one session. Rewrite the title that way from what the task, its notes and its project say. If you can't tell what it means, say so and don't make something up.

@@ -6,7 +6,7 @@ import { taskUrl } from "../widgets/todoist";
 import { mergeChange } from "./merge";
 import type { Decision } from "./planStore";
 import { ActButton, plainButton } from "./planUi";
-import type { Card, ChangeCard, Chip, Exit, LingerCard, MergeCard } from "./queue";
+import type { Card, ChangeCard, Chip, Exit, MergeCard } from "./queue";
 import { type PlanTask, dayName, duration, shownLabels } from "./weekPlan";
 
 export type Look = {
@@ -140,13 +140,14 @@ export function QueueCard(props: CardProps) {
   const { card, focused, onFocus } = props;
   return (
     <Row focused={focused} onFocus={onFocus} className={cn("plan-card flex-wrap", card.kind === "merge" && "plan-merge")}>
-      {card.kind === "merge" ? <MergeBody {...props} card={card} /> : card.kind === "linger" ? <LingerBody {...props} card={card} /> : <ChangeBody {...props} card={card} />}
+      {card.kind === "merge" ? <MergeBody {...props} card={card} /> : <ChangeBody {...props} card={card} />}
     </Row>
   );
 }
 
-function ChangeBody({ card, look, onApprove, onReject, onDone }: CardProps<ChangeCard>) {
-  const { task, act, chips, why } = card;
+function ChangeBody({ card, look, onApprove, onReject, onDone, onExit }: CardProps<ChangeCard>) {
+  const { task, act, chips, why, problem } = card;
+  const isTidy = card.group === "tidy";
   return (
     <>
       <span aria-label={`P${5 - task.task.priority}`} title={`P${5 - task.task.priority} now`} className={cn("mt-0.5 box-border size-3.5 shrink-0 self-start rounded-full border-[1.5px] border-solid border-[#807e77]", RINGS[task.task.priority])} />
@@ -157,6 +158,7 @@ function ChangeBody({ card, look, onApprove, onReject, onDone }: CardProps<Chang
           <>
             <Title task={task} />
             <Now task={task} look={look} />
+            {problem && <div className="plan-problem mt-[3px] text-xs text-[#e6b566]">{problem[0].toUpperCase() + problem.slice(1)}</div>}
           </>
         )}
         <Chips chips={chips} />
@@ -166,8 +168,12 @@ function ChangeBody({ card, look, onApprove, onReject, onDone }: CardProps<Chang
         <ActButton tone="main" hotkey="A" disabled={!act} onClick={onApprove}>
           Approve
         </ActButton>
-        <ActButton hotkey="X" onClick={onReject}>
-          {task.suggested ? "Dismiss" : "Reject"}
+        {isTidy && !chips.some((c) => c.text === "+ Someday") && (
+          <ActButton onClick={() => onExit("someday")}>Someday</ActButton>
+        )}
+        {isTidy && act?.kind !== "delete" && <ActButton onClick={() => onExit("delete")}>Delete</ActButton>}
+        <ActButton hotkey="X" title={isTidy ? "Adds a comment that it’s fine where it is" : undefined} onClick={onReject}>
+          {isTidy ? "Ignore" : task.suggested ? "Dismiss" : "Reject"}
         </ActButton>
         {task.suggested && (
           <ActButton tone="quiet" title="You already did this" onClick={onDone}>
@@ -217,46 +223,6 @@ function MergeBody({ card, look, swapped, onApprove, onReject, onSwap }: CardPro
         </ActButton>
         <ActButton hotkey="X" onClick={onReject}>
           Not the same
-        </ActButton>
-      </Acts>
-    </>
-  );
-}
-
-const EXITS: [Exit, string][] = [
-  ["sharpen", "Sharpen"],
-  ["someday", "Someday"],
-  ["delete", "Delete"],
-];
-
-function LingerBody({ card, look, onExit, onReject }: CardProps<LingerCard>) {
-  const { task, age, sharper, pick, why } = card;
-  return (
-    <>
-      <span className="w-11 shrink-0 self-start text-center leading-[1.1] tabular-nums">
-        <b className="block text-[17px] font-semibold text-[#e6b566]">{age}</b>
-        <span className="text-[10px] tracking-[0.06em] text-[#a09e97] uppercase">days</span>
-      </span>
-      <div className="min-w-0 flex-[1_1_240px]">
-        <Title task={task} />
-        <Now task={task} look={look} />
-        {sharper && <Chips chips={[{ text: `“${sharper}”` }]} />}
-        <Why>{why}</Why>
-      </div>
-      <Acts>
-        {EXITS.map(([exit, label]) =>
-          exit === "sharpen" && !sharper ? (
-            <ActButton key={exit} title="Rewrite it in Todoist. It counts once the title changes." onClick={() => openTask(task)}>
-              Rewrite ↗
-            </ActButton>
-          ) : (
-            <ActButton key={exit} tone={pick === exit ? "main" : "plain"} hotkey={pick === exit ? "A" : undefined} onClick={() => onExit(exit)}>
-              {label}
-            </ActButton>
-          ),
-        )}
-        <ActButton tone="quiet" hotkey="X" title="Adds a comment that it’s fine where it is, and never brings it up here again" onClick={onReject}>
-          Ignore
         </ActButton>
       </Acts>
     </>
