@@ -96,13 +96,14 @@ function Now({ task: t, look }: { task: PlanTask; look: Look }) {
 }
 
 const Why = ({ children }: { children: ReactNode }) => children && <div className="mt-[5px] text-xs text-[#a09e97]">{children}</div>;
-const Title = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cn("text-sm wrap-anywhere", className)}>{children}</div>;
-const Acts = ({ children }: { children: ReactNode }) => <div className="flex shrink-0 gap-1.5">{children}</div>;
-const OpenButton = ({ task }: { task: PlanTask }) => (
-  <ActButton tone="quiet" title="Open in Todoist to change it there" onClick={() => openTask(task)}>
-    Open ↗
-  </ActButton>
+/** A task's title, which opens it in Todoist. */
+const Title = ({ task, className }: { task: PlanTask; className?: string }) => (
+  <button type="button" title="Open in Todoist" className={cn(plainButton, "plan-open group block max-w-full text-sm wrap-anywhere", className)} onClick={() => openTask(task)}>
+    <span className="underline-offset-2 group-hover:underline">{task.title}</span>
+    <span aria-hidden className="ml-1.5 text-xs text-[#a09e97] group-hover:text-[#f4f2ec]">↗</span>
+  </button>
 );
+const Acts = ({ children }: { children: ReactNode }) => <div className="flex shrink-0 gap-1.5">{children}</div>;
 
 function Row({ focused, onFocus, className, children }: { focused: boolean; onFocus: () => void; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -150,7 +151,7 @@ function ChangeBody({ card, look, onApprove, onReject, onDone }: CardProps<Chang
     <>
       <span aria-label={`P${5 - task.task.priority}`} title={`P${5 - task.task.priority} now`} className={cn("mt-0.5 box-border size-3.5 shrink-0 self-start rounded-full border-[1.5px] border-solid border-[#807e77]", RINGS[task.task.priority])} />
       <div className="min-w-0 flex-[1_1_240px]">
-        <Title>{task.title}</Title>
+        <Title task={task} />
         <Now task={task} look={look} />
         <Chips chips={chips} />
         <Why>{why ?? (act ? null : "Claude has nothing to propose for this one. Change it in Todoist.")}</Why>
@@ -167,7 +168,6 @@ function ChangeBody({ card, look, onApprove, onReject, onDone }: CardProps<Chang
             Done already
           </ActButton>
         )}
-        <OpenButton task={task} />
       </Acts>
     </>
   );
@@ -184,7 +184,7 @@ function MergeBody({ card, look, swapped, onApprove, onReject, onSwap }: CardPro
       <div key={t.id} className={cn("grid grid-cols-[62px_1fr] gap-x-2 border-0 border-solid border-white/10 px-2.5 py-2 not-first:border-t", keep && "bg-[#c9a45c]/[0.06]")}>
         <span className={cn("pt-[3px] text-[10px] font-bold tracking-[0.08em] uppercase", keep ? "text-[#c9a45c]" : "text-[#ec8678]")}>{keep ? "Keep" : "Remove"}</span>
         <div className="min-w-0">
-          <Title className={cn(!keep && "text-[#a09e97]")}>{t.title}</Title>
+          <Title task={t} className={cn(!keep && "text-[#a09e97]")} />
           <Now task={t} look={look} />
           {!keep &&
             (blocked ? (
@@ -212,7 +212,6 @@ function MergeBody({ card, look, swapped, onApprove, onReject, onSwap }: CardPro
         <ActButton hotkey="X" onClick={onReject}>
           Not the same
         </ActButton>
-        <OpenButton task={pair.keep} />
       </Acts>
     </>
   );
@@ -233,7 +232,7 @@ function LingerBody({ card, look, onExit }: CardProps<LingerCard>) {
         <span className="text-[10px] tracking-[0.06em] text-[#a09e97] uppercase">days</span>
       </span>
       <div className="min-w-0 flex-[1_1_240px]">
-        <Title>{task.title}</Title>
+        <Title task={task} />
         <Now task={task} look={look} />
         {sharper && <Chips chips={[{ text: `“${sharper}”` }]} />}
         <Why>{why}</Why>
@@ -257,8 +256,8 @@ function LingerBody({ card, look, onExit }: CardProps<LingerCard>) {
 
 const MARKS = { yes: "✓", no: "✕", was: "–" };
 
-/** A card you've decided on, in the place it was. */
-export function DecidedRow({ decision: d, focused, canUndo, onFocus, onUndo }: { decision: Decision; focused: boolean; canUndo: boolean; onFocus: () => void; onUndo: () => void }) {
+/** A card you've decided on, in the place it was. `task` is what Todoist still has of it. */
+export function DecidedRow({ decision: d, task, focused, canUndo, onFocus, onUndo }: { decision: Decision; task?: PlanTask; focused: boolean; canUndo: boolean; onFocus: () => void; onUndo: () => void }) {
   return (
     <Row focused={focused} onFocus={onFocus} className="plan-decided py-[7px] text-[#a09e97]">
       <span aria-hidden className={cn("w-3.5 shrink-0 text-center", d.state === "yes" ? "text-[#c9a45c]" : "text-[#807e77]")}>
@@ -266,6 +265,11 @@ export function DecidedRow({ decision: d, focused, canUndo, onFocus, onUndo }: {
       </span>
       <span className={cn("min-w-0 truncate", d.state === "no" && "text-[#807e77]")}>{d.title}</span>
       <span className="min-w-0 flex-1 truncate text-xs text-[#807e77]">{d.summary}</span>
+      {task && (
+        <ActButton tone="quiet" title="Open in Todoist" onClick={() => openTask(task)}>
+          Open ↗
+        </ActButton>
+      )}
       {canUndo && (
         <ActButton tone="quiet" onClick={onUndo}>
           Undo

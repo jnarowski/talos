@@ -114,7 +114,7 @@ describe("PlanScreen", () => {
   it("shows what Todoist has, what would change and why, and asks Claude once", async () => {
     start(inbox, answers);
     await render();
-    expect(cards()[0]).toMatch(/Task a#Inboxquickno estimateno date→#Work \/ Admin30mMonSam is waiting\./);
+    expect(cards()[0]).toMatch(/Task a↗#Inboxquickno estimateno date→#Work \/ Admin30mMonSam is waiting\./);
     expect(cards()[2]).toContain("Claude has nothing to propose");
     expect(text(".plan-day")[0]).toBe("Mon30m of 5h");
     expect(count()).toBe("0 of 3 decided");
@@ -132,7 +132,7 @@ describe("PlanScreen", () => {
     expect(get("b")).toEqual(inbox[1]);
     await press("x");
     expect(todoist.sent).toHaveLength(2);
-    expect(decided()).toEqual(["✓Task a#Work / Admin · 30m · MonUndo", "✕Task bleft as it isUndo"]);
+    expect(decided()).toEqual(["✓Task a#Work / Admin · 30m · MonOpen ↗Undo", "✕Task bleft as it isOpen ↗Undo"]);
     // There's nothing to approve on the last one.
     await press("a");
     expect(count()).toBe("2 of 3 decided");
@@ -288,6 +288,40 @@ describe("PlanScreen", () => {
     await render();
     expect(turns).toHaveLength(1);
     expect(cards()).toHaveLength(3);
+  });
+
+  it("moves the highlight with the arrow keys, for the other keys to act on", async () => {
+    start(inbox, answers);
+    await render();
+    const arrow = (key: string) => act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key })));
+    const at = () => el.querySelector("[data-focused]")!.textContent;
+    await arrow("ArrowDown");
+    await arrow("ArrowDown");
+    await arrow("ArrowDown");
+    expect(at()).toContain("Task c");
+    await arrow("ArrowUp");
+    expect(at()).toContain("Task b");
+    await press("a");
+    expect([get("a")!.priority, get("b")!.priority]).toEqual([1, 3]);
+    expect(at()).toContain("Task c");
+  });
+
+  it("opens the task in Todoist from any card, and after you decided", async () => {
+    const link = (id: string) => `todoist://task?id=${id}`;
+    const titles = async () => {
+      for (const b of el.querySelectorAll<HTMLElement>(".plan-open")) await act(async () => b.click());
+      return opened.splice(0);
+    };
+    start([task("s", { project_id: "agent", labels: ["suggested"] }), task("a", { content: "Book dentist" }), task("b", { content: "Book the dentist" }), task("old", { content: "Garage", added_at: OLD })], [{ id: "s", place: "admin" }, { id: "old", title: "Clear one shelf" }]);
+    await render();
+    expect((await titles()).sort()).toEqual(["a", "b", "old", "s"].map(link));
+    await press("o");
+    expect(opened.splice(0)).toEqual([link("s")]);
+    // The suggestion is closed by now, so this is the task it became.
+    await press("a");
+    await click("Open ↗");
+    await press("ko");
+    expect(opened).toEqual([link("new1"), link("new1")]);
   });
 
   it("still works when Claude can't answer, and tries again when asked", async () => {

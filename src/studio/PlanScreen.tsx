@@ -45,7 +45,7 @@ const SECTIONS: Record<GroupId, { name: string; about: string }> = {
 };
 
 const KEYS: [string, string][] = [
-  ["J K", "move"],
+  ["↑ ↓", "move"],
   ["A", "approve"],
   ["X", "reject"],
   ["S", "keep the other one"],
@@ -209,6 +209,9 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
     history.current.push(all.map((c) => c.key));
   };
 
+  // Approving a suggestion makes a new task, and that's the one still open.
+  const openOf = (d: Decision) => (d.saving ? undefined : tasks.find((t) => d.ids.includes(t.id)));
+
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || !items.length) return;
@@ -216,15 +219,19 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
     const key = e.key.toLowerCase();
     const i = items.indexOf(focus);
     const card = focus.card;
-    if (key === "j" || key === "k") setFocusKey(items[Math.min(items.length - 1, Math.max(0, i + (key === "j" ? 1 : -1)))].key);
+    const step = { arrowdown: 1, j: 1, arrowup: -1, k: -1 }[key];
+    if (step) setFocusKey(items[Math.min(items.length - 1, Math.max(0, i + step))].key);
     else if (key === "z") {
       // One that's saved for good, or was undone already, isn't a step any more.
       const isBack = (k: string) => decisions.some((d) => d.key === k && (d.saving || canUndo(d)));
       let last = history.current.pop();
       while (last && !last.some(isBack)) last = history.current.pop();
       if (last) takeBack(last.filter(isBack));
+    } else if (key === "o") {
+      const task = card ? card.task : openOf(focus.decision);
+      if (!task) return;
+      openTask(task);
     } else if (!card) return;
-    else if (key === "o") openTask(card.task);
     else if (key === "s") swap(card);
     else {
       const act = { a: approve, x: reject, d: done }[key];
@@ -330,7 +337,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
                   </div>
                   {its.map((item) => {
                     const focusing = { focused: item === focus, onFocus: () => setFocusKey(item.key) };
-                    if (item.decision) return <DecidedRow key={item.key} decision={item.decision} canUndo={canUndo(item.decision)} onUndo={() => takeBack([item.key])} {...focusing} />;
+                    if (item.decision) return <DecidedRow key={item.key} decision={item.decision} task={openOf(item.decision)} canUndo={canUndo(item.decision)} onUndo={() => takeBack([item.key])} {...focusing} />;
                     const { card } = item;
                     const then = (act: (c: Card) => boolean) => () => void (act(card) && decided(card));
                     return (
