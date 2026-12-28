@@ -1,3 +1,4 @@
+import { isReviewNote } from "./notes";
 import type { QuarterlyFocus } from "../widgets/quarterlyFocus";
 import { dayLabel, isoDay } from "../widgets/todoist";
 import type { WeekData } from "../widgets/week";
@@ -52,7 +53,9 @@ function taskLine(t: PlanTask, monday: string, today: string): string {
   ].filter(Boolean);
   const lines = [`- [${t.id}] ${t.title} · ${facts.join(" · ")}`];
   if (t.task?.description) lines.push(`  description: ${clip(t.task.description, 300)}`);
-  for (const c of t.comments.slice(-3)) lines.push(`  note ${c.posted_at.slice(0, 10)}: ${clip(c.content, 300)}`);
+  const past = t.comments.filter((c) => isReviewNote(c.content)).slice(-1);
+  const notes = t.comments.filter((c) => !isReviewNote(c.content)).slice(-3);
+  for (const c of [...notes, ...past]) lines.push(`  note ${c.posted_at.slice(0, 10)}: ${clip(c.content, 300)}`);
   return lines.join("\n");
 }
 

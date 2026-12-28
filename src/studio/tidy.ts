@@ -231,8 +231,9 @@ export const resolve = (draft: PlanDraft, id: string, outcome: Outcome): PlanDra
 });
 
 /** Take back what tidying up decided about a task, so it's on the list again. */
-export function undoTidy(draft: PlanDraft, id: string): PlanDraft {
+export function undoTidy(from: PlanDraft, id: string): PlanDraft {
   const without = <T,>(record: Record<string, T>, ...ids: (string | undefined)[]) => Object.fromEntries(Object.entries(record).filter(([k]) => !ids.includes(k)));
+  const draft = { ...from, notes: without(from.notes, id) };
   if (id in draft.outcomes) {
     const merge = draft.merged[id];
     // Later merges into the same task built on this one, so they're taken back too.

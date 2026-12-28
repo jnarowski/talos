@@ -1,3 +1,4 @@
+import { isReviewNote } from "./notes";
 import { subtasksOf } from "./tidy";
 import { type Idea, type Merge, type PlanData, type PlanDraft, type PlanTask, duration, isParked, isRecurring, plainTitle, planTasks, shortDay, shownLabels } from "./weekPlan";
 
@@ -95,7 +96,7 @@ function mergeNote(draft: PlanDraft, { keep, drop }: Pair): string | null {
   const [to, from] = [keep.task!, drop.task!];
   const known = [to.description ?? "", ...keep.comments.map((c) => c.content), ...Object.values(draft.merged).flatMap((m) => (m.into === keep.id && m.note ? [m.note.text] : []))];
   // Notes that came with an earlier merge into `drop` aren't in Todoist yet, and find their own way.
-  const texts = [...new Set([takesDescription({ keep, drop }) ? "" : (from.description ?? ""), ...drop.comments.map((c) => c.content)].map((x) => x.trim()))].filter((x) => x && !known.some((k) => k.includes(x)));
+  const texts = [...new Set([takesDescription({ keep, drop }) ? "" : (from.description ?? ""), ...drop.comments.map((c) => c.content).filter((c) => !isReviewNote(c))].map((x) => x.trim()))].filter((x) => x && !known.some((k) => k.includes(x)));
   const sameName = sameTitle(plainTitle(from.content), plainTitle(to.content)) && linksIn(from.content).every((l) => to.content.includes(l));
   return texts.length || !sameName ? [`Merged from “${from.content}”`, ...texts].join("\n\n") : null;
 }

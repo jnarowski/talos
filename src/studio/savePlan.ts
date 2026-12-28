@@ -88,16 +88,18 @@ function crossesWorkspace(data: PlanData, fresh: Task, edit: Edit | undefined): 
   return edit?.projectId !== undefined && workspace(edit.projectId) !== workspace(fresh.project_id);
 }
 
-/** One id per copied task, so trying again can't create it twice. */
+/** One id per copied task or comment, so trying again can't create it twice. */
 const copyIds = new Map<string, string>();
+const copyId = (id: string) => copyIds.get(id) ?? copyIds.set(id, crypto.randomUUID()).get(id)!;
+/** A copy's own id in Todoist, by the id it was sent with. */
+const copiedTo = new Map<string, string>();
 
 /** The task again, in its new project. The original goes once this exists. */
 function copyCommand(t: PlanTask, fresh: Task, draft: PlanDraft): SyncCommand {
   const task = withEdit(fresh, draft.edits[t.id]);
   const place = draft.places[t.id];
   const minutes = draft.minutes[t.id]?.value ?? savedMinutes(fresh);
-  const uuid = copyIds.get(t.id) ?? crypto.randomUUID();
-  copyIds.set(t.id, uuid);
+  const uuid = copyId(t.id);
   const due = !place ? fresh.due : place.day ? dueFor(fresh.due, place.day, place.start) : fresh.due?.is_recurring ? fresh.due : null;
   const args = {
     content: task.content,
@@ -142,8 +144,8 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
   const last: { command: SyncCommand; needs: string }[] = [];
   /** Where a merged task ends up, when that one was merged too. */
   const endOf = (id: string): string => (draft.merged[id] ? endOf(draft.merged[id].into) : id);
-  /** What merged tasks say, as comments on the task they went into. */
-  const notes: { from: Leaving; into: string; note: { uuid: string; text: string } }[] = [];
+  /** Comments to add: what merged tasks say, on the task they went into, and what you decided. */
+  const notes: { from: PlanTask | Leaving; into: string; note: { uuid: string; text: string } }[] = [];
   /** A task that moved to another workspace is a new one there. */
   const copies = new Map<string, string>();
   for (const t of changed) {
@@ -155,20 +157,23 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
       continue;
     }
     if (current && crossesWorkspace(data, current, draft.edits[t.id])) {
-      if (subtasksOf(data, t.id) || current.note_count) {
-        blocked.set(t, "it has subtasks or notes, which can’t move to another workspace");
+      if (subtasksOf(data, t.id) || (current.note_count ?? 0) > t.comments.length || t.comments.some((c) => c.file_attachment)) {
+        blocked.set(t, "it has subtasks, files or notes that didn’t load, which can’t move to another workspace");
         continue;
       }
       const copy = copyCommand(t, current, draft);
       owner.set(copy.uuid, t);
       commands.push(copy);
       copies.set(t.id, copy.uuid);
+      for (const c of t.comments) notes.push({ from: t, into: t.id, note: { uuid: copyId(c.id), text: c.content } });
+      if (draft.notes[t.id]) notes.push({ from: t, into: t.id, note: draft.notes[t.id] });
       last.push({ command: { type: "item_delete", uuid: crypto.randomUUID(), args: { id: t.id } }, needs: t.id });
       continue;
     }
     const mine = current ? updateCommands(t, current, draft) : [addCommand(t, draft, data)];
     for (const c of mine) owner.set(c.uuid, t);
     commands.push(...mine);
+    if (draft.notes[t.id]) notes.push({ from: t, into: t.id, note: draft.notes[t.id] });
   }
   for (const t of leaving) {
     const current = fresh.get(t.id);
@@ -180,6 +185,9 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
       // One you decided to remove after all needs no notes.
       if (note && !["deleted", "dismissed"].includes(draft.outcomes[into])) notes.push({ from: t, into, note });
       for (const command of outcomeCommands(t.id, draft.outcomes[t.id], current)) last.push({ command, needs: into });
+    } else if (draft.notes[t.id] && draft.outcomes[t.id] !== "deleted") {
+      notes.push({ from: t, into: t.id, note: draft.notes[t.id] });
+      for (const command of outcomeCommands(t.id, draft.outcomes[t.id], current)) last.push({ command, needs: t.id });
     } else
       for (const c of outcomeCommands(t.id, draft.outcomes[t.id], current)) {
         owner.set(c.uuid, t);
@@ -206,11 +214,12 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
   const errors = new Map([...blocked, ...[...failed].map(([uuid, error]) => [owner.get(uuid)!, error] as const)]);
 
   const unsafe = new Set([...errors.keys()].map((t) => t.id));
+  for (const uuid of copies.values()) if (made[uuid]) copiedTo.set(uuid, made[uuid]);
   const ready = notes.filter((n) => !unsafe.has(n.into));
   const noted = await syncCommands(
     ready.map(({ into, note }) => {
       const copy = copies.get(into);
-      return { type: "note_add", uuid: note.uuid, temp_id: note.uuid, args: { item_id: copy ? (made[copy] ?? copy) : into, content: note.text } };
+      return { type: "note_add", uuid: note.uuid, temp_id: note.uuid, args: { item_id: copy ? (copiedTo.get(copy) ?? copy) : into, content: note.text } };
     }),
   );
   for (const { from, note } of ready) {
@@ -223,7 +232,7 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
   const originals = await syncCommands(last.filter(goes).map((l) => l.command));
   for (const { command, needs } of last) {
     const id = String(command.args.id);
-    if (noted.failed.has(draft.merged[id]?.note?.uuid ?? "")) continue;
+    if ([draft.merged[id]?.note, draft.notes[id]].some((n) => n && noted.failed.has(n.uuid))) continue;
     const error = unsafe.has(needs) ? "the task it goes into didn’t save" : originals.failed.get(command.uuid);
     const merged = leaving.find((t) => t.id === id);
     if (error && merged) errors.set(merged, error);
@@ -259,6 +268,7 @@ export async function savePlan(data: PlanData, draft: PlanDraft, monday: string)
       edits: keep(draft.edits),
       outcomes: keep(draft.outcomes),
       merged: keep(draft.merged),
+      notes: keep(draft.notes),
       // What's saved doesn't need putting back when the plan is cleared.
       tidied: Object.fromEntries(Object.entries(draft.tidied).map(([id, place]) => [id, left.has(id) ? place : true])),
       // Claude's estimates and matches for tasks you didn't plan are still useful in Recommended.

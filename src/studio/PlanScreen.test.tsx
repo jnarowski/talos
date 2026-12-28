@@ -14,6 +14,9 @@ const MON = "2026-12-28";
 const WED = "2026-12-30";
 let tasks: Task[];
 let closed: Task[] = [];
+/** What was saved besides comments, and the comments by task. */
+const changed = () => sent.filter((c) => c.type !== "note_add");
+const said = () => Object.fromEntries(sent.filter((c) => c.type === "note_add").map((c) => [c.args.item_id, c.args.content]));
 let sent: SyncCommand[];
 let turns: { message: string; lines: string[] }[];
 let claudeFound: boolean;
@@ -424,7 +427,8 @@ describe("PlanScreen", () => {
       expect($('[data-decided="i"]').textContent).toContain("Work");
       await click(".plan-save");
       await wait();
-      expect(sent.map((c) => [c.type, c.args])).toEqual([
+      expect(said()).toEqual({ i: "Reviewed: filed in Work. Claude’s reason: For the garage" });
+      expect(changed().map((c) => [c.type, c.args])).toEqual([
         ["item_move", { id: "i", project_id: "work" }],
         ["item_update", { id: "i", priority: 3, duration: { amount: 30, unit: "minute" } }],
       ]);
@@ -578,6 +582,25 @@ describe("PlanScreen", () => {
       await press("Keep both");
       expect(JSON.parse(localStorage.getItem("talos-tidy-reviews")!).apart).toEqual(["a|twin"]);
       expect(sent).toEqual([]);
+      expect($('[data-decided="twin"] .tidy-comment').textContent).toBe("Not the same as “Review the brief”.");
+      await click('[aria-label="Undo Review the brief!"]');
+      expect($(row("twin"))).not.toBeNull();
+    });
+
+    it("lets you add your own reason to a decision, and saves it as a comment", async () => {
+      await render();
+      await act(async () => [...$(row("i")).querySelectorAll("button")].find((b) => b.textContent === "Keep in Inbox")!.click());
+      await click('[data-decided="i"] .tidy-comment');
+      const field = $('[aria-label="Todoist comment"]') as HTMLTextAreaElement;
+      expect(field.value).toBe("Reviewed: kept.");
+      await act(async () => {
+        field.value = "Reviewed: kept. Tom needs it in January.";
+        field.focus();
+        field.blur();
+      });
+      await click(".plan-save");
+      await wait();
+      expect(sent.map((c) => [c.type, c.args])).toEqual([["note_add", { item_id: "i", content: "Reviewed: kept. Tom needs it in January." }]]);
     });
 
     it("merges every pair with the same title at once", async () => {
@@ -610,7 +633,7 @@ describe("PlanScreen", () => {
       expect($('[data-decided="old"]').textContent).toContain("Thu, Jan 21");
       await click(".plan-save");
       await wait();
-      expect(sent.map((c) => c.args)).toEqual([
+      expect(changed().map((c) => c.args)).toEqual([
         { id: "i", due: { date: "2027-01-20" } },
         { id: "old", due: { date: "2027-01-21" } },
       ]);
@@ -653,7 +676,8 @@ describe("PlanScreen", () => {
       expect($(".tidy-summary").textContent).toBe("3 decided: 1 to Someday, 1 this week, 1 kept");
       await click(".plan-save");
       await wait();
-      expect(sent.map((c) => c.args)).toEqual([{ id: "o0", labels: ["Someday"] }, { id: "o2", due: { date: "2027-01-01" } }]);
+      expect(said()).toEqual({ o0: "Reviewed: moved to Someday.", o1: "Reviewed: kept.", o2: "Reviewed: given a date." });
+      expect(changed().map((c) => c.args)).toEqual([{ id: "o0", labels: ["Someday"] }, { id: "o2", due: { date: "2027-01-01" } }]);
       expect(reviewed().sort()).toEqual(["o0", "o1", "o2"]);
       await act(async () => [...$(".tidy-view").querySelectorAll("button")].find((b) => b.textContent === "Plan the week")!.click());
       expect($("[aria-label=Week]")).not.toBeNull();
@@ -720,7 +744,8 @@ describe("PlanScreen", () => {
       await press("o2", "Rename");
       await click(".plan-save");
       await wait();
-      expect(sent.map((c) => c.args)).toEqual([{ id: "o0", labels: ["Someday"] }, { id: "o2", content: "Email Sam the draft" }, { id: "o3", labels: ["Someday"] }]);
+      expect(said()).toMatchObject({ o0: "Reviewed: moved to Someday. Claude’s reason: No goal needs it", o2: "Reviewed: renamed, was “Old o2”.", o4: "Reviewed: kept." });
+      expect(changed().map((c) => c.args)).toEqual([{ id: "o0", labels: ["Someday"] }, { id: "o2", content: "Email Sam the draft" }, { id: "o3", labels: ["Someday"] }]);
       await click('[aria-label="Include Wishes again"]');
       expect(shown()).toEqual(["o1", "w1", "w2"]);
     });
@@ -750,7 +775,8 @@ describe("PlanScreen", () => {
       expect($(".tidy-confirm").textContent).toContain("Old d");
       await act(async () => button("Delete and save").click());
       await wait();
-      expect(sent.map((c) => [c.type, c.args])).toEqual([["item_update", { id: "b", labels: ["quick"] }], ["item_delete", { id: "d" }]]);
+      expect(said()).toEqual({ k: "Reviewed: stays in Someday.", b: "Reviewed: taken out of Someday." });
+      expect(changed().map((c) => [c.type, c.args])).toEqual([["item_update", { id: "b", labels: ["quick"] }], ["item_delete", { id: "d" }]]);
       unmount();
       await render();
       await click('[data-source="tidy"]');
@@ -771,7 +797,8 @@ describe("PlanScreen", () => {
       await press("p", "Not now");
       await click(".plan-save");
       await wait();
-      expect(sent.map((c) => c.args)).toEqual([{ id: "x", due: { date: `${MON}T10:00:00` } }, { id: "y", due: { date: "2026-12-29T09:00:00" } }]);
+      expect(said()).toEqual({ x: "Reviewed: planned.", y: "Reviewed: planned.", p: "Reviewed: not planned this week." });
+      expect(changed().map((c) => c.args)).toEqual([{ id: "x", due: { date: `${MON}T10:00:00` } }, { id: "y", due: { date: "2026-12-29T09:00:00" } }]);
     });
 
     it("suggests no time without the calendar, but still a day", async () => {
@@ -783,7 +810,7 @@ describe("PlanScreen", () => {
       await press("x", "Wed, no time");
       await click(".plan-save");
       await wait();
-      expect(sent.map((c) => c.args)).toEqual([{ id: "x", due: { date: WED } }]);
+      expect(changed().map((c) => c.args)).toEqual([{ id: "x", due: { date: WED } }]);
     });
   });
 });

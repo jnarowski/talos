@@ -52,16 +52,16 @@ export async function loadPending(): Promise<PendingTask[]> {
 }
 
 /** Close the suggestion and swap its `suggested` label for the outcome, so agents can learn from it. */
-const resolve = (t: PendingTask, outcome: "approved" | "done" | "dismissed") =>
-  resolveTask(t.id, [...t.labels.filter((l) => l !== SUGGESTED), outcome]);
+const resolve = (t: PendingTask, outcome: "approved" | "done" | "dismissed", ...note: string[]) =>
+  resolveTask(t.id, [...t.labels.filter((l) => l !== SUGGESTED), outcome], ...note);
 
-export const dismissPending = (t: PendingTask) => resolve(t, "dismissed");
+export const dismissPending = (t: PendingTask) => resolve(t, "dismissed", "Dismissed.");
 
 /** Close an already-created suggestion as approved without creating a second task (retry-safe). */
 export const finalizeApprovedPending = (t: PendingTask) => resolve(t, "approved");
 
 /** You already did it: close the suggestion without creating a task. */
-export const donePending = (t: PendingTask) => resolve(t, "done");
+export const donePending = (t: PendingTask) => resolve(t, "done", "Already done.");
 
 const description = (context: string | undefined, t: PendingTask) => {
   const source = t.url ? `From [${t.meeting}](${t.url})` : `From ${t.meeting}`;

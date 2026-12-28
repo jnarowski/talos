@@ -13,6 +13,7 @@ import { TaskCheck, shownLabels } from "./TaskItem";
 import { IconButton, barButton, linkButton, plainButton, textField } from "./planUi";
 import { MergeChoice } from "./MergeChoice";
 import { type Pair, type Twin, mergeAll, mergeBlock, mergePair, mergeTasks } from "./merge";
+import { editNote, noteGone, noteKept, noteReview } from "./notes";
 import { addDaysIso } from "./recapUtils";
 import { type SlotNeed, takeSlot } from "./slots";
 import { type TidyGroup, accept, acceptChange, bringBack, filledIn, inboxId, isDecision, isFiled, isSorted, labelRows, markTidied, parkAll, places, resolve, setDay, setEdit, someday, undoTidy } from "./tidy";
@@ -93,6 +94,8 @@ type Props = {
   twins: Twin[];
   /** They're two tasks after all. */
   onApart: (a: PlanTask, b: PlanTask) => void;
+  /** Taking that back, by the pair's key. */
+  onTogether: (key: string) => void;
   /** Tasks with unsaved changes, for the list of what you decided. */
   changed: PlanTask[];
   ctx: PlanContext;
@@ -122,7 +125,7 @@ type Props = {
   summary: string | null;
 };
 
-export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, today, labels, colors, selected, onSelect, active, onChange, onAnswered, onLeave, onNote, slots, noTimes, cleanup, summary }: Props) {
+export function TidyView({ groups, twins, onApart, onTogether, changed, ctx, draft, monday, today, labels, colors, selected, onSelect, active, onChange, onAnswered, onLeave, onNote, slots, noTimes, cleanup, summary }: Props) {
   const { data } = ctx;
   const [editing, setEditing] = useState<string | null>(null);
   /** Boxes you changed in the cleanup. The others follow Claude. */
@@ -144,14 +147,29 @@ export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, 
     leave(t);
     onChange(next, say);
   };
+  /** Take Claude's idea with your changes, and say where a filed task went. */
+  const acceptOne = (d: PlanDraft, t: PlanTask) => {
+    const next = accept(d, data, t, monday);
+    const to = next.edits[t.id]?.projectId;
+    const place = to && places(data, true).find((p) => p.projectId === to && p.sectionId === (next.edits[t.id].sectionId ?? null))?.name;
+    return noteReview(next, t, place ? `filed in ${place}` : "kept", Boolean(place));
+  };
+  const plan = (d: PlanDraft, t: PlanTask, slot: Placement, bump?: PlanTask) => {
+    const next = noteReview(takeSlot(d, ctx, t, slot, monday, bump), t, "planned");
+    return bump ? noteReview(next, bump, `moved to next week to make room for “${t.title}”`) : next;
+  };
   const act: Actions = {
-    keep: (t, say) => decide(t, markTidied(draft, t.id), say ?? `Kept “${t.title}”.`),
-    change: (t) => decide(t, acceptChange(draft, data, t, monday), `Accepted “${t.title}”.`),
-    bringBack: (t) => decide(t, bringBack(draft, t), `“${t.title}” is out of Someday.`),
+    keep: (t, say, what) => decide(t, markTidied(noteKept(draft, t, what), t.id), say ?? `Kept “${t.title}”.`),
+    change: (t) => {
+      const { title, when } = filledIn(t, draft, data);
+      const what = [title && `renamed, was “${t.title}”`, when && (when === "none" ? "date cleared" : "given a date")].filter(Boolean).join(", ");
+      decide(t, noteReview(acceptChange(draft, data, t, monday), t, what, true), `Accepted “${t.title}”.`);
+    },
+    bringBack: (t) => decide(t, noteReview(bringBack(draft, t), t, "taken out of Someday"), `“${t.title}” is out of Someday.`),
     slot: (t, slot, bump) =>
-      decide(t, takeSlot(draft, ctx, t, slot, monday, bump), `“${t.title}” is on ${dateLabel(slot.day!)}${slot.start === null ? "" : ` at ${clock(slot.start)}`}.${bump ? ` “${bump.title}” moved to next week.` : ""}`),
+      decide(t, plan(draft, t, slot, bump), `“${t.title}” is on ${dateLabel(slot.day!)}${slot.start === null ? "" : ` at ${clock(slot.start)}`}.${bump ? ` “${bump.title}” moved to next week.` : ""}`),
     /** It only needed a date, so it's done. */
-    date: (t: PlanTask, day: string) => decide(t, markTidied(setDay(draft, t, day), t.id), `“${t.title}” is due ${dateLabel(day)}.`),
+    date: (t: PlanTask, day: string) => decide(t, noteReview(markTidied(setDay(draft, t, day), t.id), t, "given a date"), `“${t.title}” is due ${dateLabel(day)}.`),
     keepOf: (t, keep) => setKeeps((k) => ({ ...k, [t.id]: keep })),
     merge: (t: PlanTask, pair: Pair) => {
       const next = mergeTasks(draft, pair);
@@ -162,19 +180,19 @@ export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, 
       leave(t);
       onApart(t, other);
     },
-    accept: (t: PlanTask) => decide(t, accept(draft, data, t, monday), `Accepted “${t.title}”.`),
-    done: (t: PlanTask) => decide(t, resolve(draft, t.id, "done"), `“${t.title}” will be completed when you save.`),
-    someday: (t, alone) => decide(t, alone ? parkAll(draft, [t], labels) : someday(draft, data, t, monday, labels), `“${t.title}” moved to Someday.`),
+    accept: (t: PlanTask) => decide(t, acceptOne(draft, t), `Accepted “${t.title}”.`),
+    done: (t: PlanTask) => decide(t, noteGone(resolve(draft, t.id, "done"), t, "done"), `“${t.title}” will be completed when you save.`),
+    someday: (t, alone) => decide(t, noteReview(alone ? parkAll(draft, [t], labels) : someday(draft, data, t, monday, labels), t, "moved to Someday", draft.ideas[t.id]?.remove === "someday"), `“${t.title}” moved to Someday.`),
     // A suggestion is dismissed, never deleted, so your agents learn from it.
     remove: (t: PlanTask) =>
-      decide(t, resolve(draft, t.id, t.suggested ? "dismissed" : "deleted"), t.suggested ? `Dismissed “${t.title}”.` : `“${t.title}” will be deleted when you save.`),
+      decide(t, t.suggested ? noteGone(resolve(draft, t.id, "dismissed"), t, "dismissed") : editNote(resolve(draft, t.id, "deleted"), t.id, ""), t.suggested ? `Dismissed “${t.title}”.` : `“${t.title}” will be deleted when you save.`),
   };
   const saveTitle = (t: PlanTask, group: TidyGroup["id"], title: string) => {
     setEditing(null);
     if (!title.trim() || title.trim() === t.task!.content) return;
     const next = setEdit(draft, t.id, { title: title.trim() });
     if (!draft.ideas[t.id]?.ask) return onChange(next);
-    if (isDecision(group)) return decide(t, markTidied(next, t.id), `Renamed to “${plainTitle(title.trim())}”.`);
+    if (isDecision(group)) return decide(t, noteReview(markTidied(next, t.id), t, `renamed, was “${t.title}”`), `Renamed to “${plainTitle(title.trim())}”.`);
     // Now that it's clear, Claude can sort it.
     const { [t.id]: _idea, ...ideas } = next.ideas;
     onAnswered(t.id);
@@ -224,7 +242,7 @@ export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, 
   const decided = [
     ...data.tasks.filter((t) => t.id in draft.outcomes).map((t) => ({ id: t.id, title: plainTitle(t.content), what: mergedInto(t.id) ?? outcomes[draft.outcomes[t.id]] })),
     // An edit can take a task off the list without deciding about it.
-    ...changed.filter((t) => t.id in draft.tidied || (t.id in draft.edits && !rows.some((r) => r.task.id === t.id) && !Object.values(draft.merged).some((m) => m.into === t.id))).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.place.day === t.dueDay ? "" : t.place.day ? `, ${dateLabel(t.place.day)}${t.place.start === null ? "" : ` ${clock(t.place.start)}`}` : ", no date") })),
+    ...changed.filter((t) => t.id in draft.tidied || t.id in draft.notes || (t.id in draft.edits && !rows.some((r) => r.task.id === t.id) && !Object.values(draft.merged).some((m) => m.into === t.id))).map((t) => ({ id: t.id, title: t.title, what: [t.project ?? "Inbox", t.section].filter(Boolean).join(" / ") + (t.place.day === t.dueDay ? "" : t.place.day ? `, ${dateLabel(t.place.day)}${t.place.start === null ? "" : ` ${clock(t.place.start)}`}` : ", no date") })),
   ];
 
   const shared = { ctx, draft, monday, today, labels, act, onChange, noTimes };
@@ -272,7 +290,7 @@ export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, 
                     <button
                       type="button"
                       className={cn(linkButton, "tidy-all")}
-                      onClick={() => onChange(sorted.reduce((d, t) => accept(d, data, t, monday), draft), `Accepted ${sorted.length} tasks.`)}
+                      onClick={() => onChange(sorted.reduce(acceptOne, draft), `Accepted ${sorted.length} tasks.`)}
                     >
                       Accept all sorted ({sorted.length})
                     </button>
@@ -283,7 +301,7 @@ export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, 
                     </button>
                   )}
                   {timed.length > 1 && (
-                    <button type="button" className={cn(linkButton, "tidy-slots")} onClick={() => onChange(timed.reduce((d, s) => takeSlot(d, ctx, s.task, s.slot!, monday), draft), `Planned ${timed.length} tasks.`)}>
+                    <button type="button" className={cn(linkButton, "tidy-slots")} onClick={() => onChange(timed.reduce((d, s) => plan(d, s.task, s.slot!), draft), `Planned ${timed.length} tasks.`)}>
                       Plan all ({timed.length})
                     </button>
                   )}
@@ -315,10 +333,16 @@ export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, 
                 Not saved yet <span className="ml-1 font-normal text-[#807e77] tabular-nums">{decided.length}</span>
               </h3>
               {decided.map((d) => (
-                <div key={d.id} data-decided={d.id} className="flex items-center gap-4 py-1 text-[#a09e97]">
-                  <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                <div key={d.id} data-decided={d.id} className="flex items-start gap-4 py-1 text-[#a09e97]">
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate">{d.title}</span>
+                    {draft.notes[d.id] && !draft.merged[d.id] && <Comment text={draft.notes[d.id].text} onSave={(text) => onChange(editNote(draft, d.id, text))} />}
+                  </div>
                   <span className={cn("max-w-[40%] shrink-0 truncate", d.what === "Delete" && "text-[#ec8678]")}>{d.what}</span>
-                  <button type="button" aria-label={`Undo ${d.title}`} className={linkButton} onClick={() => onChange(undoTidy(draft, d.id))}>
+                  <button type="button" aria-label={`Undo ${d.title}`} className={linkButton} onClick={() => {
+                      if (draft.notes[d.id]?.apart) onTogether(draft.notes[d.id].apart!);
+                      onChange(undoTidy(draft, d.id));
+                    }}>
                     Undo
                   </button>
                 </div>
@@ -364,7 +388,8 @@ export function TidyView({ groups, twins, onApart, changed, ctx, draft, monday, 
 }
 
 type Actions = Record<"accept" | "change" | "bringBack" | "done" | "remove", (t: PlanTask) => void> & {
-  keep: (t: PlanTask, say?: string) => void;
+  /** `what` is how the comment says it. */
+  keep: (t: PlanTask, say?: string, what?: string) => void;
   /** `alone` changes nothing else about the task. */
   someday: (t: PlanTask, alone: boolean) => void;
   slot: (t: PlanTask, slot: Placement, bump?: PlanTask) => void;
@@ -550,7 +575,7 @@ function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, tod
   const choices = (): [string, () => void][] => {
     const more: [string, () => void][] = advice ? [advice] : [];
     if (group === "slot") {
-      const later: [string, () => void] = ["Not now", () => act.keep(t, `“${t.title}” stays as it is.`)];
+      const later: [string, () => void] = ["Not now", () => act.keep(t, `“${t.title}” stays as it is.`, "not planned this week")];
       if (need?.slot) return [...more, later, ["Plan it", () => act.slot(t, need.slot!)]];
       const loose: [string, () => void] = [`${weekday(lastDay)}, no time`, () => act.slot(t, { day: lastDay, start: null })];
       return need?.bump ? [...more, later, loose, ["Make room", () => act.slot(t, need.bump!.slot, need.bump!.task)]] : [...more, later, loose];
@@ -559,7 +584,7 @@ function taskParts({ task: t, group, repeat, pair, need, ctx, draft, monday, tod
       const both: [string, () => void] = ["Keep both", () => act.apart(t, repeat)];
       return unsure ? [...more, both] : [both, ...more];
     }
-    if (group === "someday") return [["Delete", () => act.remove(t)], ["Bring back", () => act.bringBack(t)], ["Keep in Someday", () => act.keep(t, `“${t.title}” stays in Someday.`)]];
+    if (group === "someday") return [["Delete", () => act.remove(t)], ["Bring back", () => act.bringBack(t)], ["Keep in Someday", () => act.keep(t, `“${t.title}” stays in Someday.`, "stays in Someday")]];
     const suggested = fill.title && fill.when ? "Accept" : fill.title ? "Rename" : fill.when && { none: "Clear date", any: "This week", next: "Next week" }[fill.when];
     const keep: [string, () => void] = [suggested ? "Keep as is" : touched ? "Accept" : "Keep", () => act.keep(t)];
     if (advice) return [keep, advice];
@@ -737,6 +762,35 @@ function TidyDetail({ colors, subtasks, editing, onCancel, onTitle, onNote, ...p
       )}
       <NotesField task={t} onNote={onNote} />
     </div>
+  );
+}
+
+/** The comment a decision adds in Todoist. Click it to add a reason of your own. */
+function Comment({ text, onSave }: { text: string; onSave: (text: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (!editing)
+    return (
+      <button type="button" title="Edit the Todoist comment" className={cn(plainButton, "tidy-comment block w-full text-[12px] wrap-anywhere whitespace-pre-wrap text-[#807e77] hover:text-[#c9c6be]")} onClick={() => setEditing(true)}>
+        {text}
+      </button>
+    );
+  return (
+    <textarea
+      autoFocus
+      aria-label="Todoist comment"
+      rows={Math.max(2, text.split("\n").length)}
+      className={cn(textField, "mt-1 w-full resize-y leading-normal")}
+      defaultValue={text}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        e.currentTarget.blur();
+      }}
+      onBlur={(e) => {
+        setEditing(false);
+        if (e.target.value.trim() !== text) onSave(e.target.value);
+      }}
+    />
   );
 }
 

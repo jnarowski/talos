@@ -30,6 +30,7 @@ import { addDaysIso } from "./recapUtils";
 import { type Loaded, loadTasks, readStore, writeStore } from "./planStore";
 import { savePlan } from "./savePlan";
 import { findTwins, keepApart, pairKey } from "./merge";
+import { addNote, readReviewed } from "./notes";
 import { backlog, isIgnored, isSettled, longParked, markReviewed, pickWeek, readReviews, trackParked, unplannedP1, weekSummary, writeReviews } from "./review";
 import { findSlots } from "./slots";
 import { TIDY_BATCH, cleanupGroups, inboxId, isDecision, isFlagged, needsYou, pairedIds, subtasksOf, tidyGroups } from "./tidy";
@@ -73,7 +74,7 @@ import {
 } from "./weekPlan";
 
 /** The most tasks to read comments for, so opening the screen stays quick. */
-const COMMENT_CAP = 40;
+const COMMENT_CAP = 200;
 const COMMENT_BATCH = 8;
 /** The first read waits for you to answer the macOS permission prompt. */
 const CALENDAR_SLOW_MS = 5_000;
@@ -396,17 +397,18 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   };
 
   const changes = useMemo(() => changedTasks(data, live, planWeek), [data, live, planWeek]);
+  useEffect(() => setReviews((r) => readReviewed(r, comments)), [comments]);
   // Keeping a task counts right away, and changing one once it's saved.
   const tidiedBefore = useRef(live.tidied);
   useEffect(() => {
     if (!loaded) return;
-    const unsavedIds = new Set(changes.map((t) => t.id));
+    const unsavedIds = new Set(changedTasks(data, { ...live, notes: {} }, planWeek).map((t) => t.id));
     const known = (id: string) => loaded.tasks.some((t) => t.id === id);
     const kept = Object.keys(live.tidied).filter((id) => known(id) && !unsavedIds.has(id));
     const undone = Object.keys(tidiedBefore.current).filter((id) => known(id) && !(id in live.tidied));
     tidiedBefore.current = live.tidied;
     setReviews((r) => markReviewed(r, kept, undone, today));
-  }, [loaded, live.tidied, changes, today]);
+  }, [loaded, data, live, planWeek, today]);
   const leaving = Object.keys(live.outcomes).length;
   const unsaved = changes.length + leaving;
   const deleting = data.tasks.filter((t) => live.outcomes[t.id] === "deleted" && !live.merged[t.id]);
@@ -642,6 +644,7 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
   const oldIn = (id: string) => old.filter((t) => t.projectId === id).length;
   const lists = [...data.projects, ...data.sections];
   const setIgnored = (id: string, on: boolean) => setReviews((r) => ({ ...r, ignored: on ? [...r.ignored.filter((x) => x !== id), id] : r.ignored.filter((x) => x !== id) }));
+  const setApart = (key: string, on: boolean) => setReviews((r) => ({ ...r, apart: [...r.apart.filter((x) => x !== key), ...(on ? [key] : [])] }));
   const navTitle = (text: string) => <p className="m-0 mt-6 mb-1.5 px-2.5 text-[12px] text-[#807e77]">{text}</p>;
 
   return (
@@ -876,16 +879,17 @@ function PlanWeek({ week, personalHidden, active, tidyRequests, now, planWeek }:
             onSelect={setDetail}
             colors={colors}
             twins={twins}
+            onTogether={(key) => setApart(key, false)}
             onApart={(a, b) => {
               if (saving) return;
               const key = pairKey(a.id, b.id);
-              const setApart = (on: boolean) => setReviews((r) => ({ ...r, apart: [...r.apart.filter((x) => x !== key), ...(on ? [key] : [])] }));
-              setApart(true);
-              setDraft(keepApart(live, [key]));
+              const [on, not] = a.suggested ? [b, a] : [a, b];
+              setApart(key, true);
+              setDraft(on.suggested ? keepApart(live, [key]) : addNote(keepApart(live, [key]), on.id, `Not the same as “${not.title}”.`, key));
               setNotice({
                 text: `Kept both “${a.title}” and “${b.title}”.`,
                 undo: () => {
-                  setApart(false);
+                  setApart(key, false);
                   setDraft(live);
                 },
               });

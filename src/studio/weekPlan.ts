@@ -80,6 +80,8 @@ export type PlanDraft = {
   outcomes: Record<string, Outcome>;
   /** Which task a repeat was merged into. It also has an outcome. */
   merged: Record<string, Merge>;
+  /** Comments to add when you save. `apart` is the pair you kept, when that's what it says. */
+  notes: Record<string, { uuid: string; text: string; apart?: string }>;
   /** Claude's ideas for tidying up. Not saved. */
   ideas: Record<string, Idea>;
   /** The tasks you've been through, with the place tidying up gave them, if it did. */
@@ -97,6 +99,7 @@ export const emptyDraft = (draftedWeek: string | null = null): PlanDraft => ({
   edits: {},
   outcomes: {},
   merged: {},
+  notes: {},
   ideas: {},
   tidied: {},
   draftedWeek,
@@ -106,13 +109,13 @@ const mergedInto = (draft: PlanDraft, id: string) => Object.values(draft.merged)
 
 /** Start the week over, keeping what you tidied up. */
 export function clearPlan(draft: PlanDraft, draftedWeek: string): PlanDraft {
-  const { edits, outcomes, merged, ideas, tidied } = draft;
+  const { edits, outcomes, merged, notes, ideas, tidied } = draft;
   const kept = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => id in tidied || mergedInto(draft, id)));
   const places = {
     ...Object.fromEntries(Object.entries(draft.places).filter(([id]) => mergedInto(draft, id))),
     ...Object.fromEntries(Object.entries(tidied).flatMap(([id, place]) => (place === true ? [] : [[id, place]]))),
   };
-  return { ...emptyDraft(draftedWeek), edits, outcomes, merged, ideas, tidied, added: kept(draft.added), places, minutes: kept(draft.minutes) };
+  return { ...emptyDraft(draftedWeek), edits, outcomes, merged, notes, ideas, tidied, added: kept(draft.added), places, minutes: kept(draft.minutes) };
 }
 
 /** Something is planned beyond what tidying up did. */
@@ -559,6 +562,7 @@ export function changedTasks(data: PlanData, draft: PlanDraft, monday: string): 
     if (!t.task) return true;
     // Nothing about a suggestion is saved until you accept it.
     if (t.suggested) return false;
+    if (t.id in draft.notes) return true;
     const { update, move } = editChanges(saved.get(t.id)!, draft.edits[t.id]);
     if (move || Object.keys(update).length) return true;
     const place = draft.places[t.id];
@@ -573,7 +577,7 @@ export function changedTasks(data: PlanData, draft: PlanDraft, monday: string): 
 export function pruneDraft(draft: PlanDraft, tasks: Task[]): PlanDraft {
   const known = new Set([...tasks.map((t) => t.id), ...Object.keys(draft.added)]);
   const keep = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => known.has(id)));
-  return { ...draft, places: keep(draft.places), minutes: keep(draft.minutes), goals: keep(draft.goals), picks: keep(draft.picks), edits: keep(draft.edits), outcomes: keep(draft.outcomes), merged: keep(draft.merged), ideas: keep(draft.ideas), tidied: keep(draft.tidied) };
+  return { ...draft, places: keep(draft.places), minutes: keep(draft.minutes), goals: keep(draft.goals), picks: keep(draft.picks), edits: keep(draft.edits), outcomes: keep(draft.outcomes), merged: keep(draft.merged), notes: keep(draft.notes), ideas: keep(draft.ideas), tidied: keep(draft.tidied) };
 }
 
 // --- Labels ---

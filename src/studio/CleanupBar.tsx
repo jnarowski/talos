@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { noteKept, noteReview } from "./notes";
 import { type TidyGroup, markTidied, parkAll, subtasksOf } from "./tidy";
 import { linkButton, plainButton } from "./planUi";
 import type { PlanData, PlanDraft, PlanTask } from "./weekPlan";
@@ -81,12 +82,12 @@ export function CleanupActions({ group, checked, draft, data, labels, onChange, 
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
       {go.length > 0 && (
-        <button type="button" className={cn(linkButton, "tidy-park")} onClick={() => onChange(parkAll(draft, go, labels), `Moved ${go.length} to Someday.`)}>
+        <button type="button" className={cn(linkButton, "tidy-park")} onClick={() => onChange(go.reduce((d, t) => noteReview(d, t, "moved to Someday", true), parkAll(draft, go, labels)), `Moved ${go.length} to Someday.`)}>
           Move {go.length} to Someday
         </button>
       )}
       {keep.length > 0 && (
-        <button type="button" className={cn(linkButton, "tidy-keep")} onClick={() => onChange(keep.reduce((d, t) => markTidied(d, t.id), draft), `Kept ${keep.length}.`)}>
+        <button type="button" className={cn(linkButton, "tidy-keep")} onClick={() => onChange(keep.reduce((d, t) => markTidied(noteKept(d, t), t.id), draft), `Kept ${keep.length}.`)}>
           Keep {go.length ? "the other " : ""}{keep.length}
         </button>
       )}

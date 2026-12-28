@@ -305,9 +305,10 @@ export const addComment = (taskId: string, content: string) =>
     cacheSec: 0,
   });
 
-/** Replace a task's labels and complete it, in one Sync call. */
-export async function resolveTask(id: string, labels: string[]): Promise<void> {
+/** Replace a task's labels and complete it, in one Sync call. `note` is added as a comment first. */
+export async function resolveTask(id: string, labels: string[], note?: string): Promise<void> {
   const commands = [
+    ...(note ? [{ type: "note_add", uuid: crypto.randomUUID(), temp_id: crypto.randomUUID(), args: { item_id: id, content: note } }] : []),
     { type: "item_update", uuid: crypto.randomUUID(), args: { id, labels } },
     { type: "item_close", uuid: crypto.randomUUID(), args: { id } },
   ];

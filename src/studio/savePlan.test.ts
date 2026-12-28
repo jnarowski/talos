@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SyncCommand, Task } from "../widgets/todoist";
 import { savePlan } from "./savePlan";
 import { mergePair, mergeTasks } from "./merge";
+import { addNote, noteGone } from "./notes";
 import { accept, resolve, setEdit } from "./tidy";
 import { type PlanContext, type PlanDraft, addNew, emptyDraft, moveToNextWeek, planByFriday, planOnDay, planTasks, setMinutes, unplan } from "./weekPlan";
 
@@ -115,6 +116,13 @@ describe("merging and moving", () => {
     ]);
     expect(result).toMatchObject({ saved: 1, failed: [], draft: { edits: {} } });
   });
+  it("takes a task's comments along to another workspace", async () => {
+    const { ctx, draft } = family({ note_count: 1 });
+    ctx.data.comments = { a: [{ id: "c1", content: "Ask Tom", posted_at: "" }] };
+    await savePlan(ctx.data, addNote(draft, "a", "Reviewed: kept."), MON);
+    expect(sent.map((c) => c.args.content ?? c.type)).toEqual(["Task a", "Ask Tom", "Reviewed: kept.", "item_delete"]);
+    expect(sent[1].args.item_id).toBe(sent[0].temp_id);
+  });
   it("keeps the original when the copy fails, or has notes that can't go along", async () => {
     const { ctx, draft } = family();
     failAdds = true;
@@ -129,6 +137,21 @@ describe("merging and moving", () => {
 });
 
 describe("savePlan", () => {
+  it("says why a task was dismissed before it's closed, and closes nothing when that fails", async () => {
+    const ctx = context([task("s", { labels: ["suggested"] }), task("k")]);
+    let draft = resolve(emptyDraft(), "s", "dismissed");
+    draft = { ...draft, ideas: { s: { remove: "dismiss", why: "Too late" } } };
+    draft = addNote(noteGone(draft, planTasks(ctx.data, emptyDraft())[0], "dismissed"), "k", "Reviewed: kept.");
+    failNotes = true;
+    const failed = await savePlan(ctx.data, draft, MON);
+    expect(sent.map((c) => c.type)).toEqual(["note_add", "note_add"]);
+    expect(failed.draft).toMatchObject({ outcomes: draft.outcomes, notes: draft.notes });
+    failNotes = false;
+    sent = [];
+    const result = await savePlan(ctx.data, failed.draft, MON);
+    expect(sent.map((c) => c.args.content ?? c.type)).toEqual(["Reviewed: kept.", "Dismissed. Claude’s reason: Too late", "item_update", "item_close"]);
+    expect(result).toMatchObject({ saved: 2, failed: [], draft: { outcomes: {}, notes: {} } });
+  });
   it("writes the day, time, and estimate, and leaves labels alone", async () => {
     const ctx = context([task("a", { labels: ["quick"] })]);
     const draft = setMinutes(planOnDay(emptyDraft(), ctx, "a", MON), ctx, "a", 45);

@@ -119,12 +119,12 @@ describe("deciding", () => {
   it("done closes it without creating a task", async () => {
     await donePending(s());
     expect(calls).toEqual(["resolve"]);
-    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "done"]);
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "done"], "Already done.");
   });
 
   it("dismissing closes it without creating a task", async () => {
     await dismissPending(s());
     expect(calls).toEqual(["resolve"]);
-    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "dismissed"]);
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "dismissed"], "Dismissed.");
   });
 });

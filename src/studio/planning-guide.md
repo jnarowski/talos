@@ -34,6 +34,7 @@ Edit this file to change how Claude plans on the Plan screen. The installed app 
 - Ask when a title doesn't say what to do. Don't guess.
 - A P2 without a date is worth doing by Friday. P3 and P4 need no date unless they have a deadline.
 - For a task that's been around a while, ask whether it still belongs: does it move a goal, and would I miss it? The older it is without a date, the less likely.
+- A note that starts with "Reviewed:" is what I decided last time, and "Not the same as" means two tasks aren't duplicates. Don't suggest again what I turned down unless something changed.
 - Prefer Someday to deleting. Suggest this week only for the few that matter now.
 - A task worth keeping starts with a verb and says the next step.
 - Suggest removing something when it repeats another task, already happened, or has been late for weeks with no reason to do it now.
