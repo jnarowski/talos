@@ -2,6 +2,7 @@ import { LoaderCircle } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useAssistantThreads } from "../ai/useAssistantThreads";
+import { isAgentLabel } from "../widgets/agentLabels";
 import { isoDay } from "../widgets/todoist";
 import { type WeekData, resolveWorkHours } from "../widgets/week";
 import { DecidedRow, type Look, QueueCard, openTask } from "./QueueCard";
@@ -116,7 +117,7 @@ function PlanWeek({ week, personalHidden, active, now, monday }: Props & { now: 
     setReviews(read === reviews ? trackBatch(reviews, { monday, today, ...targets, pairs: targets.pairs.map((p) => pairKey(p.keep.id, p.drop.id)), settledPairs: decisions.map((d) => d.key).filter((key) => key.includes("|")) }) : read);
   }, [loaded, reviews, data.comments, tasks, today, monday, targets, decisions]);
 
-  const labels = useMemo(() => Object.keys(source.colors), [source.colors]);
+  const labels = useMemo(() => Object.keys(source.colors).filter((l) => !isAgentLabel(l)), [source.colors]);
   const { info } = useAssistantThreads();
   const claude = info?.claude_found && info.folder_exists;
   const batch = reviews.batch?.monday === monday ? reviews.batch : null;

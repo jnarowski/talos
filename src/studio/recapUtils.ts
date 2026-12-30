@@ -1,3 +1,4 @@
+import { OUTCOME_LABELS, PROPOSAL, SUGGESTED, hasLabel } from "../widgets/agentLabels";
 import type { Task } from "../widgets/todoist";
 import type { WeekCoachWeek, WeekData, WeekEffortAction, WeekGoalEffort, WeekPersonalNoteItem, WeekProtectedWeek } from "../widgets/week";
 
@@ -98,7 +99,7 @@ export function goalsHeadline(rows: GoalRow[]): string {
 }
 
 /** Closed without being work you did: suggestions you answered, and your agents' own tasks. */
-const NOT_DONE_LABELS = ["approved", "dismissed", "suggested", "proposal"];
+const NOT_DONE_LABELS = [OUTCOME_LABELS.approved, OUTCOME_LABELS.dismissed, SUGGESTED, PROPOSAL];
 
 /** Completed tasks that aren't already listed under a goal. */
 export function doneOutsideGoals(completed: Task[], rows: GoalRow[]): Task[] {
@@ -106,7 +107,7 @@ export function doneOutsideGoals(completed: Task[], rows: GoalRow[]): Task[] {
   const ids = new Set(listed.flatMap((a) => /[?&]id=([^&]+)/.exec(a.url ?? "")?.[1] ?? []));
   const titles = new Set(listed.map((a) => a.title.trim().toLowerCase()));
   return completed.filter(
-    (t) => !ids.has(t.id) && !titles.has(t.content.trim().toLowerCase()) && !/^\*\s/.test(t.content) && !t.labels?.some((l) => NOT_DONE_LABELS.includes(l)),
+    (t) => !ids.has(t.id) && !titles.has(t.content.trim().toLowerCase()) && !/^\*\s/.test(t.content) && !NOT_DONE_LABELS.some((l) => hasLabel(t, l)),
   );
 }
 

@@ -63,7 +63,7 @@ describe("saving a card", () => {
 });
 
 describe("a suggestion", () => {
-  const suggestion = task("s", { project_id: "agent", labels: ["suggested", "quick"], description: "Ask first\n\nDue: friday\nFrom [Sync](https://example.com)" });
+  const suggestion = task("s", { project_id: "agent", labels: ["Suggested", "quick"], description: "Ask first\n\nDue: friday\nFrom [Sync](https://example.com)" });
   it("becomes a real task and closes as approved", async () => {
     const { after, sent, made } = await roundTrip([suggestion], { kind: "accept", id: "s", change: { place: { projectId: "work", sectionId: "admin" }, minutes: 15, day: MON } });
     expect(sent).toEqual(["item_add", "item_update", "item_close"]);
@@ -84,7 +84,7 @@ describe("a suggestion", () => {
     const act: Act = { kind: "accept", id: "s", change: { day: MON } };
     todoist.refuse = (c) => c.type === "item_close";
     await expect(saveAct(data, act)).rejects.toThrow("Nope");
-    expect(todoist.list()).toMatchObject([{ id: "s", labels: ["suggested", "quick"] }]);
+    expect(todoist.list()).toMatchObject([{ id: "s", labels: ["Suggested", "quick"] }]);
     todoist.refuse = () => false;
     await saveAct(data, act);
     expect(todoist.list().map((t) => t.content)).toEqual(["Task s"]);
@@ -92,9 +92,9 @@ describe("a suggestion", () => {
   it("closes with how it ended", async () => {
     const data = open([suggestion]);
     const { undo } = await saveAct(data, { kind: "close", id: "s", outcome: "done", note: "Already done." });
-    expect(todoist.sent.map((c) => c.args.labels ?? c.args.content ?? c.type)).toEqual(["Already done.", ["quick", "done"], "item_close"]);
+    expect(todoist.sent.map((c) => c.args.labels ?? c.args.content ?? c.type)).toEqual(["Already done.", ["quick", "Done"], "item_close"]);
     await undoAct(undo);
-    expect(todoist.list()).toMatchObject([{ id: "s", labels: ["suggested", "quick"], note_count: 0 }]);
+    expect(todoist.list()).toMatchObject([{ id: "s", labels: ["Suggested", "quick"], note_count: 0 }]);
   });
 });
 

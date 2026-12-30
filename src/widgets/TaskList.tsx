@@ -11,7 +11,8 @@ import { subscribe } from "../sdk/events";
 import { usePopover } from "../sdk/popover";
 import { inlineMarkdown } from "./inlineMarkdown";
 import { Labels, TaskLine } from "./TaskLine";
-import { type PendingTask, SUGGESTED, approvePending, dismissPending, donePending } from "./pendingTasks";
+import { SUGGESTED, sameLabel } from "./agentLabels";
+import { type PendingTask, approvePending, dismissPending, donePending } from "./pendingTasks";
 import {
   type Due,
   type Group,
@@ -428,7 +429,7 @@ function taskContext(t: Task, pending?: PendingTask) {
     t.deadline && `Deadline: ${t.deadline.date}`,
     PRIORITY[t.priority],
     t.labels?.length && `Labels: ${t.labels.join(", ")}`,
-    pending && "This is a suggestion the user hasn't accepted. Completing it also means changing its `suggested` label to `done`.",
+    pending && "This is a suggestion the user hasn't accepted. Completing it also means changing its `Suggested` label to `Done`.",
     t.description && `Description:\n${t.description}`,
   ]
     .filter(Boolean)
@@ -457,7 +458,7 @@ export function TaskPopover({ data, close }: PopoverProps) {
   const now = new Date();
   const day = t.due?.date.slice(0, 10);
   const deadline = deadlineInfo(t, now);
-  const labels = (t.labels ?? []).filter((l) => !pending || l !== SUGGESTED);
+  const labels = (t.labels ?? []).filter((l) => !pending || !sameLabel(l, SUGGESTED));
   return (
     <div className="cal-details">
       <Button

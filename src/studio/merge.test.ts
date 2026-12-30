@@ -23,7 +23,7 @@ it("knows the same title when it sees one", () => {
 
 describe("findPairs", () => {
   it("keeps the real task over the suggestion, whichever comes first", () => {
-    expect(pairs(make(task("s", "Book the dentist", { labels: ["suggested"], project_id: "agent" }), task("a", "Book dentist")))).toEqual([["a", "s"]]);
+    expect(pairs(make(task("s", "Book the dentist", { labels: ["Suggested"], project_id: "agent" }), task("a", "Book dentist")))).toEqual([["a", "s"]]);
   });
   it("leaves out subtasks, repeating tasks and your agents' work", () => {
     const again = { due: { date: MON, is_recurring: true } };
@@ -93,6 +93,6 @@ describe("what can't be merged", () => {
     expect(block(task("a", "X y"), task("b", "X y"))).toBeNull();
     expect(block(task("a", "X y"), task("b", "X y"), task("c", "Sub", { parent_id: "b" }))).toContain("has subtasks");
     expect(block(task("a", "X y"), task("b", "X y", { due: { date: MON, is_recurring: true } }))).toContain("repeats");
-    expect(block(task("a", "X y", { labels: ["suggested"] }), task("b", "X y"))).toContain("suggestion");
+    expect(block(task("a", "X y", { labels: ["Suggested"] }), task("b", "X y"))).toContain("suggestion");
   });
 });

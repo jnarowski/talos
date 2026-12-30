@@ -25,8 +25,8 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("../sdk/popover", () => ({ usePopover: () => ({ openKey: null, open, close: vi.fn() }) }));
 vi.mock("./pendingTasks", () => ({ approvePending: vi.fn(), dismissPending: vi.fn(), donePending: vi.fn() }));
 
-const task = { id: "s1", content: "Send forecast", priority: 1, due: null, labels: ["suggested"] };
-const suggestion: PendingTask = { id: "s1", content: "Send forecast", meeting: "Board", labels: ["suggested"], task };
+const task = { id: "s1", content: "Send forecast", priority: 1, due: null, labels: ["Suggested"] };
+const suggestion: PendingTask = { id: "s1", content: "Send forecast", meeting: "Board", labels: ["Suggested"], task };
 const refresh = vi.fn();
 /** Commands sent to Rust, apart from asking after chats. */
 const sent = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd !== "assistant_threads");

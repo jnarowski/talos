@@ -24,7 +24,7 @@ const problems = (tasks: Task[], extra?: Partial<Selection>) => make(tasks, {}, 
 describe("findTargets", () => {
   it("puts each task in one list", () => {
     const { targets } = make([
-      task("s", { project_id: "agent", labels: ["suggested"] }),
+      task("s", { project_id: "agent", labels: ["Suggested"] }),
       task("i", { project_id: "in" }), task("i-sub", { project_id: "in", parent_id: "i" }), task("i-later", { project_id: "in", labels: ["Someday"] }),
       task("dl", { deadline: { date: THU } }), task("dl-planned", { deadline: { date: THU }, due: { date: WED }, duration: minutes(15) }), task("ok", full),
       task("late", { ...full, due: { date: "2026-12-10" } }), task("after", { ...full, due: { date: "2027-02-10" } }), task("passed", { ...full, deadline: { date: "2026-12-20" } }),
@@ -84,7 +84,7 @@ describe("cards", () => {
     const place = { projectId: "work", sectionId: "admin" };
     const { cards } = make(
       [
-        task("s", { project_id: "agent", labels: ["suggested"], description: "Ask first\n\nDue: friday\nFrom [Sync](https://example.com)" }),
+        task("s", { project_id: "agent", labels: ["Suggested"], description: "Ask first\n\nDue: friday\nFrom [Sync](https://example.com)" }),
         task("i", { project_id: "in", duration: minutes(20), labels: ["quick"] }),
         task("i2", { project_id: "in" }),
         task("late", { due: { date: "2026-12-10" } }),
@@ -153,7 +153,7 @@ describe("cards", () => {
 describe("what a decision does", () => {
   const { cards } = make(
     [
-      task("a", { added_at: OLD }), task("b", { added_at: OLD }), task("sofa", { added_at: OLD }), task("i", { project_id: "in" }), task("s", { labels: ["suggested"] }),
+      task("a", { added_at: OLD }), task("b", { added_at: OLD }), task("sofa", { added_at: OLD }), task("i", { project_id: "in" }), task("s", { labels: ["Suggested"] }),
       task("x", { content: "Book dentist" }), task("y", { content: "Book the dentist", description: "Dr. Lee" }),
     ],
     { a: { title: "Sell the bike", minutes: 30, deadline: "2027-01-15" }, b: { title: "Call Ana", minutes: 15 }, sofa: { remove: "someday" } },

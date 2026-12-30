@@ -13,7 +13,7 @@ const lingers = (tasks: PlanTask[], reviews = fresh, today = TODAY) => tasks.fil
 describe("lingering", () => {
   const tasks = all(
     task("old"), task("older", { added_at: "2025-06-01T10:00:00Z" }), task("new", { added_at: "2026-12-10T10:00:00Z" }), task("no-date-added", { added_at: undefined }),
-    task("inbox", { project_id: "in" }), task("sub", { parent_id: "old" }), task("agent", { project_id: "agent" }), task("s", { labels: ["suggested"] }),
+    task("inbox", { project_id: "in" }), task("sub", { parent_id: "old" }), task("agent", { project_id: "agent" }), task("s", { labels: ["Suggested"] }),
     task("parked", { labels: ["Someday"] }), task("waiting", { labels: ["Waiting"] }), task("due", { due: { date: "2027-01-04" } }), task("late", { due: { date: "2026-08-01" }, added_at: "2026-07-01T10:00:00Z" }),
     task("deadline", { deadline: { date: "2027-02-01" } }), task("repeats", { due: { date: "2026-08-01", is_recurring: true } }), task("admin", { section_id: "admin" }),
   );

@@ -35,7 +35,7 @@ describe("TaskPopover", () => {
 
   it("offers a suggestion's own actions, and tells the widget after one", async () => {
     vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === "assistant_read" ? null : undefined));
-    const suggested = { ...task, labels: ["suggested", "deep-work"] };
+    const suggested = { ...task, labels: ["Suggested", "deep-work"] };
     const pending = { id: task.id, content: task.content, meeting: "Board", labels: suggested.labels, task: suggested };
     const el = document.createElement("div");
     const close = vi.fn();
@@ -45,7 +45,7 @@ describe("TaskPopover", () => {
     await act(async () => new Promise((r) => setTimeout(r, 50)));
     expect([...el.querySelectorAll(".assistant-action")].map((b) => b.textContent)).toEqual(["Add", "Already done", "Dismiss"]);
     expect(el.textContent).toContain("deep-work");
-    expect(el.textContent).not.toContain("suggested");
+    expect(el.textContent).not.toContain("Suggested");
     await act(async () => el.querySelectorAll<HTMLElement>(".assistant-action")[2].click());
     expect(dismissPending).toHaveBeenCalledWith(pending);
     expect(emit).toHaveBeenCalledWith("tasks-changed");
