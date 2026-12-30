@@ -139,7 +139,7 @@ pub(crate) async fn show_weekly_studio(app: AppHandle, view: Option<&str>) -> Re
         WEEKLY_STUDIO_LABEL,
         WebviewUrl::App(format!("index.html?window=weekly-studio{view}").into()),
     )
-    .title("Weekly Studio")
+    .title("Weekly Recap")
     .decorations(true)
     .resizable(true)
     .transparent(false)

@@ -229,7 +229,17 @@ export function TaskPanel({
 }
 
 /** Tasks suggested by your agents, waiting for a decision: add, already done, or dismiss. The pencil adds one and opens it in Todoist to adjust; clicking the row opens its details and chat. */
-export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; hidden: boolean; onToggle: (hidden: boolean) => void }) {
+export function PendingTasks({
+  actions,
+  hidden,
+  onToggle,
+  colors = {},
+}: {
+  actions: Actions;
+  hidden: boolean;
+  onToggle: (hidden: boolean) => void;
+  colors?: Record<string, string>;
+}) {
   const { pending, resolvePending, openInTodoist, popover, toggleTask, chatStatus } = actions;
   if (pending.length === 0) return null;
   const addAndOpen = (t: PendingTask) => approvePending(t, (id) => openInTodoist(taskUrl(id)));
@@ -238,66 +248,75 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
       <button className="todoist-day todoist-pending-toggle" title={hidden ? "Show" : "Hide"} onClick={() => onToggle(!hidden)}>
         {hidden ? "▸" : "▾"} Suggested ({pending.length})
       </button>
-      {!hidden && pending.map((t) => (
-        <div
-          key={t.id}
-          className={cn("todoist-task group/suggestion flex-col gap-0! cursor-pointer", popover.openKey === t.id && "open")}
-          title="Details"
-          onClick={(e) => !(e.target as HTMLElement).closest("button") && toggleTask(t.task, e.currentTarget, {}, t)}
-        >
-          <div className="todoist-body w-full">{t.content}</div>
-          {/* Under the title, so a long one keeps the full width. */}
-          <div className="flex w-full items-center gap-2">
-            <span className="todoist-label min-w-0 flex-1 truncate text-xs">
-              {[t.meeting, t.where, t.due, deadlineInfo(t.task, new Date())?.label].filter(Boolean).join(" · ")}
-            </span>
-            {/* Shortcuts for the popover's actions, kept out of the way until the row is pointed at. */}
-            <div className="flex flex-none opacity-0 transition-opacity group-hover/suggestion:opacity-100 focus-within:opacity-100">
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="todoist-pending-action edit size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-muted-foreground hover:bg-white/15 dark:hover:bg-white/15 hover:text-foreground"
-                title="Add, then open in Todoist"
-                aria-label="Add, then open in Todoist"
-                onClick={() => resolvePending(t.id, () => addAndOpen(t))}
-              >
-                <Pencil className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="todoist-pending-action approve size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-emerald-400 hover:bg-emerald-500/30 dark:hover:bg-emerald-500/30 hover:text-emerald-200"
-                title="Add to Todoist"
-                aria-label="Add to Todoist"
-                onClick={() => resolvePending(t.id, () => approvePending(t))}
-              >
-                <Plus className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="todoist-pending-action done size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-sky-400 hover:bg-sky-500/30 dark:hover:bg-sky-500/30 hover:text-sky-200"
-                title="Already done"
-                aria-label="Already done"
-                onClick={() => resolvePending(t.id, () => donePending(t))}
-              >
-                <Check className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="todoist-pending-action deny size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-destructive hover:bg-destructive/30 dark:hover:bg-destructive/30 hover:text-red-200"
-                title="Dismiss"
-                aria-label="Dismiss"
-                onClick={() => resolvePending(t.id, () => dismissPending(t))}
-              >
-                <X className="size-3.5" />
-              </Button>
+      {!hidden &&
+        pending.map((t) => {
+          const extraLabels = t.labels.filter((l) => !sameLabel(l, SUGGESTED));
+          return (
+            <div
+              key={t.id}
+              className={cn("todoist-task group/suggestion flex-col gap-0! cursor-pointer", popover.openKey === t.id && "open")}
+              title="Details"
+              onClick={(e) => !(e.target as HTMLElement).closest("button") && toggleTask(t.task, e.currentTarget, colors, t)}
+            >
+              <div className="todoist-body w-full">{t.content}</div>
+              {extraLabels.length > 0 && (
+                <div className="todoist-meta w-full text-muted-foreground">
+                  <Labels labels={extraLabels} colors={colors} />
+                </div>
+              )}
+              {/* Under the title, so a long one keeps the full width. */}
+              <div className="flex w-full items-center gap-2">
+                <span className="todoist-label min-w-0 flex-1 truncate text-xs">
+                  {[t.meeting, t.where, t.due, deadlineInfo(t.task, new Date())?.label].filter(Boolean).join(" · ")}
+                </span>
+                {/* Shortcuts for the popover's actions, kept out of the way until the row is pointed at. */}
+                <div className="flex flex-none opacity-0 transition-opacity group-hover/suggestion:opacity-100 focus-within:opacity-100">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="todoist-pending-action edit size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-muted-foreground hover:bg-white/15 dark:hover:bg-white/15 hover:text-foreground"
+                    title="Add, then open in Todoist"
+                    aria-label="Add, then open in Todoist"
+                    onClick={() => resolvePending(t.id, () => addAndOpen(t))}
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="todoist-pending-action approve size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-emerald-400 hover:bg-emerald-500/30 dark:hover:bg-emerald-500/30 hover:text-emerald-200"
+                    title="Add to Todoist"
+                    aria-label="Add to Todoist"
+                    onClick={() => resolvePending(t.id, () => approvePending(t))}
+                  >
+                    <Plus className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="todoist-pending-action done size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-sky-400 hover:bg-sky-500/30 dark:hover:bg-sky-500/30 hover:text-sky-200"
+                    title="Already done"
+                    aria-label="Already done"
+                    onClick={() => resolvePending(t.id, () => donePending(t))}
+                  >
+                    <Check className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="todoist-pending-action deny size-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent text-destructive hover:bg-destructive/30 dark:hover:bg-destructive/30 hover:text-red-200"
+                    title="Dismiss"
+                    aria-label="Dismiss"
+                    onClick={() => resolvePending(t.id, () => dismissPending(t))}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+                <AssistantStatus status={chatStatus(t.id)} />
+              </div>
             </div>
-            <AssistantStatus status={chatStatus(t.id)} />
-          </div>
-        </div>
-      ))}
+          );
+        })}
     </div>
   );
 }

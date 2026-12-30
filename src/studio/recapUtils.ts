@@ -98,8 +98,8 @@ export function goalsHeadline(rows: GoalRow[]): string {
   return `${capital(inWords(moved))} of your ${inWords(active.length)} goals moved`;
 }
 
-/** Closed without being work you did: suggestions you approved or dismissed, and your agents' own tasks. One that still says `Suggested` you'd already done. */
-const NOT_DONE_LABELS = [OUTCOME_LABELS.approved, OUTCOME_LABELS.dismissed, PROPOSAL];
+/** Closed without being work you did: suggestions you approved or dismissed, your agents' own tasks, and delegated items. One that still says `Suggested` (without `Delegated`) you'd already done. */
+const NOT_DONE_LABELS = [OUTCOME_LABELS.approved, OUTCOME_LABELS.dismissed, PROPOSAL, "Delegated"];
 
 /** Completed tasks that aren't already listed under a goal. */
 export function doneOutsideGoals(completed: Task[], rows: GoalRow[]): Task[] {

@@ -83,8 +83,16 @@ describe("the quarter", () => {
 });
 
 describe("what's done", () => {
-  it("lists other finished tasks once, without suggestions you approved or dismissed", async () => {
-    completed = [task("x1", { content: "Book the dentist" }), task("x2", { labels: ["Approved"] }), task("t4"), task("x3", { labels: ["dismissed"] }), task("x4", { content: "Already did it", labels: ["Suggested"] })];
+  it("lists other finished tasks once, without suggestions you approved or dismissed or delegated tasks", async () => {
+    completed = [
+      task("x1", { content: "Book the dentist" }),
+      task("x2", { labels: ["Approved"] }),
+      task("t4"),
+      task("x3", { labels: ["dismissed"] }),
+      task("x4", { content: "Already did it", labels: ["Suggested"] }),
+      task("x5", { content: "Teammate finished it", labels: ["Delegated", "People - Joao"] }),
+      task("x6", { content: "Delegated suggestion done", labels: ["Suggested", "Delegated", "People - Ben"] }),
+    ];
     const w = week();
     expect(doneOutsideGoals(completed, goalRows(w, quarterWeeks(w.period.start))).map((t) => t.id)).toEqual(["x1", "x4"]);
     await show(w);
