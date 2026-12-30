@@ -1,3 +1,4 @@
+import { type Outcome, SUGGESTED, decidedLabels, hasLabel, sameLabel } from "../widgets/agentLabels";
 import { fromTask } from "../widgets/pendingTasks";
 import { type SyncCommand, type Task, fetchTasksById, movedDue, syncCommands } from "../widgets/todoist";
 import { type PlanData, inboxId, subtasksOf } from "./weekPlan";
@@ -42,7 +43,7 @@ const PHRASE = /^Due: .*\n?/m;
 
 /** The task as it is after `c`. */
 function applyChange(t: Task, c: Change): Task {
-  const kept = (t.labels ?? []).filter((l) => !c.dropLabels?.includes(l));
+  const kept = (t.labels ?? []).filter((l) => !c.dropLabels?.some((d) => sameLabel(d, l)));
   return {
     ...t,
     content: c.title ?? t.content,
@@ -76,7 +77,7 @@ export function applyAct(data: PlanData, act: Act): Task[] {
   if (act.kind === "add") return [...data.tasks, { project_id: inboxId(data), ...applyChange(blankTask(act.id), act.change) }];
   if (act.kind === "accept") {
     const place = act.change.place ?? { projectId: inboxId(data) ?? "", sectionId: null };
-    return data.tasks.map(change(act.id, { ...act.change, place, dropLabels: ["suggested"] }));
+    return data.tasks.map(change(act.id, { ...act.change, place, dropLabels: [SUGGESTED] }));
   }
   const left = data.tasks.filter((t) => t.id !== act.id);
   return act.kind === "merge" ? left.map(change(act.into, act.change)) : left;
@@ -135,12 +136,12 @@ function changeSteps(before: Task, change: Change, note?: string | null): Step[]
   ];
 }
 
-function closeSteps(t: Task, outcome: "approved" | "done" | "dismissed", note?: string): Step[] {
+function closeSteps(t: Task, outcome: Outcome, note?: string): Step[] {
   const { id, labels = [] } = t;
-  const ended = [...labels.filter((l) => l !== "suggested"), outcome];
+  const ended = decidedLabels(labels, outcome);
   return [
     ...(note ? [noteStep(id, note)] : []),
-    ...(labels.includes("suggested") ? [step("item_update", { id, labels: ended }, [command("item_update", { id, labels })])] : []),
+    ...(hasLabel(t, SUGGESTED) ? [step("item_update", { id, labels: ended }, [command("item_update", { id, labels })])] : []),
     step("item_close", { id }, [command("item_uncomplete", { id })]),
   ];
 }
@@ -171,7 +172,7 @@ function addStep(from: string, t: Task, due: object | null | undefined): Step {
 
 async function accept(t: Task, change: Change): Promise<Saved> {
   const { project_id: _p, section_id: _s, ...own } = t;
-  const task = applyChange({ ...own, labels: (t.labels ?? []).filter((l) => l !== "suggested") }, change);
+  const task = applyChange({ ...own, labels: (t.labels ?? []).filter((l) => !sameLabel(l, SUGGESTED)) }, change);
   const phrase = change.day === undefined ? fromTask(t).due : undefined;
   const add = (due: object | null | undefined, description: string | undefined) => run([addStep(t.id, { ...task, description }, due)]);
   const added = await add(phrase ? { string: phrase } : task.due, (t.description ?? "").replace(PHRASE, "").trim()).catch((e) => {
@@ -220,7 +221,7 @@ export async function saveAct(data: PlanData, act: Act): Promise<Saved> {
       if (!into) throw new Error("the task it goes into is no longer open in Todoist");
       if ((t.note_count ?? 0) > (data.comments[t.id]?.length ?? 0) || subtasksOf(data, t.id)) throw new Error("it changed in Todoist since you opened this");
       const kept = await run(changeSteps(into, act.change, act.note));
-      await then(kept, t.labels?.includes("suggested") ? closeSteps(t, "dismissed") : [step("item_delete", { id: t.id })]);
+      await then(kept, hasLabel(t, SUGGESTED) ? closeSteps(t, "dismissed") : [step("item_delete", { id: t.id })]);
       return { undo: [] };
     }
   }

@@ -1,3 +1,4 @@
+import { PROPOSAL, SUGGESTED, hasLabel, sameLabel } from "../widgets/agentLabels";
 import type { CalEvent } from "../widgets/calendar";
 import { type Task, type TodoistComment, type TodoistProject, type TodoistSection, isoDay } from "../widgets/todoist";
 import type { WorkHours } from "../widgets/week";
@@ -69,7 +70,7 @@ export const isSomedayLabel = (label: string) => SOMEDAY.test(label.trim());
 export const isRecurring = (t: PlanTask) => t.task.due?.is_recurring === true;
 
 /** Labels the screen shows another way, or that agents use. */
-const isHiddenLabel = (l: string) => ["suggested", "proposal"].includes(l) || l.startsWith("goal:");
+const isHiddenLabel = (l: string) => sameLabel(l, SUGGESTED) || sameLabel(l, PROPOSAL) || l.startsWith("goal:");
 export const shownLabels = (t: Task) => (t.labels ?? []).filter((l) => !isHiddenLabel(l));
 
 export const sameName = (a: string | null | undefined, b: string) => a?.trim().toLowerCase() === b.trim().toLowerCase();
@@ -115,10 +116,10 @@ export function planTasks(data: PlanData): PlanTask[] {
     if (/^\*\s/.test(task.content)) return [];
     const project = (task.project_id && projects.get(task.project_id)) || null;
     const section = (task.section_id && sections.get(task.section_id)) || null;
-    const suggested = task.labels?.includes("suggested") ?? false;
+    const suggested = hasLabel(task, SUGGESTED);
     const agent = sameName(project, "Agent") && !suggested;
     // An agent's proposal waits on the agent board, wherever it's filed.
-    if (!agent && task.labels?.includes("proposal")) return [];
+    if (!agent && hasLabel(task, PROPOSAL)) return [];
     return [{
       id: task.id,
       title: plainTitle(task.content),

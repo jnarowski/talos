@@ -14,7 +14,7 @@ const task = (over: Partial<Task> = {}): Task => ({
   content: "Send Q4 forecast to Barak",
   priority: 3,
   due: null,
-  labels: ["suggested"],
+  labels: ["Suggested"],
   description: "Barak asked for it.\nFinance closes Oct 31.\n\nDue: friday\nFrom [Board](https://x.dev/1)",
   ...over,
 });
@@ -39,7 +39,7 @@ describe("fromTask", () => {
       context: "Barak asked for it.\nFinance closes Oct 31.",
       due: "friday",
       priority: 3,
-      labels: ["suggested"],
+      labels: ["Suggested"],
     });
   });
 
@@ -57,12 +57,12 @@ describe("loadPending", () => {
   it("reads the suggested label", async () => {
     vi.mocked(fetchTasks).mockResolvedValue([task()]);
     expect((await loadPending()).map((t) => t.id)).toEqual(["s1"]);
-    expect(fetchTasks).toHaveBeenCalledWith("@suggested");
+    expect(fetchTasks).toHaveBeenCalledWith("@Suggested");
   });
 });
 
 describe("deciding", () => {
-  const s = (): PendingTask => fromTask(task({ labels: ["suggested", "work"] }));
+  const s = (): PendingTask => fromTask(task({ labels: ["Suggested", "work"] }));
 
   it("approving creates the task, then closes the suggestion as approved", async () => {
     await approvePending(s());
@@ -73,7 +73,7 @@ describe("deciding", () => {
       due_string: "friday",
       priority: 3,
     });
-    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "approved"]);
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "Approved"]);
   });
 
   it("adds the task undated, keeping the due phrase, when Todoist can't parse it", async () => {
@@ -101,7 +101,7 @@ describe("deciding", () => {
 
   it("still closes the suggestion when opening the new task fails", async () => {
     await expect(approvePending(s(), async () => Promise.reject(new Error("no Todoist app")))).rejects.toThrow("no Todoist app");
-    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "approved"]);
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "Approved"]);
   });
 
   it("leaves the suggestion open when creating the task fails", async () => {
@@ -116,15 +116,20 @@ describe("deciding", () => {
     expect(calls).toEqual([]);
   });
 
+  it("also swaps the older lowercase label", async () => {
+    await dismissPending(fromTask(task({ labels: ["suggested", "work"] })));
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "Dismissed"], "Dismissed.");
+  });
+
   it("done closes it without creating a task", async () => {
     await donePending(s());
     expect(calls).toEqual(["resolve"]);
-    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "done"], "Already done.");
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "Done"], "Already done.");
   });
 
   it("dismissing closes it without creating a task", async () => {
     await dismissPending(s());
     expect(calls).toEqual(["resolve"]);
-    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "dismissed"], "Dismissed.");
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "Dismissed"], "Dismissed.");
   });
 });

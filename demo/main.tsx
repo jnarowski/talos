@@ -120,13 +120,13 @@ const demoComments: Record<string, { id: string; content: string; posted_at: str
 };
 const SUGGESTED: DemoTask[] = [
   task("s1", "Ask Sam to scope the nightly load test", null, {
-    labels: ["suggested"],
+    labels: ["Suggested"],
     project_id: "proj-agent",
     section_id: "sec-agent-review",
     description: "Sam offered to help if load tests are scoped to one nightly job.\n\nDue: friday\nFrom [Eng planning](https://example.com/meeting/1)",
   }),
   task("s2", "Send Jordan the events schema proposal", null, {
-    labels: ["suggested"],
+    labels: ["Suggested"],
     project_id: "proj-agent",
     section_id: "sec-agent-review",
     description: "Open question from the Ranking v2 review: who owns the events schema.\n\nFrom [Ranking v2 review](https://example.com/meeting/2)",
@@ -135,14 +135,14 @@ const SUGGESTED: DemoTask[] = [
 const AGENT_PROPOSALS: DemoTask[] = [
   task("ap1", "Prepare rollback verification script for tenants #8–#10", null, {
     priority: 3,
-    labels: ["proposal"],
+    labels: ["Proposal"],
     project_id: "proj-agent",
     section_id: "sec-agent-review",
     description: "Orin proposal in Agent > Review for Make search fast cutover.",
   }),
   task("ap2", "Summarize Ranking v2 events-column trade-offs for Jordan", null, {
     priority: 2,
-    labels: ["proposal"],
+    labels: ["Proposal"],
     project_id: "proj-agent",
     section_id: "sec-agent-review",
     description: "Orin proposal in Agent > Review synthesized from Wednesday architecture notes.",
@@ -213,7 +213,7 @@ function http(url: string, method = "GET", body?: string): unknown {
   if (url.includes("habitherd.com/api/health/monthly")) return { data: ACTIVITY };
   if (url.includes("api.linear.app")) return { data: { projects: { nodes: LINEAR } } };
   if (url.includes("healthchecks.io")) return { checks: CHECKS };
-  if (url.includes("/labels")) return { results: [{ name: "suggested", color: "grey" }, { name: "deep work", color: "grape" }, { name: "quick", color: "green" }] };
+  if (url.includes("/labels")) return { results: [{ name: "Suggested", color: "grey" }, { name: "deep work", color: "grape" }, { name: "quick", color: "green" }] };
   if (url.includes("todoist")) {
     const decoded = decodeURIComponent(url);
     const activeTasks = () => [...demoTasks.values()].filter((t) => !t.checked).map((t) => ({ ...t, note_count: demoComments[t.id]?.length ?? 0 }));
@@ -328,8 +328,8 @@ function http(url: string, method = "GET", body?: string): unknown {
       const ids = (decoded.split("ids=")[1] ?? "").split("&")[0].split(",");
       return { results: activeTasks().filter((t) => ids.includes(t.id)) };
     }
-    if (decoded.includes("@suggested") && !decoded.includes("!@suggested")) {
-      return { results: activeTasks().filter((t) => t.labels.includes("suggested")) };
+    if (decoded.includes("@Suggested") && !decoded.includes("!@Suggested")) {
+      return { results: activeTasks().filter((t) => t.labels.includes("Suggested")) };
     }
     return { results: TASKS };
   }

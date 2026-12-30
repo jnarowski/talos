@@ -184,7 +184,7 @@ describe("PlanScreen", () => {
   });
 
   it("turns a suggestion into a task, dismisses it, or takes it as done", async () => {
-    const s = (id: string) => task(id, { project_id: "agent", labels: ["suggested"], description: `Context\n\nFrom [Sync ${id}](https://example.com/${id})` });
+    const s = (id: string) => task(id, { project_id: "agent", labels: ["Suggested"], description: `Context\n\nFrom [Sync ${id}](https://example.com/${id})` });
     start([s("s1"), s("s2"), s("s3")], [{ id: "s1", place: "admin", day: MON }]);
     await render();
     expect(cards()[0]).toContain("From Sync s1");
@@ -192,7 +192,7 @@ describe("PlanScreen", () => {
     expect(opened).toEqual(["https://example.com/s1"]);
     await press("axd");
     expect(todoist.list()).toMatchObject([{ content: "Task s1", section_id: "admin", labels: [], due: { date: MON } }]);
-    expect(todoist.sent.flatMap((c) => (c.type === "item_update" ? [c.args.labels] : []))).toEqual([["approved"], ["dismissed"], ["done"]]);
+    expect(todoist.sent.flatMap((c) => (c.type === "item_update" ? [c.args.labels] : []))).toEqual([["Approved"], ["Dismissed"], ["Done"]]);
     // The new task was decided on already.
     expect([cards(), text(".plan-finished")]).toEqual([[], ["Week planned. 1 approved, 2 turned down."]]);
   });
@@ -333,7 +333,7 @@ describe("PlanScreen", () => {
       for (const b of el.querySelectorAll<HTMLElement>(".plan-open")) await act(async () => b.click());
       return opened.splice(0);
     };
-    start([task("s", { project_id: "agent", labels: ["suggested"] }), task("a", { content: "Book dentist" }), task("b", { content: "Book the dentist" }), task("old", { content: "Garage", added_at: OLD })], [{ id: "s", place: "admin" }, { id: "old", title: "Clear one shelf" }]);
+    start([task("s", { project_id: "agent", labels: ["Suggested"] }), task("a", { content: "Book dentist" }), task("b", { content: "Book the dentist" }), task("old", { content: "Garage", added_at: OLD })], [{ id: "s", place: "admin" }, { id: "old", title: "Clear one shelf" }]);
     await render();
     expect((await titles()).sort()).toEqual(["a", "b", "old", "s"].map(link));
     await press("o");

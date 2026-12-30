@@ -1,8 +1,9 @@
+import { type Outcome, SUGGESTED, decidedLabels } from "./agentLabels";
 import { type Task, addTask, fetchTasks, fetchTasksById, resolveTask } from "./todoist";
 
 /**
  * Tasks suggested for you by your agents (such as the /action-items skill), waiting in Todoist
- * with the `suggested` label until you decide. They live on the Agent board's Review section and
+ * with the `Suggested` label until you decide. They live on the Agent board's Review section and
  * carry no due date, so they stay out of your normal views. The description holds the context, then
  * an optional `Due: <natural language>` line and a `From [source](url)` line.
  */
@@ -24,8 +25,6 @@ export type PendingTask = {
   /** The Todoist task it was read from. */
   task: Task;
 };
-
-export const SUGGESTED = "suggested";
 
 /** A suggestion read back from its Todoist task. */
 export function fromTask(t: Task): PendingTask {
@@ -51,9 +50,9 @@ export async function loadPending(): Promise<PendingTask[]> {
   return (await fetchTasks(`@${SUGGESTED}`)).map(fromTask);
 }
 
-/** Close the suggestion and swap its `suggested` label for the outcome, so agents can learn from it. */
-const resolve = (t: PendingTask, outcome: "approved" | "done" | "dismissed", ...note: string[]) =>
-  resolveTask(t.id, [...t.labels.filter((l) => l !== SUGGESTED), outcome], ...note);
+/** Close the suggestion and swap its `Suggested` label for the outcome, so agents can learn from it. */
+const resolve = (t: PendingTask, outcome: Outcome, ...note: string[]) =>
+  resolveTask(t.id, decidedLabels(t.labels, outcome), ...note);
 
 export const dismissPending = (t: PendingTask) => resolve(t, "dismissed", "Dismissed.");
 

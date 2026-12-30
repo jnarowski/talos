@@ -50,7 +50,7 @@ describe("planTasks", () => {
     expect(b).toMatchObject({ parent: "Task a", goalId: "ship", day: null, deadline: TUE, minutes: null });
   });
   it("leaves out notes and what agents propose, and tells suggestions from agent work", () => {
-    const tasks = planTasks(context([task("n", { content: "* Just a note" }), task("p", { labels: ["proposal"] }), task("s", { project_id: "agent", labels: ["suggested"] }), task("w", { project_id: "agent" })]).data);
+    const tasks = planTasks(context([task("n", { content: "* Just a note" }), task("p", { labels: ["Proposal"] }), task("s", { project_id: "agent", labels: ["Suggested"] }), task("w", { project_id: "agent" })]).data);
     expect(tasks.map((t) => [t.id, t.suggested, t.agent])).toEqual([["s", true, false], ["w", false, true]]);
   });
 });
