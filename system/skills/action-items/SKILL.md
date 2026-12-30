@@ -23,14 +23,14 @@ This can run unattended. Never stop to ask questions. Timezone is {{timezone}}.
 ## Where suggestions live
 
 - Todoist project **Agent** (`{{todoist_agent_project_id}}`), section **Review** (`{{todoist_review_section_id}}`), label `Suggested`.
-- **No due date and no due string on the suggestion**, so it stays out of the user's Today and upcoming views. A stated due date goes in the description instead (below).
-- When the user decides, the suggestion is completed and its `Suggested` label is swapped for `Approved` (a real task was created), `Done` (already done) or `Dismissed`. Talos does this.
+- **No due date and no due string on the suggestion**, so it stays out of the user's Today and upcoming views. A date that was stated becomes the deadline (below).
+- When the user decides, the suggestion is completed. `Suggested` is swapped for `Approved` (a real task was created) or `Dismissed`. A completed one that still says `Suggested` was already done. Talos does this.
 
 ## Steps
 
 1. **Pick the date.** Use the date in `$ARGUMENTS` or the request. Otherwise use the previous business day in {{timezone}}: yesterday, or Friday when today is Monday (Saturday and Sunday are skipped; a weekend run also looks at Friday).
 
-2. **Read what's been suggested already.** `find-tasks` on project `{{todoist_agent_project_id}}` for open tasks, and `find-completed-tasks` on the same project for the last 30 days. Each one carrying `Suggested`, `Approved`, `Done` or `Dismissed` is a decision made or pending, so don't suggest it again, even reworded. Their source links (the description's `From` line) make this easy to check.
+2. **Read what's been suggested already.** `find-tasks` on project `{{todoist_agent_project_id}}` for open tasks, and `find-completed-tasks` on the same project for the last 30 days. Each one carrying `Suggested`, `Approved`, `Dismissed` or the older `Done` is a decision made or pending, so don't suggest it again, even reworded. Their source links (the description's `From` line) make this easy to check.
 
 ### Granola
 
@@ -54,17 +54,18 @@ The user's Slack ID is `{{slack_user_id}}`. Use `slack_search_public_and_private
 8. **Add the suggestions** with `add-tasks`, one task each:
 
    - `content`: short and imperative, starting with a verb, and readable without the meeting's context.
-   - `projectId`: `{{todoist_agent_project_id}}`, `sectionId`: `{{todoist_review_section_id}}`, `labels`: `["Suggested"]`. No `dueString`.
-   - `priority`: only if urgency was explicit (p1 to p4). Otherwise leave it out.
+   - `projectId`: `{{todoist_agent_project_id}}`, `sectionId`: `{{todoist_review_section_id}}`, `labels`: `["Suggested"]`, plus an existing label when one clearly fits. No `dueString`.
+   - `priority`: your best judgment (p1 to p4). p1 hurts if it slips this week, p2 moves a quarterly goal, p3 should still get done in good time, p4 is only worth remembering.
+   - `deadlineDate`: for p1 to p3, the date that was stated, else a sensible one you propose. None for p4.
    - `description`, in exactly this shape (Talos parses it back):
 
      ```
-     <1-3 sentences: who asked, why it matters, any numbers or constraints>
+     <1-3 sentences: who asked, why it matters, any numbers or constraints. Say who set the deadline, or that you proposed it>
 
-     Due: <natural-language date, only if one was actually stated>
+     Where: <Project> or <Project> / <Section>
      From [<source>](<link>)
      ```
 
-     `<source>` is the meeting title, `Slack: #channel-name` or `Slack: DM with <name>`. `<link>` is `https://notes.granola.ai/d/<meeting id>` or the message permalink. Leave out the `Due:` line when no date was stated. The `From` line is always last. Include only what this task needs: some meetings hold sensitive detail.
+     `<source>` is the meeting title, `Slack: #channel-name` or `Slack: DM with <name>`. `<link>` is `https://notes.granola.ai/d/<meeting id>` or the message permalink. `Where:` is the most specific existing project and section that fits, spelled exactly as in Todoist (`find-projects`, `find-sections`): a quarterly goal's section in Quarterly Focus for its next action. Leave the line out when nothing fits, and the task goes to the Inbox. The `From` line is always last. Include only what this task needs: some meetings hold sensitive detail.
 
 9. **Report** each meeting reviewed, how many Slack messages were checked, and the suggestions added by source. Say they're waiting in Talos and in Todoist's Agent › Review. If a meeting has no summary yet, say so, since a re-run will pick it up. If Slack, Granola or Todoist failed, say which.

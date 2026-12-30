@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type PendingTask, approvePending, dismissPending, donePending, fromTask, loadPending } from "./pendingTasks";
-import { type Task, addTask, fetchTasks, fetchTasksById, resolveTask } from "./todoist";
+import { type Task, addTask, fetchProjects, fetchSections, fetchTasks, fetchTasksById, resolveTask } from "./todoist";
 
 vi.mock("./todoist", () => ({
   addTask: vi.fn(),
+  fetchProjects: vi.fn(async () => [{ id: "sp", name: "Spectora" }, { id: "qf", name: "Quarterly Focus" }]),
+  fetchSections: vi.fn(async () => [{ id: "ship", project_id: "qf", name: "Ship Search" }]),
   fetchTasks: vi.fn(),
   fetchTasksById: vi.fn(),
   resolveTask: vi.fn(),
@@ -54,10 +56,10 @@ describe("fromTask", () => {
 });
 
 describe("loadPending", () => {
-  it("reads the suggested label", async () => {
+  it("reads suggested tasks in Review, not agents' own ideas", async () => {
     vi.mocked(fetchTasks).mockResolvedValue([task()]);
     expect((await loadPending()).map((t) => t.id)).toEqual(["s1"]);
-    expect(fetchTasks).toHaveBeenCalledWith("@Suggested");
+    expect(fetchTasks).toHaveBeenCalledWith("@Suggested & /Review");
   });
 });
 
@@ -72,8 +74,27 @@ describe("deciding", () => {
       description: "Barak asked for it.\nFinance closes Oct 31.\n\nFrom [Board](https://x.dev/1)",
       due_string: "friday",
       priority: 3,
+      labels: ["work"],
     });
     expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "Approved"]);
+  });
+
+  it("carries the deadline, labels and place over to the task", async () => {
+    const full = (where: string) =>
+      fromTask(task({ labels: ["Suggested", "Delegated", "People - Ben"], deadline: { date: "2027-01-08" }, description: `Why.\n\nWhere: ${where}\nFrom [Board](https://x.dev/1)` }));
+    const added = async (where: string) => {
+      await approvePending(full(where));
+      return vi.mocked(addTask).mock.lastCall![0];
+    };
+    expect(await added("Quarterly Focus / Ship Search")).toMatchObject({
+      labels: ["Delegated", "People - Ben"], deadline_date: "2027-01-08", project_id: "qf", section_id: "ship",
+      description: "Why.\n\nFrom [Board](https://x.dev/1)",
+    });
+    expect(await added("spectora")).toMatchObject({ project_id: "sp" });
+    const lost = await added("Gone / Away");
+    expect(lost).not.toHaveProperty("project_id");
+    expect(lost.description).toBe("Why.\n\nWhere: Gone / Away\n\nFrom [Board](https://x.dev/1)");
+    expect([fetchProjects, fetchSections].every((f) => vi.mocked(f).mock.calls.length > 0)).toBe(true);
   });
 
   it("adds the task undated, keeping the due phrase, when Todoist can't parse it", async () => {
@@ -86,6 +107,7 @@ describe("deciding", () => {
       content: "Send Q4 forecast to Barak",
       description: "Barak asked for it.\nFinance closes Oct 31.\n\nDue: start of next sprint\nFrom [Board](https://x.dev/1)",
       priority: 3,
+      labels: ["work"],
     });
   });
 
@@ -124,7 +146,7 @@ describe("deciding", () => {
   it("done closes it without creating a task", async () => {
     await donePending(s());
     expect(calls).toEqual(["resolve"]);
-    expect(resolveTask).toHaveBeenCalledWith("s1", ["work", "Done"], "Already done.");
+    expect(resolveTask).toHaveBeenCalledWith("s1", ["Suggested", "work"], "Already done.");
   });
 
   it("dismissing closes it without creating a task", async () => {

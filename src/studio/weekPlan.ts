@@ -116,8 +116,10 @@ export function planTasks(data: PlanData): PlanTask[] {
     if (/^\*\s/.test(task.content)) return [];
     const project = (task.project_id && projects.get(task.project_id)) || null;
     const section = (task.section_id && sections.get(task.section_id)) || null;
-    const suggested = hasLabel(task, SUGGESTED);
-    const agent = sameName(project, "Agent") && !suggested;
+    const board = sameName(project, "Agent");
+    // On the Agent board, only Review holds suggestions for you. The rest are your agents' ideas for their own work.
+    const suggested = hasLabel(task, SUGGESTED) && (!board || !section || sameName(section, "Review"));
+    const agent = board && !suggested;
     // An agent's proposal waits on the agent board, wherever it's filed.
     if (!agent && hasLabel(task, PROPOSAL)) return [];
     return [{

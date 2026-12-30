@@ -1,4 +1,4 @@
-import { OUTCOME_LABELS, PROPOSAL, SUGGESTED, hasLabel } from "../widgets/agentLabels";
+import { OUTCOME_LABELS, PROPOSAL, hasLabel } from "../widgets/agentLabels";
 import type { Task } from "../widgets/todoist";
 import type { WeekCoachWeek, WeekData, WeekEffortAction, WeekGoalEffort, WeekPersonalNoteItem, WeekProtectedWeek } from "../widgets/week";
 
@@ -98,8 +98,8 @@ export function goalsHeadline(rows: GoalRow[]): string {
   return `${capital(inWords(moved))} of your ${inWords(active.length)} goals moved`;
 }
 
-/** Closed without being work you did: suggestions you answered, and your agents' own tasks. */
-const NOT_DONE_LABELS = [OUTCOME_LABELS.approved, OUTCOME_LABELS.dismissed, SUGGESTED, PROPOSAL];
+/** Closed without being work you did: suggestions you approved or dismissed, and your agents' own tasks. One that still says `Suggested` you'd already done. */
+const NOT_DONE_LABELS = [OUTCOME_LABELS.approved, OUTCOME_LABELS.dismissed, PROPOSAL];
 
 /** Completed tasks that aren't already listed under a goal. */
 export function doneOutsideGoals(completed: Task[], rows: GoalRow[]): Task[] {

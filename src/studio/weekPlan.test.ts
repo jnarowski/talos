@@ -53,6 +53,12 @@ describe("planTasks", () => {
     const tasks = planTasks(context([task("n", { content: "* Just a note" }), task("p", { labels: ["Proposal"] }), task("s", { project_id: "agent", labels: ["Suggested"] }), task("w", { project_id: "agent" })]).data);
     expect(tasks.map((t) => [t.id, t.suggested, t.agent])).toEqual([["s", true, false], ["w", false, true]]);
   });
+  it("takes a suggested card in the board's other sections as an agent's idea for its own work", () => {
+    const on = (section: string) => task(section, { project_id: "agent", section_id: section, labels: ["Suggested"] });
+    const sections = ["Review", "Backlog"].map((name) => ({ id: name, project_id: "agent", name }));
+    const tasks = planTasks(context([on("Review"), on("Backlog")], { sections }).data);
+    expect(tasks.map((t) => [t.id, t.suggested, t.agent])).toEqual([["Review", true, false], ["Backlog", false, true]]);
+  });
 });
 
 it("takes goals from the Quarterly Focus sections, or from the week file without any", () => {

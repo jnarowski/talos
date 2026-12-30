@@ -53,7 +53,7 @@ Show the drafted `plan/year.md` and `plan/quarter.md` and get a yes before writi
 - Todoist, with the Todoist MCP. Reuse anything that already exists with the same name:
   - Project **Quarterly Focus** with one section per quarter goal, titled exactly like the goal (personal goals included). Record its id as `todoist_quarterly_focus_project_id`. `/pulse` reads each goal's tasks from its section, so no `**Todoist**:` line is needed in `quarter.md`. When they rename or add a goal later, the section has to change to match.
   - Project **Agent** with a section **Review**. Record `todoist_agent_project_id` and `todoist_review_section_id`.
-  - Labels `Suggested`, `Approved`, `Done`, `Dismissed`.
+  - Labels `Suggested`, `Approved`, `Dismissed`.
 - `plan/setup.json`: every placeholder value except `template_sha`, as a flat JSON object. Use `none` for anything skipped (no Slack, no Linear, no ignore list), never an empty string.
 
 ### 4. Install

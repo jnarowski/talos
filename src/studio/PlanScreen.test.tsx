@@ -192,7 +192,7 @@ describe("PlanScreen", () => {
     expect(opened).toEqual(["https://example.com/s1"]);
     await press("axd");
     expect(todoist.list()).toMatchObject([{ content: "Task s1", section_id: "admin", labels: [], due: { date: MON } }]);
-    expect(todoist.sent.flatMap((c) => (c.type === "item_update" ? [c.args.labels] : []))).toEqual([["Approved"], ["Dismissed"], ["Done"]]);
+    expect(todoist.sent.flatMap((c) => (c.type === "item_update" ? [c.args.labels] : []))).toEqual([["Approved"], ["Dismissed"]]);
     // The new task was decided on already.
     expect([cards(), text(".plan-finished")]).toEqual([[], ["Week planned. 1 approved, 2 turned down."]]);
   });

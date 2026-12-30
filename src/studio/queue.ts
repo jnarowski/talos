@@ -3,7 +3,7 @@ import { fromTask } from "../widgets/pendingTasks";
 import { type Pair, findPairs, mergeBlock, mergeChange, pairKey } from "./merge";
 import { addDaysIso } from "./recapUtils";
 import { IGNORE_NOTE, type Messy, type Reviews, ageOf, isFine, isForSomeone, isIgnored, isLingering, isOwn, isSettled, reviewNote } from "./review";
-import { type Act, type Change, type Place, blankTask } from "./saveCard";
+import { type Act, type Change, type Place, blankTask, suggestedPlace } from "./saveCard";
 import {
   DEFAULT_MINUTES,
   type PlanContext,
@@ -205,8 +205,9 @@ function changeOf(t: PlanTask, group: keyof typeof FIELDS, proposal: Proposal, l
 }
 
 function chipsOf(t: PlanTask, c: Change, data: PlanData, monday: string, isNew = t.suggested): Chip[] {
-  const project = data.projects.find((p) => p.id === c.place?.projectId)?.name;
-  const section = data.sections.find((s) => s.id === c.place?.sectionId)?.name;
+  const place = c.place ?? (t.suggested ? suggestedPlace(data, t.task) : undefined);
+  const project = data.projects.find((p) => p.id === place?.projectId)?.name;
+  const section = data.sections.find((s) => s.id === place?.sectionId)?.name;
   const p = c.priority && 5 - c.priority;
   const at = t.task.due && t.task.due.date.length > 10 ? ` ${new Date(t.task.due.date).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : "";
   const phrase = t.suggested && c.day === undefined ? fromTask(t.task).due : undefined;
