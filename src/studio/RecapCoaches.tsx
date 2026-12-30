@@ -3,8 +3,7 @@ import { useId, useState, type ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { WeekCoach, WeekCoachActivity, WeekCoachWeek, WeekProtectedTime } from "../widgets/week";
-import { plainButton } from "./planUi";
-import { faint, heading, textLink } from "./RecapView";
+import { faint, heading, plainButton, textLink } from "./RecapView";
 import { addDaysIso, dayOf, formatMinutes, formatPercent, measureStats, mondayOfWeek, monthOf, protectedMinutes, type MeasureStats } from "./recapUtils";
 
 const eyebrow = "text-[10.5px] tracking-wider uppercase";

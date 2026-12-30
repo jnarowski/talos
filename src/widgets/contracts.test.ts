@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ import focusFixture from "./fixtures/quarterly-focus.json";
 import pulseFixture from "./fixtures/pulse.json";
 import { parseFocus, parsePulse } from "./quarterlyFocus";
 import weekFixture from "./fixtures/week.json";
-import { DEFAULT_WORK_HOURS, parseWeek } from "./week";
+import { parseWeek } from "./week";
 
 // The fixtures are synthetic (feed.json is scripts/build-feed.mjs's output shape for the other two).
 // If a schema changes, update them to match.
@@ -116,9 +116,7 @@ describe("data contracts", () => {
     const parsed = parseWeek(JSON.stringify(weekFixture));
     expect(parsed).not.toBeNull();
     expect(parsed?.period.start).toBe(weekFixture.period.start);
-    expect(parsed?.plan?.status).toBe("confirmed");
     expect(parsed?.recap?.days).toHaveLength(5);
-    expect(DEFAULT_WORK_HOURS).toEqual({ start: 9, end: 15, includeWeekend: false });
   });
 
   it("week.schema.json and parseWeek agree on what Recap adds", () => {
@@ -142,31 +140,26 @@ describe("data contracts", () => {
     }
   });
 
-  it("week.schema.json validates a minimal generic config without personal, coaches, or feeds", () => {
+  it("week.schema.json validates a minimal generic config without personal or coaches", () => {
     const validate = ajv.compile(weekSchema);
-    const { personal: _p, coaches: _c, feeds: _f, ...generic } = weekFixture;
+    const { personal: _p, coaches: _c, ...generic } = weekFixture;
     expect(validate(generic), JSON.stringify(validate.errors)).toBe(true);
     const parsed = parseWeek(JSON.stringify(generic));
     expect(parsed).not.toBeNull();
     expect(parsed?.personal).toBeUndefined();
     expect(parsed?.coaches).toBeUndefined();
-    expect(parsed?.feeds).toBeUndefined();
   });
 
-  it("week.schema.json allows 5 or 7 recap days when includeWeekend is true, and valid leap dates", () => {
+  it("week.schema.json and parseWeek allow 5 to 7 recap days, and valid leap dates", () => {
     const validate = ajv.compile(weekSchema);
-    const withWeekend5 = {
-      ...weekFixture,
-      workHours: { start: 9, end: 15, includeWeekend: true },
-    };
-    expect(validate(withWeekend5), JSON.stringify(validate.errors)).toBe(true);
-    expect(parseWeek(JSON.stringify(withWeekend5))).not.toBeNull();
+    expect(weekFixture.recap.days).toHaveLength(5);
+    expect(validate(weekFixture), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseWeek(JSON.stringify(weekFixture))).not.toBeNull();
 
-    const withWeekend7 = {
+    const withWeekend = {
       ...weekFixture,
       period: { start: "2024-02-26", end: "2024-03-03", label: "Feb 26 – Mar 3, 2024", week: "2024-W09" },
       updatedAt: "2024-02-29T16:45:00-07:00",
-      workHours: { start: 9, end: 15, includeWeekend: true },
       recap: {
         ...weekFixture.recap,
         days: [
@@ -178,30 +171,8 @@ describe("data contracts", () => {
         ],
       },
     };
-    expect(validate(withWeekend7), JSON.stringify(validate.errors)).toBe(true);
-    expect(parseWeek(JSON.stringify(withWeekend7))).not.toBeNull();
-  });
-
-  it.each([
-    { label: "omitted", confirmedAt: undefined, valid: true },
-    { label: "null", confirmedAt: null, valid: true },
-    { label: "empty", confirmedAt: "", valid: false },
-    { label: "invalid", confirmedAt: "not-a-timestamp", valid: false },
-    { label: "valid", confirmedAt: "2026-11-16T15:40:00Z", valid: true },
-  ])("validate-data.mjs week and parseWeek agree on $label plan.confirmedAt", ({ confirmedAt, valid }) => {
-    const serialized = JSON.stringify({ ...weekFixture, plan: { ...weekFixture.plan, confirmedAt } });
-    expect(parseWeek(serialized) !== null).toBe(valid);
-
-    const dir = mkdtempSync(join(tmpdir(), "talos-week-validate-"));
-    try {
-      const file = join(dir, "week.json");
-      writeFileSync(file, serialized);
-      const result = spawnSync("node", ["scripts/validate-data.mjs", "week", "--file", file], { encoding: "utf8" });
-      expect(result.status, result.stderr).toBe(valid ? 0 : 1);
-      expect(result.stdout.trim()).toBe(valid ? "ok" : "week: /plan/confirmedAt is not a datetime");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(validate(withWeekend), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseWeek(JSON.stringify(withWeekend))).not.toBeNull();
   });
 
   it("validate-data.mjs week and parseWeek reject the same malformed weekly records", () => {
@@ -210,15 +181,12 @@ describe("data contracts", () => {
     });
     expect(okOut.trim()).toBe("ok");
 
-    const { capacity: _cap, ...planWithoutCapacity } = weekFixture.plan;
     const { meeting: _mtg, ...incompleteBySource } = weekFixture.goals[0].weeks[0].bySource;
     const { lede: _lede, ...recapWithoutLede } = weekFixture.recap;
 
     const invalidCases: Array<[string, unknown]> = [
-      ["missing plan.capacity", { ...weekFixture, plan: planWithoutCapacity }],
       ["negative protectedTime minutes", { ...weekFixture, protectedTime: { title: "T", weeks: [{ week: "2026-W47", morning: -1, evening: 0, sunday: 0 }] } }],
       ["empty protectedTime.weeks", { ...weekFixture, protectedTime: { title: "T", weeks: [] } }],
-      ["null plan.capacity", { ...weekFixture, plan: { ...weekFixture.plan, capacity: null } }],
       [
         "incomplete bySource counters (missing meeting)",
         {
@@ -231,58 +199,19 @@ describe("data contracts", () => {
           ],
         },
       ],
-      [
-        "7 recap days when includeWeekend is false",
-        {
-          ...weekFixture,
-          workHours: { start: 9, end: 15, includeWeekend: false },
-          recap: {
-            ...weekFixture.recap,
-            days: [
-              ...weekFixture.recap.days,
-              { date: "2026-11-21", weekday: "Sat", summary: "Sat" },
-              { date: "2026-11-22", weekday: "Sun", summary: "Sun" },
-            ],
-          },
-        },
-      ],
-      [
-        "7 recap days when workHours is omitted",
-        {
-          ...weekFixture,
-          workHours: undefined,
-          recap: {
-            ...weekFixture.recap,
-            days: [
-              ...weekFixture.recap.days,
-              { date: "2026-11-21", weekday: "Sat", summary: "Sat" },
-              { date: "2026-11-22", weekday: "Sun", summary: "Sun" },
-            ],
-          },
-        },
-      ],
-      [
-        "6 recap days when includeWeekend is true",
-        {
-          ...weekFixture,
-          workHours: { start: 9, end: 15, includeWeekend: true },
-          recap: {
-            ...weekFixture.recap,
-            days: [...weekFixture.recap.days, { date: "2026-11-21", weekday: "Sat", summary: "Sat" }],
-          },
-        },
-      ],
+      ["retired top-level plan", { ...weekFixture, plan: null }],
+      ["retired top-level workHours", { ...weekFixture, workHours: { start: 9, end: 15 } }],
+      ["retired top-level feeds", { ...weekFixture, feeds: [] }],
+      ["4 recap days", { ...weekFixture, recap: { ...weekFixture.recap, days: weekFixture.recap.days.slice(0, 4) } }],
+      ["8 recap days", { ...weekFixture, recap: { ...weekFixture.recap, days: [...weekFixture.recap.days, ...weekFixture.recap.days.slice(0, 3)] } }],
       ["empty recap object missing required fields", { ...weekFixture, recap: {} }],
       ["recap missing lede", { ...weekFixture, recap: recapWithoutLede }],
-      ["numeric plan.practice", { ...weekFixture, plan: { ...weekFixture.plan, practice: 42 } }],
       ["numeric recap.practice", { ...weekFixture, recap: { ...weekFixture.recap, practice: 99 } }],
-      ["invalid plan.status", { ...weekFixture, plan: { ...weekFixture.plan, status: "shipped" } }],
       ["invalid coach trend", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], trend: "sideways" }] }],
       ["coach hits > chances", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], hits: 6, chances: 5 }] }],
       ["coach level over 10", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], level: { score: 11 } }] }],
       ["coach history with an impossible score", { ...weekFixture, coaches: [{ ...weekFixture.coaches[0], history: [{ week: "2026-W47", measures: [{ label: "x", hits: 3, chances: 2 }] }] }] }],
       ["numeric goal summary", { ...weekFixture, goals: [{ ...weekFixture.goals[0], weeks: [{ ...weekFixture.goals[0].weeks[0], summary: 3 }] }] }],
-      ["workHours start >= end", { ...weekFixture, workHours: { start: 16, end: 9 } }],
       ["impossible calendar date 2026-02-30 in period.start", { ...weekFixture, period: { ...weekFixture.period, start: "2026-02-30" } }],
       [
         "impossible calendar date 2026-04-31 in recap.days",
@@ -295,18 +224,7 @@ describe("data contracts", () => {
         },
       ],
       ["impossible non-leap date 2025-02-29 in updatedAt", { ...weekFixture, updatedAt: "2025-02-29T10:00:00Z" }],
-      ["empty feed item date", { ...weekFixture, feeds: [{ ...weekFixture.feeds[0], items: [{ title: "Event", date: "" }] }] }],
       ["empty personal shift date", { ...weekFixture, personal: { ...weekFixture.personal, shifts: [{ text: "Shift", date: "" }] } }],
-      [
-        "focus block end <= start",
-        {
-          ...weekFixture,
-          plan: {
-            ...weekFixture.plan,
-            focusBlocks: [{ ...weekFixture.plan.focusBlocks[0], start: "11:00", end: "10:00" }],
-          },
-        },
-      ],
     ];
 
     const dir = mkdtempSync(join(tmpdir(), "talos-week-validate-"));

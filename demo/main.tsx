@@ -209,6 +209,12 @@ const CHAT = [
   { type: "assistant", message: { id: "m3", content: [{ type: "text", text: "Added the review notes to **Search standup**. Here's a draft for Priya:\n\n> The backfill fix looks good. Can you add a test for empty tenants before merging?" }] } },
 ].map((l) => JSON.stringify(l));
 
+const demoTurns: Record<string, { message: string; lines: string[] }[]> = {
+  "task-t1": [{ message: "Add my review notes to the standup minutes and draft a reply to Priya", lines: CHAT }],
+};
+const demoReply = (turn: number) =>
+  JSON.stringify({ type: "assistant", message: { id: `m-demo-${turn}`, content: [{ type: "text", text: "This is the demo, so nothing was changed." }] } });
+
 function http(url: string, method = "GET", body?: string): unknown {
   if (url.includes("habitherd.com/api/habits/grid")) return { data: HABITS };
   if (url.includes("habitherd.com/api/health/monthly")) return { data: ACTIVITY };
@@ -337,8 +343,6 @@ function http(url: string, method = "GET", body?: string): unknown {
   return {};
 }
 
-const demoPlanTurns = new Map<string, Array<{ message: string; lines: string[]; status: "replied" }>>();
-
 const q = new URLSearchParams(location.search);
 
 const initialWeek = q.get("personal") === "0" ? (() => { const { personal: _p, ...rest } = week; return rest; })() : week;
@@ -357,15 +361,6 @@ mockIPC(
       const f = demoFiles[a.name];
       return f ? { ...f } : null;
     }
-    if (cmd === "write_config_file") {
-      const current = demoFiles[a.name];
-      if (typeof a.expectedMtime === "number" && current && current.mtime !== a.expectedMtime) {
-        throw new Error("conflict");
-      }
-      const nextMtime = (current?.mtime ?? 0) + 1;
-      demoFiles[a.name] = { content: String(a.content ?? ""), mtime: nextMtime };
-      return nextMtime;
-    }
     if (cmd === "open_weekly_studio" || cmd === "close_weekly_studio" || cmd === "open_external") {
       return null;
     }
@@ -382,58 +377,19 @@ mockIPC(
       };
     }
     if (cmd === "assistant_send") {
-      const thread = String(a.thread ?? "");
-      const turns = demoPlanTurns.get(thread) ?? [];
-      const [mon, tue, wed, thu, fri] = [22, 23, 24, 25, 26].map((d) => `2027-02-${d}`);
-      const proposals = [
-        { id: "s1", place: "sec-search", priority: 2, minutes: 15, day: mon, why: "Load tests are the last step before the cutover." },
-        { id: "s2", place: "sec-search", duplicateOf: "t2" },
-        { id: "i1", place: "sec-search", priority: 2, minutes: 45, labels: ["deep work"], day: thu, deadline: fri, why: "Useful once the last tenants have moved." },
-        { id: "i2", place: "proj-home", minutes: 15, labels: ["quick"], day: tue, why: "A phone call between two meetings." },
-        { id: "i3" },
-        { id: "b7", remove: "delete", why: "Most shops take returns for 30 days, and this is six weeks old." },
-        { id: "l1", remove: "delete", why: "There’s no telling what done looks like, and nothing depends on it." },
-        { id: "l2", remove: "someday", why: "Four months old, and it moves no goal." },
-        { id: "l3", title: "Outline a post on the search cutover", place: "sec-search", minutes: 45, deadline: "2027-03-12", why: "It fits your lead goal but had no next step." },
-        { id: "b1", day: wed, minutes: 120, why: "Your longest open stretch, two days before the deadline." },
-        { id: "b5", day: tue, minutes: 30, why: "Short, and the form takes a week." },
-        { id: "b3", day: tue, why: "Priya wants it before Wednesday’s demo." },
-        { id: "g1", day: mon, minutes: 90, why: "Three tenants left, and Monday is quiet." },
-        { id: "t1", day: mon, minutes: 30, deadline: wed, why: "Priya is waiting on this." },
-        { id: "o2", day: thu, minutes: 45, why: "Quick once the cutover is done." },
-        { id: "b4", day: fri, why: "One message, whenever there’s a gap." },
-      ];
-      const ideas = [
-        { goal: focus.goals[0].id, title: "Write down how to roll back one tenant", priority: 2, minutes: 45, day: wed, why: "The cutover is this week, and nothing open says how to undo it." },
-        { goal: focus.goals[1].id, title: "Ask Jordan what a good handoff looks like", minutes: 15, why: "Your project ends in a handoff, and no task prepares it." },
-      ];
-      const replyText = ["```talos-plan-patch", JSON.stringify({ proposals, ideas }, null, 2), "```"].join("\n");
-      turns.push({
-        message: String(a.message ?? ""),
-        lines: [JSON.stringify({ type: "assistant", message: { id: `m-plan-${turns.length + 1}`, content: [{ type: "text", text: replyText }] } })],
-        status: "replied",
-      });
-      demoPlanTurns.set(thread, turns);
-      return turns.length;
+      const turns = demoTurns[a.thread] ?? [];
+      demoTurns[a.thread] = [...turns, { message: String(a.message), lines: [demoReply(turns.length + 1)] }];
+      return turns.length + 1;
     }
     if (cmd === "assistant_new") {
-      demoPlanTurns.delete(String(a.thread ?? ""));
+      delete demoTurns[a.thread];
       return null;
     }
     if (cmd === "assistant_stop") return null;
     if (cmd === "assistant_read") {
-      const custom = demoPlanTurns.get(String(a.thread ?? ""))?.[Number(a.turn) - 1];
-      if (custom) {
-        return {
-          message: custom.message,
-          lines: custom.lines.slice(Number(a.offset ?? 0)),
-          offset: custom.lines.length,
-          status: custom.status,
-          error: null,
-        };
-      }
-      return a.thread === "task-t1" && a.turn === 1
-        ? { message: "Add my review notes to the standup minutes and draft a reply to Priya", lines: CHAT.slice(a.offset), offset: CHAT.length, status: "replied", error: null }
+      const turn = demoTurns[a.thread]?.[a.turn - 1];
+      return turn
+        ? { message: turn.message, lines: turn.lines.slice(a.offset), offset: turn.lines.length, status: "replied", error: null }
         : null;
     }
     if (cmd === "calendar_list") return [{ id: "work", title: "Work", source: "Google", color: "#4f8cc9" }];

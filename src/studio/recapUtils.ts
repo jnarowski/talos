@@ -98,6 +98,13 @@ export function goalsHeadline(rows: GoalRow[]): string {
   return `${capital(inWords(moved))} of your ${inWords(active.length)} goals moved`;
 }
 
+/** Todoist content as plain text: links become their label, bold loses its asterisks. */
+export const plainTitle = (content: string): string =>
+  content
+    .replace(/\[([^\]]*)\]\((?:\\.|[^()\\]|\([^()]*\))*\)/g, "$1")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .trim() || content;
+
 /** Closed without being work you did: suggestions you approved or dismissed, your agents' own tasks, and delegated items. One that still says `Suggested` (without `Delegated`) you'd already done. */
 const NOT_DONE_LABELS = [OUTCOME_LABELS.approved, OUTCOME_LABELS.dismissed, PROPOSAL, "Delegated"];
 

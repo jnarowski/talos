@@ -27,8 +27,6 @@ export type Task = {
   added_at?: string;
 };
 
-export type TodoistComment = { id: string; content: string; posted_at: string; file_attachment?: unknown };
-
 export type TodoistProject = {
   id: string;
   name: string;
@@ -233,70 +231,6 @@ export async function fetchSections(projectId?: string): Promise<TodoistSection[
     cacheSec: 120,
   });
   return [...(res.results ?? [])].sort((a, b) => (a.section_order ?? 0) - (b.section_order ?? 0));
-}
-
-/** Move a task to a project and/or section via the Sync API. */
-export async function moveTask(id: string, target: { project_id?: string; section_id?: string }): Promise<void> {
-  if (!target.project_id && !target.section_id) return;
-  const uuid = crypto.randomUUID();
-  const args: Record<string, string> = { id };
-  if (target.section_id) args.section_id = target.section_id;
-  else if (target.project_id) args.project_id = target.project_id;
-  const res = await httpJson<{ sync_status: Record<string, unknown> }>(`${API}/sync`, {
-    method: "POST",
-    headers: { ...AUTH, "Content-Type": "application/x-www-form-urlencoded" },
-    body: `commands=${encodeURIComponent(JSON.stringify([{ type: "item_move", uuid, args }]))}`,
-    cacheSec: 0,
-  });
-  const status = res.sync_status[uuid];
-  if (status !== "ok") throw new Error(`Move task failed: ${JSON.stringify(status)}`);
-}
-
-/** A write for Todoist's Sync API. Todoist ignores a `uuid` it has already run, so retrying one is safe. */
-export type SyncCommand = { type: string; uuid: string; temp_id?: string; args: Record<string, unknown> };
-
-const SYNC_BATCH = 50;
-
-/** Run `commands` in order. Returns what failed, by command uuid, and the real ids of anything created, by temp id. */
-export async function syncCommands(
-  commands: SyncCommand[],
-): Promise<{ failed: Map<string, string>; ids: Record<string, string> }> {
-  const failed = new Map<string, string>();
-  const ids: Record<string, string> = {};
-  for (let i = 0; i < commands.length; i += SYNC_BATCH) {
-    const batch = commands.slice(i, i + SYNC_BATCH);
-    try {
-      const res = await httpJson<{ sync_status: Record<string, unknown>; temp_id_mapping?: Record<string, string> }>(
-        `${API}/sync`,
-        {
-          method: "POST",
-          headers: { ...AUTH, "Content-Type": "application/x-www-form-urlencoded" },
-          body: `commands=${encodeURIComponent(JSON.stringify(batch))}`,
-          cacheSec: 0,
-        },
-      );
-      Object.assign(ids, res.temp_id_mapping);
-      // Sync answers 200 even when a command fails; the per-command status says.
-      for (const { uuid } of batch) {
-        const status = res.sync_status[uuid];
-        if (status === "ok") continue;
-        const error = (status as { error?: unknown } | undefined)?.error;
-        failed.set(uuid, typeof error === "string" ? error : JSON.stringify(status ?? "no answer"));
-      }
-    } catch (e) {
-      for (const { uuid } of batch) failed.set(uuid, e instanceof Error ? e.message : String(e));
-    }
-  }
-  return { failed, ids };
-}
-
-/** A task's comments, oldest first. */
-export async function fetchComments(taskId: string): Promise<TodoistComment[]> {
-  const res = await httpJson<{ results: TodoistComment[] }>(
-    `${API}/comments?limit=200&task_id=${encodeURIComponent(taskId)}`,
-    { headers: AUTH, cacheSec: 0 },
-  );
-  return [...(res.results ?? [])].sort((a, b) => a.posted_at.localeCompare(b.posted_at));
 }
 
 /** Replace a task's labels and complete it, in one Sync call. `note` is added as a comment first. */

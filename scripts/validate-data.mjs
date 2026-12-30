@@ -122,16 +122,6 @@ if (kind === "week" && problems.length === 0) {
     problems.push(`/period/end must be on or after /period/start`);
   }
   if (!isDateTime(data.updatedAt)) problems.push(`/updatedAt is not a datetime`);
-  if (data.workHours && data.workHours.end <= data.workHours.start) {
-    problems.push(`/workHours/end must be greater than /workHours/start`);
-  }
-  if (data.plan?.confirmedAt != null && !isDateTime(data.plan.confirmedAt)) {
-    problems.push(`/plan/confirmedAt is not a datetime`);
-  }
-  (data.plan?.focusBlocks ?? []).forEach((b, i) => {
-    if (!isDate(b.date)) problems.push(`/plan/focusBlocks/${i}/date is not a YYYY-MM-DD date`);
-    if (b.end <= b.start) problems.push(`/plan/focusBlocks/${i}/end must be after start`);
-  });
   (data.recap?.days ?? []).forEach((d, i) => {
     if (!isDate(d.date)) problems.push(`/recap/days/${i}/date is not a YYYY-MM-DD date`);
   });
@@ -157,11 +147,6 @@ if (kind === "week" && problems.length === 0) {
       });
     });
   }
-  (data.feeds ?? []).forEach((f, i) => {
-    f.items.forEach((item, j) => {
-      if (item.date != null && !isDate(item.date)) problems.push(`/feeds/${i}/items/${j}/date is not a YYYY-MM-DD date`);
-    });
-  });
   for (const field of ["shifts", "themeMoments"]) {
     (data.personal?.[field] ?? []).forEach((entry, i) => {
       if (entry && typeof entry === "object" && entry.date !== undefined && !isDate(entry.date)) {

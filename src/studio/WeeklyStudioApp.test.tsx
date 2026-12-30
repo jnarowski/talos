@@ -52,23 +52,19 @@ async function renderStudio() {
 }
 
 describe("WeeklyStudioApp", () => {
-  it("loads week.json, renders Recap only, and hides Plan mode even when ?view=plan is set", async () => {
-    window.history.replaceState(null, "", "?view=plan");
+  it("loads week.json and renders the recap", async () => {
     const { el, unmount } = await renderStudio();
     try {
       expect(el.querySelector("h1")?.textContent).toBe("Weekly Recap");
       expect(el.textContent).toContain(weekFixture.period.label);
       expect(el.textContent).toContain(weekFixture.recap.headline);
-      expect(el.querySelector('[role="tab"]')).toBeNull();
-      expect(el.querySelector(".plan-screen")).toBeNull();
     } finally {
       unmount();
-      window.history.replaceState(null, "", "?");
     }
   });
 
-  it("renders cleanly when optional personal, coaches, and feeds are omitted", async () => {
-    const { personal: _p, coaches: _c, feeds: _f, ...generic } = weekFixture;
+  it("renders cleanly when optional personal and coaches are omitted", async () => {
+    const { personal: _p, coaches: _c, ...generic } = weekFixture;
     weekResponse = { content: JSON.stringify(generic), mtime: 2 };
     const { el, unmount } = await renderStudio();
     try {
@@ -126,7 +122,7 @@ describe("WeeklyStudioApp", () => {
 
   it("shows an error state instead of crashing on malformed nested week.json", async () => {
     weekResponse = {
-      content: JSON.stringify({ ...weekFixture, recap: {}, plan: { ...weekFixture.plan, practice: 123 } }),
+      content: JSON.stringify({ ...weekFixture, recap: {} }),
       mtime: 3,
     };
     const { el, unmount } = await renderStudio();

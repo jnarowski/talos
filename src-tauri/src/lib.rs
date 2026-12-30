@@ -101,8 +101,7 @@ const WEEKLY_STUDIO_LABEL: &str = "weekly-studio";
 
 /// Open (or focus) the full-screen-capable Weekly Studio window on the active display.
 /// Async so `WebviewWindowBuilder::build()` (which dispatches to the main thread) cannot deadlock.
-/// `view` goes straight to `recap` or `plan`.
-pub(crate) async fn show_weekly_studio(app: AppHandle, view: Option<&str>) -> Result<(), String> {
+pub(crate) async fn show_weekly_studio(app: AppHandle) -> Result<(), String> {
     let bounds = {
         let (tx, rx) = std::sync::mpsc::channel();
         let _ = app.run_on_main_thread(move || {
@@ -120,9 +119,6 @@ pub(crate) async fn show_weekly_studio(app: AppHandle, view: Option<&str>) -> Re
         }
         let _ = w.unminimize();
         w.show().map_err(|e| e.to_string())?;
-        if let Some(view) = view {
-            let _ = app.emit_to(WEEKLY_STUDIO_LABEL, "weekly-studio-view", view);
-        }
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || {
             macos::activate_app();
@@ -133,11 +129,10 @@ pub(crate) async fn show_weekly_studio(app: AppHandle, view: Option<&str>) -> Re
         return Ok(());
     }
 
-    let view = view.map(|v| format!("&view={v}")).unwrap_or_default();
     let mut builder = WebviewWindowBuilder::new(
         &app,
         WEEKLY_STUDIO_LABEL,
-        WebviewUrl::App(format!("index.html?window=weekly-studio{view}").into()),
+        WebviewUrl::App("index.html?window=weekly-studio".into()),
     )
     .title("Weekly Recap")
     .decorations(true)
@@ -168,7 +163,7 @@ pub(crate) async fn show_weekly_studio(app: AppHandle, view: Option<&str>) -> Re
 
 #[tauri::command]
 async fn open_weekly_studio(app: AppHandle) -> Result<(), String> {
-    show_weekly_studio(app, None).await
+    show_weekly_studio(app).await
 }
 
 /// Close the Weekly Studio window (exiting native fullscreen first if active) and return focus to the prior app.
@@ -570,7 +565,6 @@ pub fn run() {
             set_state,
             files::read_text_file,
             files::read_config_file,
-            files::write_config_file,
             files::write_text_file,
             files::file_mtime,
             files::check_embeddable,

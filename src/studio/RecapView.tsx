@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { WeekData } from "../widgets/week";
-import { plainButton } from "./planUi";
 import RecapCoaches from "./RecapCoaches";
 import { RecapDone } from "./RecapTasks";
 import { type GoalRow, dayOf, goalRows, goalsHeadline, journalNotes, monthOf, quarterWeeks } from "./recapUtils";
+
+/** Without a CSS reset, a plain button needs its browser styles taken off. */
+export const plainButton =
+  "cursor-pointer appearance-none border-0 bg-transparent p-0 text-left text-inherit [font-family:inherit] [font-size:inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c9a45c]";
 
 export const textLink = cn(
   plainButton,

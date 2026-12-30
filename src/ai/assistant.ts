@@ -29,8 +29,6 @@ export type ThreadSubject = {
   threadId: string;
   title: string;
   context: string;
-  /** `"weekly-plan"` gives Claude no tools: it answers with proposals for the Plan screen. */
-  mode?: "weekly-plan";
 };
 
 /** Rust rejects with a plain string, but the AI SDK only reports real errors. */
@@ -44,8 +42,8 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export const listThreads = () => call<Threads>("assistant_threads");
 export const chooseFolder = () => call<void>("assistant_choose_folder");
-export const sendTurn = ({ threadId, title, context, mode }: ThreadSubject, message: string) =>
-  call<number>("assistant_send", { thread: threadId, title, context, message, ...(mode && { mode }) });
+export const sendTurn = ({ threadId, title, context }: ThreadSubject, message: string) =>
+  call<number>("assistant_send", { thread: threadId, title, context, message });
 export const readTurn = (thread: string, turn: number, offset: number) =>
   call<TurnPage | null>("assistant_read", { thread, turn, offset });
 export const stopTurn = (thread: string) => call<void>("assistant_stop", { thread });

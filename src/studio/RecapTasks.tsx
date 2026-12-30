@@ -3,8 +3,7 @@ import { cn } from "@/lib/utils";
 import { type Task, fetchCompleted } from "../widgets/todoist";
 import type { WeekData } from "../widgets/week";
 import { faint, ruled, textLink } from "./RecapView";
-import { type GoalRow, addDaysIso, doneOutsideGoals } from "./recapUtils";
-import { plainTitle } from "./weekPlan";
+import { type GoalRow, addDaysIso, doneOutsideGoals, plainTitle } from "./recapUtils";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
