@@ -83,14 +83,14 @@ describe("the quarter", () => {
 });
 
 describe("what's done", () => {
-  it("lists other finished tasks once, without suggestions you answered", async () => {
-    completed = [task("x1", { content: "Book the dentist" }), task("x2", { labels: ["Approved"] }), task("t4"), task("x3", { labels: ["dismissed"] })];
+  it("lists other finished tasks once, without suggestions you approved or dismissed", async () => {
+    completed = [task("x1", { content: "Book the dentist" }), task("x2", { labels: ["Approved"] }), task("t4"), task("x3", { labels: ["dismissed"] }), task("x4", { content: "Already did it", labels: ["Suggested"] })];
     const w = week();
-    expect(doneOutsideGoals(completed, goalRows(w, quarterWeeks(w.period.start))).map((t) => t.id)).toEqual(["x1"]);
+    expect(doneOutsideGoals(completed, goalRows(w, quarterWeeks(w.period.start))).map((t) => t.id)).toEqual(["x1", "x4"]);
     await show(w);
-    expect(text()).toContain("1 more thing done outside your goals.");
+    expect(text()).toContain("2 more things done outside your goals.");
     expect(text()).not.toContain("Book the dentist");
-    await press("See all 12", ".recap-done");
+    await press("See all 13", ".recap-done");
     expect(text()).toContain("Book the dentist");
   });
   it("still shows the goals when Todoist doesn't answer", async () => {

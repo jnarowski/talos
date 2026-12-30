@@ -249,8 +249,7 @@ export function PendingTasks({ actions, hidden, onToggle }: { actions: Actions; 
           {/* Under the title, so a long one keeps the full width. */}
           <div className="flex w-full items-center gap-2">
             <span className="todoist-label min-w-0 flex-1 truncate text-xs">
-              {t.meeting}
-              {t.due ? ` · ${t.due}` : ""}
+              {[t.meeting, t.where, t.due, deadlineInfo(t.task, new Date())?.label].filter(Boolean).join(" · ")}
             </span>
             {/* Shortcuts for the popover's actions, kept out of the way until the row is pointed at. */}
             <div className="flex flex-none opacity-0 transition-opacity group-hover/suggestion:opacity-100 focus-within:opacity-100">
@@ -429,7 +428,7 @@ function taskContext(t: Task, pending?: PendingTask) {
     t.deadline && `Deadline: ${t.deadline.date}`,
     PRIORITY[t.priority],
     t.labels?.length && `Labels: ${t.labels.join(", ")}`,
-    pending && "This is a suggestion the user hasn't accepted. Completing it also means changing its `Suggested` label to `Done`.",
+    pending && "This is a suggestion the user hasn't accepted. Completing it says they'd already done it; leave its labels as they are.",
     t.description && `Description:\n${t.description}`,
   ]
     .filter(Boolean)

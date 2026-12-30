@@ -194,7 +194,9 @@ export const addTask = (task: {
   content: string;
   description?: string;
   due_string?: string;
+  deadline_date?: string;
   priority?: number;
+  labels?: string[];
   project_id?: string;
   section_id?: string;
 }) =>

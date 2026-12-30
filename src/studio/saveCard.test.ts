@@ -69,6 +69,17 @@ describe("a suggestion", () => {
     expect(sent).toEqual(["item_add", "item_update", "item_close"]);
     expect(after).toMatchObject([{ id: made, content: "Task s", section_id: "admin", labels: ["quick"], due: { date: MON }, duration: minutes(15) }]);
   });
+  it("goes where it says it belongs, and to the Inbox when that place doesn't exist", async () => {
+    const at = (where: string) => ({ ...suggestion, description: `Ask first\n\nWhere: ${where}\nFrom [Sync](https://example.com)` });
+    let data = open([at("Work / Admin")]);
+    const act: Act = { kind: "accept", id: "s", change: {} };
+    expect(applyAct(data, act)).toMatchObject([{ project_id: "work", section_id: "admin" }]);
+    await saveAct(data, act);
+    expect(todoist.list()).toMatchObject([{ section_id: "admin", description: "Ask first\n\nFrom [Sync](https://example.com)" }]);
+    data = open([at("Nowhere")]);
+    await saveAct(data, act);
+    expect(todoist.list()[0].description).toContain("Where: Nowhere");
+  });
   it("keeps a due phrase, also when Todoist can't read it", async () => {
     const act: Act = { kind: "accept", id: "s", change: {} };
     let data = open([suggestion]);
@@ -92,7 +103,7 @@ describe("a suggestion", () => {
   it("closes with how it ended", async () => {
     const data = open([suggestion]);
     const { undo } = await saveAct(data, { kind: "close", id: "s", outcome: "done", note: "Already done." });
-    expect(todoist.sent.map((c) => c.args.labels ?? c.args.content ?? c.type)).toEqual(["Already done.", ["quick", "Done"], "item_close"]);
+    expect(todoist.sent.map((c) => c.args.labels ?? c.args.content ?? c.type)).toEqual(["Already done.", "item_close"]);
     await undoAct(undo);
     expect(todoist.list()).toMatchObject([{ id: "s", labels: ["Suggested", "quick"], note_count: 0 }]);
   });

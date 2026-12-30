@@ -123,7 +123,8 @@ const SUGGESTED: DemoTask[] = [
     labels: ["Suggested"],
     project_id: "proj-agent",
     section_id: "sec-agent-review",
-    description: "Sam offered to help if load tests are scoped to one nightly job.\n\nDue: friday\nFrom [Eng planning](https://example.com/meeting/1)",
+    deadline: { date: "2027-02-19" },
+    description: "Sam offered to help if load tests are scoped to one nightly job.\n\nWhere: Quarterly Focus / Make search fast\nFrom [Eng planning](https://example.com/meeting/1)",
   }),
   task("s2", "Send Jordan the events schema proposal", null, {
     labels: ["Suggested"],
@@ -132,24 +133,24 @@ const SUGGESTED: DemoTask[] = [
     description: "Open question from the Ranking v2 review: who owns the events schema.\n\nFrom [Ranking v2 review](https://example.com/meeting/2)",
   }),
 ];
-const AGENT_PROPOSALS: DemoTask[] = [
+const AGENT_IDEAS: DemoTask[] = [
   task("ap1", "Prepare rollback verification script for tenants #8–#10", null, {
     priority: 3,
-    labels: ["Proposal"],
+    labels: ["Suggested"],
     project_id: "proj-agent",
-    section_id: "sec-agent-review",
-    description: "Orin proposal in Agent > Review for Make search fast cutover.",
+    section_id: "sec-agent-backlog",
+    description: "Orin's idea for its own work, for the Make search fast cutover.",
   }),
   task("ap2", "Summarize Ranking v2 events-column trade-offs for Jordan", null, {
     priority: 2,
-    labels: ["Proposal"],
+    labels: ["Suggested"],
     project_id: "proj-agent",
-    section_id: "sec-agent-review",
-    description: "Orin proposal in Agent > Review synthesized from Wednesday architecture notes.",
+    section_id: "sec-agent-backlog",
+    description: "Orin's idea for its own work, from Wednesday's architecture notes.",
   }),
 ];
 const demoTasks = new Map<string, DemoTask>(
-  [...TASKS, ...OVERDUE_EXTRA, ...INBOX_TASKS, ...GOAL_EXTRA, ...BACKLOG_TASKS, ...SUGGESTED, ...AGENT_PROPOSALS].map(
+  [...TASKS, ...OVERDUE_EXTRA, ...INBOX_TASKS, ...GOAL_EXTRA, ...BACKLOG_TASKS, ...SUGGESTED, ...AGENT_IDEAS].map(
     (t) => [t.id, { ...t, labels: [...t.labels], due: t.due ? { ...t.due } : null, note_count: demoComments[t.id]?.length ?? 0 }],
   ),
 );
@@ -329,7 +330,7 @@ function http(url: string, method = "GET", body?: string): unknown {
       return { results: activeTasks().filter((t) => ids.includes(t.id)) };
     }
     if (decoded.includes("@Suggested") && !decoded.includes("!@Suggested")) {
-      return { results: activeTasks().filter((t) => t.labels.includes("Suggested")) };
+      return { results: activeTasks().filter((t) => t.labels.includes("Suggested") && t.section_id === "sec-agent-review") };
     }
     return { results: TASKS };
   }

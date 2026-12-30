@@ -1,5 +1,5 @@
 import { type Outcome, SUGGESTED, decidedLabels, hasLabel, sameLabel } from "../widgets/agentLabels";
-import { fromTask } from "../widgets/pendingTasks";
+import { findPlace, fromTask } from "../widgets/pendingTasks";
 import { type SyncCommand, type Task, fetchTasksById, movedDue, syncCommands } from "../widgets/todoist";
 import { type PlanData, inboxId, subtasksOf } from "./weekPlan";
 
@@ -40,6 +40,10 @@ type Saved = { undo: SyncCommand[]; made?: string };
 export const blankTask = (id: string): Task => ({ id, content: "", description: "", priority: 1, due: null, labels: [] });
 
 const PHRASE = /^Due: .*\n?/m;
+const WHERE = /^Where: .*\n?/m;
+
+/** Where a suggestion says it belongs, when that place exists. */
+export const suggestedPlace = (data: PlanData, t: Task): Place | undefined => findPlace(fromTask(t).where, data.projects, data.sections);
 
 /** The task as it is after `c`. */
 function applyChange(t: Task, c: Change): Task {
@@ -76,7 +80,8 @@ export function applyAct(data: PlanData, act: Act): Task[] {
   if (act.kind === "change") return data.tasks.map(change(act.id, act.change));
   if (act.kind === "add") return [...data.tasks, { project_id: inboxId(data), ...applyChange(blankTask(act.id), act.change) }];
   if (act.kind === "accept") {
-    const place = act.change.place ?? { projectId: inboxId(data) ?? "", sectionId: null };
+    const from = data.tasks.find((t) => t.id === act.id);
+    const place = act.change.place ?? (from && suggestedPlace(data, from)) ?? { projectId: inboxId(data) ?? "", sectionId: null };
     return data.tasks.map(change(act.id, { ...act.change, place, dropLabels: [SUGGESTED] }));
   }
   const left = data.tasks.filter((t) => t.id !== act.id);
@@ -141,7 +146,7 @@ function closeSteps(t: Task, outcome: Outcome, note?: string): Step[] {
   const ended = decidedLabels(labels, outcome);
   return [
     ...(note ? [noteStep(id, note)] : []),
-    ...(hasLabel(t, SUGGESTED) ? [step("item_update", { id, labels: ended }, [command("item_update", { id, labels })])] : []),
+    ...(outcome !== "done" && hasLabel(t, SUGGESTED) ? [step("item_update", { id, labels: ended }, [command("item_update", { id, labels })])] : []),
     step("item_close", { id }, [command("item_uncomplete", { id })]),
   ];
 }
@@ -170,14 +175,17 @@ function addStep(from: string, t: Task, due: object | null | undefined): Step {
   return { command: { type: "item_add", uuid, temp_id: uuid, args }, undo };
 }
 
-async function accept(t: Task, change: Change): Promise<Saved> {
+async function accept(data: PlanData, t: Task, asked: Change): Promise<Saved> {
+  const place = asked.place ?? suggestedPlace(data, t);
+  const change = place ? { ...asked, place } : asked;
+  const notes = place ? (t.description ?? "").replace(WHERE, "") : (t.description ?? "");
   const { project_id: _p, section_id: _s, ...own } = t;
   const task = applyChange({ ...own, labels: (t.labels ?? []).filter((l) => !sameLabel(l, SUGGESTED)) }, change);
   const phrase = change.day === undefined ? fromTask(t).due : undefined;
   const add = (due: object | null | undefined, description: string | undefined) => run([addStep(t.id, { ...task, description }, due)]);
-  const added = await add(phrase ? { string: phrase } : task.due, (t.description ?? "").replace(PHRASE, "").trim()).catch((e) => {
+  const added = await add(phrase ? { string: phrase } : task.due, notes.replace(PHRASE, "").trim()).catch((e) => {
     // Agents sometimes write a due date Todoist can't read ("start of next sprint"). Add it without one, keeping the phrase.
-    if (phrase) return add(null, t.description);
+    if (phrase) return add(null, notes);
     throw e;
   });
   const undo = await then(added, closeSteps(t, "approved"));
@@ -210,7 +218,7 @@ export async function saveAct(data: PlanData, act: Act): Promise<Saved> {
     case "change":
       return crossesWorkspace(data, t.project_id, act.change.place) ? copyAcross(data, t, act.change, act.note) : { undo: (await run(changeSteps(t, act.change, act.note))).undo };
     case "accept":
-      return accept(t, act.change);
+      return accept(data, t, act.change);
     case "close":
       return { undo: (await run(closeSteps(t, act.outcome, act.note))).undo };
     case "delete":
