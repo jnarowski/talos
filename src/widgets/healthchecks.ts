@@ -45,10 +45,11 @@ export function summarize(checks: Check[]): { attention: Attention; message: str
 }
 
 /** The header line: "All 6 checks up", or what's wrong ("1 down · 2 late"). */
-export function headline(checks: Check[]): string {
+export function headline(checks: Check[], short = false): string {
   const down = checks.filter((c) => c.status === "down").length;
   const late = checks.filter((c) => c.status === "grace").length;
   const up = checks.filter((c) => c.status === "up").length;
+  if (!down && !late && short) return `All ${up} up`;
   if (!down && !late) return `All ${up} ${up === 1 ? "check" : "checks"} up`;
   return [down && `${down} down`, late && `${late} late`].filter(Boolean).join(" · ");
 }
@@ -72,4 +73,47 @@ export function until(ms: number): string {
   if (m < 60) return `in ${Math.max(1, m)}m`;
   const h = Math.round(m / 60);
   return h < 48 ? `in ${h}h` : `in ${Math.round(h / 24)}d`;
+}
+
+/** What the widget shows at a given size. `compact` is the headline alone, naming what's wrong. */
+export type Fit = {
+  compact: boolean;
+  /** Show the last ping and due time under each failing check. */
+  detail: boolean;
+  /** How the healthy checks show: named cards, plain names, one dot each, or not at all. */
+  rest: "cards" | "names" | "dots" | "none";
+  columns: number;
+};
+
+/** The padding and row heights the widget renders at (px). */
+const PAD = { side: 20, y: 14 };
+const ROW = { header: 24, gap: 12, problem: 20, detail: 18, card: 27, cardGap: 6, name: 18, dot: 14 };
+
+/** The most detail that fits without scrolling. Failing checks keep their detail before healthy ones keep their names. */
+export function fit(width: number, height: number, problems: number, rest: number): Fit {
+  const inner = width - 2 * PAD.side;
+  const room = height - PAD.y - ROW.header;
+  const columns = Math.max(inner >= 200 ? 2 : 1, Math.floor((inner + ROW.cardGap) / 136));
+  const restHeight = {
+    cards: Math.ceil(rest / columns) * (ROW.card + ROW.cardGap) - ROW.cardGap,
+    names: Math.ceil(rest / columns) * ROW.name,
+    dots: Math.ceil((rest * ROW.dot) / Math.max(inner, 1)) * ROW.dot,
+  };
+  for (const detail of [true, false]) {
+    const problemHeight = problems * (ROW.gap + ROW.problem + (detail ? ROW.detail : 0));
+    for (const look of ["cards", "names", "dots"] as const) {
+      if (problemHeight + (rest ? ROW.gap + restHeight[look] : 0) <= room) return { compact: false, detail, rest: look, columns };
+    }
+  }
+  // Too many to fit: list the failing checks (they scroll) if at least one row shows.
+  if (problems && room >= ROW.gap + ROW.problem) return { compact: false, detail: false, rest: "none", columns };
+  return { compact: true, detail: false, rest: "none", columns };
+}
+
+/** The headline when there's no room for rows: the failing check by name, or how many and which. */
+export function compactHeadline(checks: Check[]): string {
+  const problems = sortChecks(checks).filter((c) => c.status === "down" || c.status === "grace");
+  if (!problems.length) return headline(checks);
+  if (problems.length === 1) return `${problems[0].name} ${problems[0].status === "down" ? "down" : "late"}`;
+  return `${headline(checks)}: ${problems.map((c) => c.name).join(", ")}`;
 }

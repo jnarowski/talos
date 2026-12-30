@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { healthchecksWidget } from "./HealthchecksWidget";
-import { type Check, fetchChecks, headline, problemDetail, summarize } from "./healthchecks";
+import { type Check, compactHeadline, fetchChecks, fit, headline, problemDetail, summarize } from "./healthchecks";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,6 +50,7 @@ describe("summarize", () => {
 
 describe("headline", () => {
   it("counts up checks when green, problems otherwise", () => {
+    expect(headline([check(), check({ name: "b" })], true)).toBe("All 2 up");
     expect(headline([check(), check({ name: "b" }), check({ name: "c", status: "new" })])).toBe("All 2 checks up");
     expect(headline([check({ status: "down" }), check({ name: "b", status: "grace" }), check({ name: "c" })])).toBe(
       "1 down · 1 late",
@@ -66,8 +67,45 @@ describe("problemDetail", () => {
   });
 });
 
+describe("fit", () => {
+  it("shows healthy checks as cards, then names, then dots, then only the headline as it shrinks", () => {
+    expect(fit(416, 184, 0, 6)).toMatchObject({ compact: false, rest: "cards", columns: 2 });
+    expect(fit(260, 110, 0, 6)).toMatchObject({ compact: false, rest: "names" });
+    expect(fit(260, 80, 0, 6)).toMatchObject({ compact: false, rest: "dots" });
+    expect(fit(336, 40, 0, 6)).toMatchObject({ compact: true });
+  });
+  it("keeps a failing check's detail before healthy names, and its row before healthy dots", () => {
+    expect(fit(260, 124, 1, 6)).toMatchObject({ detail: true, rest: "dots" });
+    expect(fit(260, 100, 1, 6)).toMatchObject({ detail: false, rest: "dots" });
+    expect(fit(260, 80, 1, 6)).toMatchObject({ compact: false, detail: false, rest: "none" });
+    expect(fit(260, 40, 1, 6)).toMatchObject({ compact: true });
+  });
+  it("puts cards in one column when narrow and more columns when wide", () => {
+    expect(fit(160, 400, 0, 4).columns).toBe(1);
+    expect(fit(600, 400, 0, 4).columns).toBe(4);
+  });
+});
+
+describe("compactHeadline", () => {
+  it("names what's failing", () => {
+    expect(compactHeadline([check(), check({ name: "b" })])).toBe("All 2 checks up");
+    expect(compactHeadline([check(), check({ name: "b", status: "down" })])).toBe("b down");
+    expect(compactHeadline([check({ name: "a", status: "grace" }), check({ name: "b", status: "down" })])).toBe("1 down · 1 late: b, a");
+  });
+});
+
 describe("HealthchecksWidget", () => {
   beforeEach(() => vi.clearAllMocks());
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shrinks to one line that names the failing check", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(260);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+    vi.mocked(fetchChecks).mockResolvedValue([check(), check({ name: "weekly-recap", status: "down" })]);
+    const { el } = await render();
+    expect(el.querySelector(".healthchecks-summary")?.textContent).toBe("weekly-recap down");
+    expect(el.querySelector(".healthchecks-problem, .healthchecks-cards, .healthchecks-toggle")).toBeNull();
+  });
 
   it("expands failing checks and collapses the rest to cards", async () => {
     vi.mocked(fetchChecks).mockResolvedValue([check(), check({ name: "weekly-recap", status: "down" })]);
