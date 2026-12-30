@@ -50,7 +50,12 @@ function TodoistWidget({ config, setConfig, setAttention }: WidgetProps) {
     <TaskPanel actions={actions}>
       {error && !data && <div className="status-msg">⚠︎ {error}</div>}
       {!error && !data && <div className="status-msg">Loading…</div>}
-      <PendingTasks actions={actions} hidden={Boolean(config.pendingHidden)} onToggle={(pendingHidden) => setConfig({ pendingHidden })} />
+      <PendingTasks
+        actions={actions}
+        colors={colors}
+        hidden={Boolean(config.pendingHidden)}
+        onToggle={(pendingHidden) => setConfig({ pendingHidden })}
+      />
       {data && groups.length === 0 && actions.pending.length === 0 && <div className="status-msg">All clear</div>}
       {groups.map((g) => (
         <TaskDayGroup

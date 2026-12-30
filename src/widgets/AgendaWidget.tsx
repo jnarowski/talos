@@ -149,7 +149,12 @@ function AgendaWidget({ config, setConfig, setAttention }: WidgetProps) {
         <div key={f} className="status-msg">⚠︎ {f}</div>
       ))}
       {show !== "events" && (
-        <PendingTasks actions={actions} hidden={Boolean(config.pendingHidden)} onToggle={(pendingHidden) => setConfig({ pendingHidden })} />
+        <PendingTasks
+          actions={actions}
+          colors={data?.colors ?? {}}
+          hidden={Boolean(config.pendingHidden)}
+          onToggle={(pendingHidden) => setConfig({ pendingHidden })}
+        />
       )}
       {data && !failed.length && days.length === 0 && (show === "events" || actions.pending.length === 0) && (
         <div className="status-msg">All clear</div>

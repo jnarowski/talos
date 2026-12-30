@@ -150,12 +150,12 @@ function ThemeWidget({ config }: WidgetProps) {
               plainButton,
               "theme-open-studio inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] text-muted-foreground/85 transition-colors hover:bg-white/[0.06] hover:text-primary",
             )}
-            title="Open Weekly Studio"
-            aria-label="Open Weekly Studio"
+            title="Open Weekly Recap"
+            aria-label="Open Weekly Recap"
             onClick={openStudio}
           >
             <Calendar className="size-3 shrink-0" />
-            <span className="[@container_theme_(max-width:220px)]:hidden">Weekly Studio</span>
+            <span className="[@container_theme_(max-width:220px)]:hidden">Weekly Recap</span>
           </button>
         </div>
         {openError && <div className="mt-1.5 text-xs text-warning">⚠︎ {openError}</div>}

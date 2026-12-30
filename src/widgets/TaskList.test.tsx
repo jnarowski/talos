@@ -81,6 +81,32 @@ describe("asking Claude", () => {
     await changed("tasks-changed");
     expect(refresh).toHaveBeenCalled();
   });
+
+  it("shows non-Suggested labels on pending rows and passes colors to the popover", async () => {
+    const labels = ["Suggested", "Delegated", "People - Joao"];
+    const delegatedTask = { ...task, labels };
+    const delegatedSuggestion: PendingTask = { ...suggestion, labels, task: delegatedTask };
+    const colors = { Delegated: "#ff9933", "People - Joao": "#4073ff" };
+    open.mockClear();
+
+    function DelegatedHarness() {
+      const actions = useTaskActions(null, [delegatedSuggestion], refresh);
+      return (
+        <TaskPanel actions={actions}>
+          <PendingTasks actions={actions} colors={colors} hidden={false} onToggle={() => {}} />
+        </TaskPanel>
+      );
+    }
+
+    const el = document.createElement("div");
+    await act(async () => createRoot(el).render(<DelegatedHarness />));
+    const meta = el.querySelector(".todoist-meta");
+    expect(meta?.textContent).toContain("Delegated");
+    expect(meta?.textContent).toContain("People - Joao");
+    expect(meta?.textContent).not.toContain("Suggested");
+    await act(async () => el.querySelector<HTMLElement>(".todoist-task")!.click());
+    expect(open).toHaveBeenCalledWith("s1", expect.anything(), { task: delegatedTask, colors, pending: delegatedSuggestion });
+  });
 });
 
 describe("handing off to Todoist", () => {

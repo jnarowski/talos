@@ -104,11 +104,11 @@ describe("ThemeWidget", () => {
     expect(el.querySelector(".theme-empty")?.textContent).toContain("No theme yet");
   });
 
-  it("exposes a subtle Weekly Studio trigger button that opens the studio window", async () => {
+  it("exposes a subtle Weekly Recap trigger button that opens the studio window", async () => {
     const el = await renderTheme();
     const trigger = el.querySelector<HTMLButtonElement>(".theme-open-studio");
     expect(trigger).not.toBeNull();
-    expect(trigger?.textContent).toContain("Weekly Studio");
+    expect(trigger?.textContent).toContain("Weekly Recap");
 
     await act(async () => void trigger!.click());
     expect(invokeMock).toHaveBeenCalledWith("open_weekly_studio", undefined);
