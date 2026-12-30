@@ -45,7 +45,7 @@ pub fn read_text_file(path: String) -> Result<TextFile, String> {
 
 /// Data files local Claude skills write for widgets, in `~/.config/talos/`. Fixed names, so
 /// `.json` stays out of `ALLOWED_EXT` and widgets can't reach any other JSON on disk.
-const CONFIG_FILES: &[&str] = &["meeting-prep.json", "quarterly-focus.json", "pulse.json", "feed.json", "week.json"];
+const CONFIG_FILES: &[&str] = &["meeting-prep.json", "quarterly-focus.json", "pulse.json", "feed.json", "week.json", "knowledge.json"];
 
 fn config_file_path(dir: &Path, name: &str) -> Result<PathBuf, String> {
     if !CONFIG_FILES.contains(&name) {
@@ -373,6 +373,7 @@ mod tests {
         assert!(config_file_path(dir, "pulse.json").is_ok());
         assert!(config_file_path(dir, "feed.json").is_ok());
         assert!(config_file_path(dir, "week.json").is_ok());
+        assert!(config_file_path(dir, "knowledge.json").is_ok());
         assert!(config_file_path(dir, "other.json").is_err());
         assert!(config_file_path(dir, "../meeting-prep.json").is_err());
         assert!(config_file_path(dir, "../week.json").is_err());

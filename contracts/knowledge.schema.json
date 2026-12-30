@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "talos/knowledge.schema.json",
+  "title": "knowledge.json",
+  "description": "Optional ~/.config/talos/knowledge.json feed. Producer: any script or note exporter (for example Obsidian's knowledge_json.py). Consumer: the Knowledge widget (src/widgets/KnowledgeWidget.tsx).",
+  "type": "object",
+  "required": ["version", "snippets"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO datetime of when the feed was generated."
+    },
+    "sourceNote": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional Obsidian note reference (e.g. learning/knowledge-snippets) for the widget's open-note link."
+    },
+    "snippets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/snippet" }
+    }
+  },
+  "$defs": {
+    "snippet": {
+      "type": "object",
+      "required": ["id", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "body": { "type": "string", "minLength": 1 },
+        "source": { "type": "string" }
+      }
+    }
+  }
+}

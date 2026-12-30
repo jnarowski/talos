@@ -3,7 +3,7 @@
 // Talos owns these contracts; the producers (the skills in system/skills/) run this before they finish.
 // Prints "ok", or one line per problem and exits 1.
 //
-// Usage: node scripts/validate-data.mjs <quarterly-focus|pulse|feed|meeting-prep|week> [--file <path>] [--focus <path>]
+// Usage: node scripts/validate-data.mjs <quarterly-focus|pulse|feed|meeting-prep|week|knowledge> [--file <path>] [--focus <path>]
 //   --focus: the quarterly-focus.json a pulse's or feed's ids are checked against (default: ~/.config/talos/).
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 
-const KINDS = ["quarterly-focus", "pulse", "feed", "meeting-prep", "week"];
+const KINDS = ["quarterly-focus", "pulse", "feed", "meeting-prep", "week", "knowledge"];
 const [kind, ...rest] = process.argv.slice(2);
 if (!KINDS.includes(kind)) {
   console.error(`usage: validate-data.mjs <${KINDS.join("|")}> [--file <path>] [--focus <path>]`);
@@ -169,6 +169,17 @@ if (kind === "week" && problems.length === 0) {
       }
     });
   }
+}
+
+if (kind === "knowledge" && problems.length === 0) {
+  if (data.updatedAt !== undefined && !isDateTime(data.updatedAt)) {
+    problems.push(`/updatedAt is not a datetime`);
+  }
+  const ids = new Set();
+  data.snippets.forEach((s, i) => {
+    if (ids.has(s.id)) problems.push(`/snippets/${i} duplicate id ${s.id}`);
+    ids.add(s.id);
+  });
 }
 
 if (problems.length) {

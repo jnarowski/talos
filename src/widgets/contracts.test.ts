@@ -9,6 +9,9 @@ import pulseSchema from "../../contracts/pulse.schema.json";
 import feedSchema from "../../contracts/feed.schema.json";
 import prepSchema from "../../contracts/meeting-prep.schema.json";
 import weekSchema from "../../contracts/week.schema.json";
+import knowledgeSchema from "../../contracts/knowledge.schema.json";
+import knowledgeFixture from "./fixtures/knowledge.json";
+import { parseKnowledgeFeed } from "./knowledge";
 import prepFixture from "./fixtures/meeting-prep.json";
 import { parsePrep } from "./meetingPrep";
 import feedFixture from "./fixtures/feed.json";
@@ -325,5 +328,41 @@ describe("data contracts", () => {
 
     expect(parseWeek("{not json")).toBeNull();
     expect(parseWeek(JSON.stringify({ version: 2 }))).toBeNull();
+  });
+
+  it("knowledge fixture matches knowledge.schema.json and parseKnowledgeFeed agrees with validate-data.mjs", () => {
+    const validate = ajv.compile(knowledgeSchema);
+    expect(validate(knowledgeFixture), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = parseKnowledgeFeed(JSON.stringify(knowledgeFixture));
+    expect(parsed).not.toBeNull();
+    expect(parsed?.snippets).toHaveLength(knowledgeFixture.snippets.length);
+
+    const okOut = execFileSync("node", ["scripts/validate-data.mjs", "knowledge", "--file", "src/widgets/fixtures/knowledge.json"], {
+      encoding: "utf8",
+    });
+    expect(okOut.trim()).toBe("ok");
+
+    const invalidCases: Array<[string, unknown]> = [
+      ["bad version", { ...knowledgeFixture, version: 2 }],
+      ["duplicate snippet id", { ...knowledgeFixture, snippets: [knowledgeFixture.snippets[0], knowledgeFixture.snippets[0]] }],
+      ["empty snippet body", { ...knowledgeFixture, snippets: [{ id: "empty", body: "" }] }],
+      ["invalid updatedAt", { ...knowledgeFixture, updatedAt: "not-a-timestamp" }],
+    ];
+
+    const dir = mkdtempSync(join(tmpdir(), "talos-knowledge-validate-"));
+    try {
+      for (const [idx, [label, payload]] of invalidCases.entries()) {
+        const serialized = JSON.stringify(payload);
+        expect(parseKnowledgeFeed(serialized), `parseKnowledgeFeed should reject: ${label}`).toBeNull();
+        const badPath = join(dir, `bad-${idx}.json`);
+        writeFileSync(badPath, serialized);
+        expect(
+          () => execFileSync("node", ["scripts/validate-data.mjs", "knowledge", "--file", badPath], { encoding: "utf8", stdio: "pipe" }),
+          `validate-data.mjs should reject: ${label}`,
+        ).toThrow();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-18T09:00:00-07:00",
+  "snippets": [
+    {
+      "id": "k-start-simple",
+      "title": "Start Simple",
+      "body": "Every reliable system grows out of a small version that already worked.\n\nShip the smallest useful loop first, then refine the parts that actually hurt.",
+      "source": "Field Notes"
+    },
+    {
+      "id": "k-map-territory",
+      "body": "A model is only useful to the extent that it clarifies a decision in front of you.",
+      "source": "Book: Mental Models Primer"
+    }
+  ]
+}

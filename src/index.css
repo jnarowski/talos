@@ -58,3 +58,8 @@
 @keyframes focus-reminder-in {
   from { opacity: 0; transform: scale(1.01); }
 }
+
+/* Gentle crossfade when rotating knowledge snippets (KnowledgeWidget.tsx). */
+@keyframes knowledge-fade {
+  from { opacity: 0; }
+}

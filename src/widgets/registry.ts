@@ -7,6 +7,7 @@ import { focusWidget } from "./FocusWidget";
 import { habitHerdWidget } from "./HabitHerdWidget";
 import { healthchecksWidget } from "./HealthchecksWidget";
 import { htmlWidget } from "./HtmlWidget";
+import { knowledgeWidget } from "./KnowledgeWidget";
 import { markdownFileWidget } from "./MarkdownFileWidget";
 import { noteWidget } from "./NoteWidget";
 import { obsidianNoteWidget } from "./ObsidianNoteWidget";
@@ -35,6 +36,7 @@ const builtins: WidgetModule[] = [
   habitHerdWidget,
   healthchecksWidget,
   htmlWidget,
+  knowledgeWidget,
   markdownFileWidget,
   noteWidget,
   obsidianNoteWidget,
