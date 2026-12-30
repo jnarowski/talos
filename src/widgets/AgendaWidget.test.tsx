@@ -70,6 +70,33 @@ describe("AgendaWidget", () => {
     expect(el.textContent).not.toContain("Maybe lunch");
   });
 
+  it("shows ended events dimmed without stealing next highlight when showPast is on, and still opens their prep", async () => {
+    const now = new Date();
+    const pastStart = now.getTime() - 2 * 3_600_000;
+    const pastEvent = { ...event, id: "e-past", title: "1-on-1 JP & Ben", start: pastStart, end: pastStart + 1_800_000 };
+    prepFile.current = {
+      date: now.toLocaleDateString("en-CA"),
+      meetings: [{ title: "1-on-1 JP & Ben", start: new Date(pastStart).toISOString(), sections: [{ heading: "To check in on", items: ["x"] }], links: [] }],
+    };
+    vi.mocked(fetchEvents).mockResolvedValue([pastEvent, event]);
+    vi.mocked(fetchTasks).mockResolvedValue([]);
+    open.mockClear();
+
+    const hidden = await render();
+    expect(hidden.el.textContent).not.toContain("1-on-1 JP & Ben");
+    expect(hidden.el.textContent).toContain("Board sync");
+
+    const shown = await render({ showPast: true });
+    prepFile.current = null;
+    const rows = [...shown.el.querySelectorAll<HTMLElement>(".cal-event")];
+    expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("1-on-1 JP & Ben"), expect.stringContaining("Board sync")]);
+    expect(rows[0].classList.contains("past")).toBe(true);
+    expect(rows[0].classList.contains("next")).toBe(false);
+    expect(rows[1].classList.contains("next")).toBe(true);
+    await act(async () => rows[0].click());
+    expect(open).toHaveBeenCalledWith("e-past", rows[0], expect.objectContaining({ prep: expect.objectContaining({ title: "1-on-1 JP & Ben" }) }));
+  });
+
   it("fetches again from the refresh button", async () => {
     vi.mocked(fetchEvents).mockResolvedValue([event]);
     vi.mocked(fetchTasks).mockClear().mockResolvedValue([]);

@@ -41,8 +41,8 @@ function CalendarWidget({ config, setAttention }: WidgetProps) {
   }, [error, data]);
 
   const now = new Date();
-  const groups = data ? groupEvents(data, now) : [];
-  const next = groups.flatMap((g) => g.events).find((e) => !e.allDay);
+  const groups = data ? groupEvents(data, now, Boolean(config.showPast)) : [];
+  const next = groups.flatMap((g) => g.events).find((e) => !e.allDay && eventState(e, now) !== "past");
   const openUrl = (url: string) => invoke("open_external", { url }).catch((e) => setOpenError(String(e)));
   const open = (day: string) => openUrl(fantasticalDayUrl(day));
 
@@ -205,6 +205,13 @@ export const calendarsField: ConfigField = {
     (await fetchCalendars()).map((c) => ({ value: c.id, label: c.title, group: c.source, color: c.color })),
 };
 
+export const showPastField: ConfigField = {
+  key: "showPast",
+  label: "Show past events",
+  kind: "toggle",
+  help: "Keep earlier events from today in the list.",
+};
+
 export const calendarWidget: WidgetModule = {
   type: "calendar",
   name: "Calendar",
@@ -222,6 +229,7 @@ export const calendarWidget: WidgetModule = {
       help: "Reads accounts added in System Settings → Internet Accounts (not ones added only inside Fantastical).",
     },
     calendarsField,
+    showPastField,
   ],
   component: CalendarWidget,
   popover: EventPopover,

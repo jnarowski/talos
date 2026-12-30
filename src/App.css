@@ -306,6 +306,8 @@ html, body, #root {
 .cal-title:hover { text-decoration: underline; }
 .cal-meta { font-size: 11px; opacity: 0.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-event.open { background: var(--accent); border-radius: 8px; margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+.cal-event.past { opacity: 0.55; }
+.cal-event.past:hover, .cal-event.past.open { opacity: 0.9; }
 .todoist-task.open { background: var(--accent); border-radius: 8px; margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
 .popover {
   position: fixed; z-index: 1000; width: 400px; max-height: 60vh; overflow-y: auto; box-sizing: border-box;
