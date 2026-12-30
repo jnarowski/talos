@@ -20,7 +20,7 @@ import focusFixture from "./fixtures/quarterly-focus.json";
 import pulseFixture from "./fixtures/pulse.json";
 import { parseFocus, parsePulse } from "./quarterlyFocus";
 import weekFixture from "./fixtures/week.json";
-import { DEFAULT_WORK_HOURS, parseWeek, weeklyPractice } from "./week";
+import { DEFAULT_WORK_HOURS, parseWeek } from "./week";
 
 // The fixtures are synthetic (feed.json is scripts/build-feed.mjs's output shape for the other two).
 // If a schema changes, update them to match.
@@ -118,7 +118,6 @@ describe("data contracts", () => {
     expect(parsed?.period.start).toBe(weekFixture.period.start);
     expect(parsed?.plan?.status).toBe("confirmed");
     expect(parsed?.recap?.days).toHaveLength(5);
-    expect(weeklyPractice(parsed)).toBe(weekFixture.plan.practice);
     expect(DEFAULT_WORK_HOURS).toEqual({ start: 9, end: 15, includeWeekend: false });
   });
 

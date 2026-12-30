@@ -555,14 +555,6 @@ export function resolveWorkHours(workHours?: WorkHours | null): Required<WorkHou
   };
 }
 
-/** Quiet single-line weekly practice string from plan first, falling back to recap. */
-export function weeklyPractice(week: WeekData | null | undefined): string | null {
-  const planPractice = typeof week?.plan?.practice === "string" ? week.plan.practice.trim() : "";
-  if (planPractice) return planPractice;
-  const recapPractice = typeof week?.recap?.practice === "string" ? week.recap.practice.trim() : "";
-  return recapPractice || null;
-}
-
 /** Strictly parse and validate week.json, returning null when missing, malformed, or incompatible. */
 export function parseWeek(text: string | null | undefined): WeekData | null {
   if (!text) return null;

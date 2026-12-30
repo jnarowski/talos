@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "talos/week.schema.json",
   "title": "week.json",
-  "description": "~/.config/talos/week.json. Producer: weekly recap/planning skills (template in system/skills/weekly-studio/). Consumers: Talos Weekly Studio (src/studio/WeeklyStudioApp.tsx) and Theme widget (weekly practice footer). Optional sections (coaches, feeds, personal) can be omitted for generic setups.",
+  "description": "~/.config/talos/week.json. Producer: weekly recap/planning skills (template in system/skills/weekly-studio/). Consumers: Talos Weekly Studio (src/studio/WeeklyStudioApp.tsx). Optional sections (coaches, feeds, personal) can be omitted for generic setups.",
   "type": "object",
   "required": ["version", "period", "updatedAt"],
   "additionalProperties": false,
@@ -180,7 +180,7 @@
         "status": { "enum": ["draft", "confirmed"] },
         "confirmedAt": { "type": ["string", "null"], "format": "date-time" },
         "priorities": { "type": "array", "items": { "$ref": "#/$defs/priority" } },
-        "practice": { "type": ["string", "null"], "description": "Single weekly practice intention; whispered in ThemeWidget." },
+        "practice": { "type": ["string", "null"], "description": "Single weekly practice intention, passed to Claude when it plans the week." },
         "letGo": { "type": ["string", "null"], "description": "Explicitly deprioritized item or habit for the week." },
         "focusBlocks": { "type": "array", "items": { "$ref": "#/$defs/focusBlock" } },
         "capacity": { "$ref": "#/$defs/capacity" }

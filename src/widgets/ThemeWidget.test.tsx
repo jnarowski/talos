@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FreshnessContext } from "../sdk/useSource";
 import feedFixture from "./fixtures/feed.json";
 import focusFixture from "./fixtures/quarterly-focus.json";
-import weekFixture from "./fixtures/week.json";
-import { themeWidget } from "./ThemeWidget";
+import { defaultGist, themeWidget } from "./ThemeWidget";
+import type { Config } from "./types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,13 +30,13 @@ beforeEach(() => {
   };
 });
 
-async function renderTheme(report = vi.fn()) {
+async function renderTheme(config: Config = {}) {
   const el = document.createElement("div");
   const Widget = themeWidget.component;
   await act(async () =>
     createRoot(el).render(
-      <FreshnessContext.Provider value={report}>
-        <Widget config={{}} setConfig={vi.fn()} setAttention={vi.fn()} setTitle={vi.fn()} />
+      <FreshnessContext.Provider value={vi.fn()}>
+        <Widget config={config} setConfig={vi.fn()} setAttention={vi.fn()} setTitle={vi.fn()} />
       </FreshnessContext.Provider>,
     ),
   );
@@ -45,11 +45,31 @@ async function renderTheme(report = vi.fn()) {
 }
 
 describe("ThemeWidget", () => {
-  it("shows the theme and its summary, and lists theme moments when expanded", async () => {
+  it("shows only the theme and its gist by default, with a link to the full note", async () => {
     const el = await renderTheme();
+    expect(el.querySelector(".theme-title")?.textContent).toBe(focusFixture.theme.title);
+    expect(el.querySelector(".theme-gist")?.textContent).toBe("Staying when every instinct says escape.");
+    expect(el.querySelector(".theme-moments")).toBeNull();
+    await act(async () => void el.querySelector<HTMLButtonElement>(".theme-open")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("open_wikilink", { from: focusFixture.source, target: focusFixture.theme.note });
+  });
 
-    expect(el.querySelector(".focus-theme")?.textContent).toBe(focusFixture.theme.title);
-    expect(el.querySelectorAll(".theme-summary")).toHaveLength(2);
+  it("shows your own gist when you've written one", async () => {
+    const el = await renderTheme({ gist: "Do it. Don't announce it." });
+    expect(el.querySelector(".theme-gist")?.textContent).toBe("Do it. Don't announce it.");
+  });
+
+  it("drops the title from the default gist", () => {
+    expect(defaultGist("Quiet Reps", "Quiet Reps means doing the thing instead of talking about it. When I don't, I do.")).toBe(
+      "Doing the thing instead of talking about it.",
+    );
+    expect(defaultGist("X", "No full stop\n\nSecond")).toBe("No full stop");
+    expect(defaultGist("X", null)).toBe("");
+  });
+
+  it("lists theme moments when they're turned on and expanded", async () => {
+    const el = await renderTheme({ showProgress: true });
+
     expect(el.querySelector(".theme-year-goals")).toBeNull();
     expect(el.querySelector(".theme-moment")).toBeNull();
     await act(async () => void el.querySelector<HTMLButtonElement>(".theme-moments button")!.click());
@@ -64,7 +84,7 @@ describe("ThemeWidget", () => {
         { id: "fast-search", title: "Make search fast", success: "p95 under 200ms.", done: false },
       ],
     };
-    const el = await renderTheme();
+    const el = await renderTheme({ showProgress: true });
 
     const section = el.querySelector(".theme-year-goals")!;
     expect(section).not.toBeNull();
@@ -82,46 +102,6 @@ describe("ThemeWidget", () => {
     delete files["quarterly-focus.json"];
     const el = await renderTheme();
     expect(el.querySelector(".theme-empty")?.textContent).toContain("No theme yet");
-  });
-
-  it("shows a quiet 1-line weekly practice footer from week.plan.practice without reporting freshness", async () => {
-    files["week.json"] = weekFixture;
-    const report = vi.fn();
-    const el = await renderTheme(report);
-
-    const footer = el.querySelector(".theme-practice");
-    expect(footer).not.toBeNull();
-    expect(footer?.textContent).toContain("This week's practice");
-    expect(footer?.textContent).toContain(weekFixture.plan.practice);
-    // Only quarterly-focus reports freshness (initial null + resolved timestamp); secondary sources stay silent.
-    expect(report).toHaveBeenCalledTimes(2);
-    expect(report.mock.calls.every(([f]) => f.error === null)).toBe(true);
-  });
-
-  it("falls back to week.recap.practice when week.plan.practice is absent and hides when neither exists", async () => {
-    files["week.json"] = {
-      ...weekFixture,
-      plan: { ...weekFixture.plan, practice: null },
-      recap: { ...weekFixture.recap, practice: "End every day with a two-minute shutdown note." },
-    };
-    const elRecap = await renderTheme();
-    expect(elRecap.querySelector(".theme-practice")?.textContent).toContain("End every day with a two-minute shutdown note.");
-
-    files["week.json"] = {
-      ...weekFixture,
-      plan: { ...weekFixture.plan, practice: "" },
-      recap: { ...weekFixture.recap, practice: null },
-    };
-    const elEmpty = await renderTheme();
-    expect(elEmpty.querySelector(".theme-practice")).toBeNull();
-
-    delete files["week.json"];
-    const elMissing = await renderTheme();
-    expect(elMissing.querySelector(".theme-practice")).toBeNull();
-
-    files["week.json"] = { ...weekFixture, plan: { ...weekFixture.plan, practice: 42 } };
-    const elMalformed = await renderTheme();
-    expect(elMalformed.querySelector(".theme-practice")).toBeNull();
   });
 
   it("exposes a subtle Weekly Studio trigger button that opens the studio window", async () => {
