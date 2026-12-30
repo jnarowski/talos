@@ -6,6 +6,10 @@ Instructions for any coding agent working in this repository (Claude Code, Codex
 
 Talos: a macOS-only desktop widget dashboard: Tauri 2 (Rust) + React 19 + Vite + TypeScript. Widgets sit on the desktop behind app windows; a global hotkey (Ctrl+Alt+Space) raises them above everything for editing, Escape lowers them. Runs as a menu-bar accessory app (no Dock icon). Package manager is pnpm.
 
+## Start Simple (Gall's Law)
+
+John Gall: every complex system that works evolved from a simpler system that worked. Build the simplest version that does something useful, use it, then let it evolve. If a request starts out complex, propose the simpler version first. (From `learning/knowledge-snippets.md` in the maintainer's Obsidian vault.)
+
 ## Commands
 
 - `pnpm app` — run the app in dev (`tauri dev` with `tauri.dev.conf.json`, so it installs as "Talos Dev" / `com.sourceborn.talos.dev` with separate app data from the release build)
