@@ -19,6 +19,7 @@ import {
 } from "./calendar";
 import { inlineMarkdown } from "./inlineMarkdown";
 import { type LinkKind, type MeetingPrep, linkKind } from "./meetingPrep";
+import { taskUrl } from "./todoist";
 import type { ConfigField, PopoverProps, WidgetModule, WidgetProps } from "./types";
 
 // Upcoming events from every account in macOS Calendar (via EventKit, so no per-service sync).
@@ -112,6 +113,7 @@ export function EventRow({ event: e, day, next, now, popover, onOpenUrl, prep }:
 }
 
 const URL_RE = /https?:\/\/[^\s<>"'\])]+/g;
+const TODOIST_TASK_URL = /^https:\/\/app\.todoist\.com\/app\/task\/(?:[^/?#]+-)?([A-Za-z0-9]+)(?:[/?#]|$)/;
 
 /** Text with every http(s) URL turned into a link that opens externally. */
 function linkify(text: string, onLink: (url: string) => void): ReactNode[] {
@@ -144,7 +146,13 @@ function EventDetails({ data, close }: { data: EventData; close: () => void }) {
   // With prep, the popover splits into Context and Details tabs so it stays short.
   const [tab, setTab] = useState<"context" | "details">("context");
   const showDetails = !prep || tab === "details";
-  const onOpenUrl = (url: string) => invoke("open_external", { url }).then(close).catch((err) => setOpenError(String(err)));
+  const onOpenUrl = (url: string) => {
+    const todoistId = url.match(TODOIST_TASK_URL)?.[1];
+    const open = todoistId
+      ? invoke("lower").then(() => invoke("open_external", { url: taskUrl(todoistId) }))
+      : invoke("open_external", { url });
+    return open.then(close).catch((err) => setOpenError(String(err)));
+  };
   const join = meetingLink(e);
   const notes = e.notes ? plainNotes(e.notes) : "";
   return (
