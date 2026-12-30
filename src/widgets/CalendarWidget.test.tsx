@@ -96,4 +96,45 @@ describe("EventPopover", () => {
     await act(async () => el.querySelector<HTMLButtonElement>(".cal-join")!.click());
     expect(invoke).toHaveBeenCalledWith("open_external", { url: "https://us02web.zoom.us/j/89018206550" });
   });
+
+  it("opens inline Todoist task links natively after lowering Talos, and leaves other links alone", async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    const prep = {
+      title: "1-on-1 JP & Ben",
+      start: "",
+      tier: "1:1",
+      sections: [
+        {
+          heading: "To check in on",
+          items: [
+            "**Past due (Dec 27):** [Review RM Cyber](https://app.todoist.com/app/task/6jH24m66v2x52qmG) (you)",
+            "Read the [RFC](https://example.com/rfc)",
+          ],
+        },
+      ],
+      links: [],
+    };
+    const el = document.createElement("div");
+    const close = vi.fn();
+    const EventPopover = calendarWidget.popover!;
+    await act(async () => {
+      createRoot(el).render(<EventPopover data={{ event, day: "2026-12-30", prep }} close={close} />);
+    });
+    const [todoistLink, rfcLink] = el.querySelectorAll<HTMLAnchorElement>(".cal-prep-details a");
+    await act(async () => {
+      todoistLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ["lower"],
+      ["open_external", { url: "todoist://task?id=6jH24m66v2x52qmG" }],
+    ]);
+    expect(close).toHaveBeenCalledTimes(1);
+
+    vi.mocked(invoke).mockClear();
+    await act(async () => {
+      rfcLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(vi.mocked(invoke).mock.calls).toEqual([["open_external", { url: "https://example.com/rfc" }]]);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
 });
