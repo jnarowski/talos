@@ -35,8 +35,8 @@ function dayItems(events: CalEvent[], tasks: Task[]): AgendaItem[] {
 }
 
 /** Events and tasks by day: Overdue, then dates, then No date. `emptyDays` are kept even with nothing on them. */
-export function mergeAgenda(events: CalEvent[], tasks: Task[], now: Date, emptyDays: string[] = []): AgendaDay[] {
-  const eventsByDay = new Map(groupEvents(events, now).map((g) => [g.day, g]));
+export function mergeAgenda(events: CalEvent[], tasks: Task[], now: Date, emptyDays: string[] = [], includePast = false): AgendaDay[] {
+  const eventsByDay = new Map(groupEvents(events, now, includePast).map((g) => [g.day, g]));
   const groups = withEmptyDays(groupTasks(tasks, now), emptyDays, now);
   const days = groups.map((g) => ({ ...g, items: dayItems(eventsByDay.get(g.key)?.events ?? [], g.tasks) }));
   const taskDays = new Set(groups.map((g) => g.key));

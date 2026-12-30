@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils";
 import { usePopover } from "../sdk/popover";
 import { type Source, useSource } from "../sdk/useSource";
 import { type AgendaDay, RANGES, SHOW, type Slot, agendaRange, durationLabel, freeLabel, freeSlots, mergeAgenda, nowIndex, slotMinutes } from "./agenda";
-import { type CalEvent, fantasticalDayUrl, fetchEvents, startTime } from "./calendar";
-import { EventPopover, EventRow, calendarsField } from "./CalendarWidget";
+import { type CalEvent, eventState, fantasticalDayUrl, fetchEvents, startTime } from "./calendar";
+import { EventPopover, EventRow, calendarsField, showPastField } from "./CalendarWidget";
 import { type PrepFile, findPrep, loadPrep } from "./meetingPrep";
 import { type PendingTask, loadPending } from "./pendingTasks";
 import { PendingTasks, TaskDayGroup, TaskPanel, claudeFolderField, TaskRow, useTaskActions } from "./TaskList";
@@ -76,8 +76,9 @@ function AgendaWidget({ config, setConfig, setAttention }: WidgetProps) {
   // While dragging, empty days in the coming week appear as drop targets.
   const events = (data?.events ?? []).filter((e) => !(config.hideOptional && e.optional));
   const show = String(config.show ?? "all");
-  const days = mergeAgenda(show === "tasks" ? [] : events, show === "events" ? [] : actions.tasks, now, actions.drag?.active ? nextDays(now) : []);
-  const next = days.flatMap((d) => d.items).find((i) => i.kind === "event" && !i.event.allDay);
+  const showPast = Boolean(config.showPast);
+  const days = mergeAgenda(show === "tasks" ? [] : events, show === "events" ? [] : actions.tasks, now, actions.drag?.active ? nextDays(now) : [], showPast);
+  const next = days.flatMap((d) => d.items).find((i) => i.kind === "event" && !i.event.allDay && eventState(i.event, now) !== "past");
   const nextId = next?.kind === "event" ? next.event.id : null;
   // Counted from all tasks: the title bar still warns while the list shows only events.
   const overdue = groupTasks(actions.tasks, now).find((g) => g.overdue)?.tasks.length ?? 0;
@@ -271,6 +272,7 @@ export const agendaWidget: WidgetModule = {
   fields: [
     calendarsField,
     { key: "hideOptional", label: "Hide optional events", kind: "toggle", help: "Events you're optional on or RSVP'd Maybe to." },
+    showPastField,
     { key: "intervalSec", label: "Refresh every (seconds)", kind: "number", min: 15, max: 3600 },
     claudeFolderField,
   ],

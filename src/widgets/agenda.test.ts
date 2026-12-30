@@ -53,6 +53,10 @@ describe("mergeAgenda", () => {
     expect(mergeAgenda([event("done", 3, 7)], [], now)).toEqual([]);
   });
 
+  it("keeps ended events when includePast is true", () => {
+    expect(shape(mergeAgenda([event("done", 3, 7)], [], now, [], true))).toEqual([["Today", ["done"]]]);
+  });
+
   it("keeps requested empty days, as drop targets", () => {
     expect(mergeAgenda([], [], now, ["2026-11-04"]).map((d) => d.label)).toEqual(["Tomorrow"]);
   });

@@ -39,6 +39,21 @@ describe("groupEvents", () => {
     const groups = groupEvents([work, home, other], now);
     expect(groups[0].events.map((e) => e.id)).toEqual(["auction", "other"]);
   });
+
+  it("keeps ended events in chronological order when includePast is true", () => {
+    const groups = groupEvents(
+      [
+        ev("review", "2026-11-03T13:00", "2026-11-03T14:00"),
+        ev("standup", "2026-11-03T09:00", "2026-11-03T09:15"),
+        ev("trip", "2026-11-01T00:00", "2026-11-05T23:59", true),
+      ],
+      now,
+      true,
+    );
+    expect(groups.map((g) => [g.label, g.events.map((e) => e.id)])).toEqual([
+      ["Today", ["trip", "standup", "review"]],
+    ]);
+  });
 });
 
 describe("eventState", () => {

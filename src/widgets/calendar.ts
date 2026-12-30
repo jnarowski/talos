@@ -55,16 +55,16 @@ export function fetchEvents(days: number, calendars: string[], now = new Date())
 export type DayGroup = { day: string; label: string; events: CalEvent[] };
 
 /**
- * Group by start day, dropping events that have ended; ones that began before today (still ongoing) go under Today.
+ * Group by start day, dropping events that have ended unless `includePast` is set; ones that began before today (still ongoing) go under Today.
  * An event on several calendars (same title, start, end) is listed once, from the first calendar.
  * All-day events first within a day, then by start time (input order is kept otherwise).
  */
-export function groupEvents(events: CalEvent[], now: Date): DayGroup[] {
+export function groupEvents(events: CalEvent[], now: Date, includePast = false): DayGroup[] {
   const today = isoDay(now);
   const groups = new Map<string, DayGroup>();
   const seen = new Set<string>();
   for (const e of events) {
-    if (eventState(e, now) === "past") continue;
+    if (!includePast && eventState(e, now) === "past") continue;
     const key = `${e.title}|${e.start}|${e.end}|${e.allDay}`;
     if (seen.has(key)) continue;
     seen.add(key);
